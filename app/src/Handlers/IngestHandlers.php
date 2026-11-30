@@ -20,6 +20,7 @@ use Tokenlore\Ingest\PluginOutdated;
 use Tokenlore\Ingest\Store;
 use Tokenlore\Protocol\Limits;
 use Tokenlore\RateLimit\Limits as RateLimits;
+use Tokenlore\Stats\Summaries;
 
 // Datenannahme vom Plugin: POST /api/plugin/ingest (ingest_handler.go). Reihenfolge wie im Go-Server: Grenze je IP,
 // Geräteschlüssel, Grenze je Gerät, Content-Type, Sperre je Gerät, Rumpfgrenze, Dekodieren mit Mindestversion,
@@ -223,6 +224,8 @@ final class IngestHandlers
                 return self::unauthorized($reason === '' ? 'revoked' : $reason);
             }
         }
+        // Summen der Auswertung weiterrechnen, solange sie nicht fertig sind (ohne Cron: jedes Liefern hilft mit).
+        (new Summaries($this->db))->prepare();
         // Schlüssel sortiert wie die Go-Map.
         return Response::json(200, [
             'accounts' => $res['accounts'],

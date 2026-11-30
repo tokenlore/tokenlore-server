@@ -8,6 +8,7 @@ use PDO;
 use PDOStatement;
 use Tokenlore\Db\Database;
 use Tokenlore\Protocol\Validator;
+use Tokenlore\Stats\Summaries;
 use Tokenlore\Util\GoJson;
 
 // Speichert ein geprüftes Paket in einer Transaktion. Jede schreibende Anweisung ist an den liefernden Benutzer
@@ -121,6 +122,8 @@ final class Store
             }
         }
         $this->storeHits($pdo, $dev, $hits, $now);
+        // Summen der Auswertung im selben Schreibvorgang nachziehen (nur wenn sie fertig sind, sonst rechnet advance sie).
+        Summaries::afterInsert($pdo);
 
         $ownSessions = array_values(array_filter(array_map('strval', array_keys($ids)), static fn(string $id): bool => !isset($foreignSessions[$id])));
         return [

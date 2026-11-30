@@ -4,6 +4,62 @@ Was sich für dich als Betreiber ändert, je Version. Format nach [Keep a Change
 
 ## Unveröffentlicht
 
+## 0.6.0 – 2026-11-30
+
+### Neu
+
+- Unter Einstellungen → Server siehst du, ob die Summen für die schnelle Auswertung fertig sind, und kannst sie mit „Summen neu berechnen“ neu aufbauen lassen. Nötig ist das nur, wenn dir Zahlen falsch vorkommen.
+- Die Webseite hat einen neuen Rahmen: Die Kopfzeile bleibt beim Scrollen stehen, das Menü steht links in Gruppen, auf schmalen Bildschirmen hinter ☰. Oben rechts siehst du, wann zuletzt Daten ankamen; ein Klick lädt neu. Wechselst du zurück in den Tab, lädt die Seite von selbst neu.
+- Zeitraum frei wählbar: Heute, Gestern, 7 Tage, 30 Tage, Alles oder im Kalender ein Tag oder eine Spanne. Der Kalender beginnt mit dem ersten Tag, an dem Daten da sind.
+- Die Übersicht zeigt, welche Modelle du nutzt, woraus deine Token bestehen (als Eisberg: oben die Arbeit, unten das Wiederlesen aus dem Cache; die Wasserlinie folgt den Anteilen), Token pro Tag nach Art mit und ohne Cache und woher die Token kommen (Geräte und Konten; ein Balken ist so weit gefüllt wie sein Anteil). Oben steht, wie viele Token es an wie vielen Tagen waren, darunter Sitzungen, aktive Tage, deine längste Sitzung und dein Rekordtag. Beim Überfahren oder Antippen siehst du die Werte sofort.
+- Im Menü steht die Version deines Servers, nur nach der Anmeldung.
+- Neues Zeichen für tokenlore, auch im Browser-Tab.
+- Die Seite Modelle zeigt jedes Modell mit Anteilsbalken, Anfragen und Zeitraum.
+- Die Seite eines Modells zeigt oben Rekorde und Gedächtnis-Quote, darunter Tagesuhr und Wochenrhythmus, dann wer es ruft (du, Agenten, Plugins, mit den fleißigsten Agenten), was aus 100 Anfragen wird (Werkzeug, Antwort, abgeschnitten), welche Werkzeuge es nutzt, wie viel es nachdenkt und wie lange pro Anfrage, zuletzt Token pro Tag.
+- Das Menü links ist neu sortiert: Auswertung, Team (nur für den Admin) und Persönlich. Neu darin: Sitzungen und Technik.
+- Die Seite Sitzungen zeigt, wie viele Sitzungen du startest und an welchen Wochentagen, ob diese Woche mehr oder weniger los war als sonst, wie lange deine Sitzungen meist dauern, wie groß sie sind, welche Sitzungen die meisten Token hatten und deine Rekorde: die längste, größte und schnellste Sitzung.
+- Die Einstellungen sind in Reiter aufgeteilt: Allgemein, Geräte & Konten, Sicherheit und für den Admin Server. Die Server-Einstellungen findest du unter Einstellungen → Server statt unter Team; alte Lesezeichen führen weiter dorthin.
+- Die Team-Übersicht (für den Admin) ist aufgebaut wie deine Übersicht und zeigt Bestenlisten als Siegertreppchen: wer die meisten Token, die meisten Sitzungen, die längste Sitzung und die meisten aktiven Tage hat.
+- Die Seite Technik zeigt, wie oft dein Cache trifft, wie oft er danebenliegt und warum (Cache war kalt, Prompt geändert, Cache abgelaufen) und wie viel neu in den Cache geschrieben wird, für 1 Stunde oder 5 Minuten. Darunter siehst du, zu welcher Uhrzeit und an welchen Tagen du an ein Limit gestoßen bist oder Claude überlastet war; zeigst oder tippst du auf einen Tag, steht dort, was passiert ist.
+- Die Webseite scrollt deutlich flüssiger, vor allem auf langen Seiten und schwächeren Rechnern.
+- Im dunklen Modus heben sich das aufgeklappte Menü und der Kalender so deutlich von der Seite ab wie im hellen Modus.
+- Der Filter oben neben dem Zeitraum kennt neben dem Konto auch das Gerät: Ein Knopf „Filter“, darin wählst du Konto, Gerät oder beides, zum Beispiel „Firma · Laptop“. Kombinationen ohne Daten sind blass. Das ✕ am Knopf setzt den Filter zurück. In „Woher kommen die Token?“ filtert ein Klick auf ein Konto oder ein Gerät, ein zweiter Klick hebt den Filter auf. Solange ein Filter gilt, steht oben auf jeder Seite ein Pfad wie „← Übersicht / Gerät Laptop“ oder „← Sitzungen / Konto Firma“; der Pfeil bringt dich zur selben Seite ohne Filter. Auf der Seite eines Modells bringt dich der Pfeil oben zurück zu Modelle. Auf der Übersicht steht über der großen Zahl ein Namensschild für das Konto und eins für das Gerät.
+- Unter Einstellungen → „Geräte & Konten“ verwaltest du alles an einer Stelle: Geräte umbenennen, neu koppeln und sperren, Konten umbenennen, und du siehst, welches Konto auf welchem Gerät lief. Fragen wie „Zusammenlegen?“ stehen dort oben unter „Zu klären“. Die eigenen Seiten für Geräte und Konten gibt es nicht mehr; alte Lesezeichen führen zum neuen Reiter. Dort gibst du deinen Claude-Konten auch Namen, die du wiedererkennst; mit diesen Namen erscheinen sie im Filter.
+- Fährst du über ein Diagramm (auf dem Handy: antippen), erscheinen die Werte sofort in einem kleinen Kästchen, jetzt auch bei Tagesuhr, Nachdenken, Sitzungsdauer, Dauer und Größe und Token-Gebirge. Der langsame graue Hinweis des Browsers ist überall weg.
+- Wählst du genau einen Tag, zeigt „Token pro Stunde“ den Tag in 24 Stunden statt einer einzigen Säule.
+- Im Kalender wählst du oben „Tag“ oder „Zeitraum“: Ein Tag ist mit einem Klick gewählt, ein Zeitraum mit zwei; den Knopf „Anzeigen“ brauchst du nicht mehr. Der heutige Tag hat einen kleinen Punkt statt eines Rahmens. Darüber stehen als Reihe nur noch Heute, Gestern, 7 Tage, 30 Tage und Alles.
+- Jede Seite der Auswertung beginnt gleich: oben eine kleine Zeile, darunter ein Satz mit den wichtigsten Zahlen, etwas kleiner als vorher. Neu ist der Satz auf Sitzungen („35 Sitzungen, meist 8,5 pro Woche.“) und Technik („87 % kamen aus dem Cache.“).
+- Ist ein Filter gesetzt, stehen die Namensschilder für Konto und Gerät auf jeder Seite über dem Satz, nicht nur auf der Übersicht.
+- Die Seite eines Modells ist in Zeit, Arbeitsweise und Verlauf gegliedert. Fährst du über den Wochenrhythmus, siehst du die Anfragen je Wochentag.
+- Im Menü links heben sich Auswertung, Team und Persönlich deutlicher ab: hell und unterstrichen, die Einträge darunter leicht eingerückt.
+- Oben auf der Seite eines Modells stehen vier Kacheln wie auf der Übersicht: Rekordtag, längste Antwort, Cache-Treffer und Rekord-Sitzung mit diesem Modell. Die Uhr zeigt die Anfragen nach Uhrzeit wie auf Technik, mit den vier stärksten Stunden als Bogen.
+- Große Zahlen unter einer Million stehen kurz da, etwa „530,4 Tsd.“ statt „530.432“.
+- Dauern stehen als Stunden und Minuten da, etwa „9 h 54 min“ statt „9,9 h“.
+- Auf Sitzungen nimmt „Sitzungsdauer“ die ganze Breite ein.
+- Auf Technik sieht „An welchen Tagen“ bei kurzen Zeiträumen aus wie ein Wandkalender: Montag bis Sonntag nebeneinander, große Felder mit der Tageszahl.
+- Die Team-Übersicht endet mit „Token pro Tag“; die Liste der Mitglieder findest du unter Team → Mitglieder.
+- Unter Einstellungen → Sicherheit → Sitzungen siehst du, in welchen Browsern du angemeldet bist, etwa „Firefox auf Linux“, wann sie zuletzt aktiv waren und seit wann sie angemeldet sind. Jeden außer dem, an dem du gerade sitzt, meldest du einzeln ab. Gespeichert werden dafür nur Browser und System als Name und die Zeit der letzten Aktivität; die Liste enthält keine IP-Adresse.
+- Wer eingeladen ist oder einen Link zum Zurücksetzen bekommen hat, öffnet den Link im Browser, ohne Anmeldung: Die Seite nennt bei einer Einladung deine Notiz („Einladung für: Anna“), beim Zurücksetzen den Benutzernamen. Mit dem Code legt man dort sein Konto an oder wählt ein neues Passwort und ist danach gleich angemeldet. Ein Link, der nicht mehr gilt, zeigt „Dieser Link gilt nicht mehr. Bitte den Admin um einen neuen.“
+- Auf der Anmeldeseite erklärt „Passwort vergessen?“, was zu tun ist: Mitglieder bitten den Admin um einen Link, der Admin nutzt den Notfall-Zugang.
+- Unter Einstellungen → Allgemein ändert jedes Konto seinen eigenen Benutzernamen, mit dem aktuellen Passwort. Danach meldest du dich nur noch mit dem neuen Namen an; Zahlen, Geräte und Anmeldungen bleiben.
+
+### Geändert
+
+- Es gibt genau einen Admin. Hat deine Installation mehrere, bleibt beim Update der älteste aktive Admin, die anderen werden Mitglieder; ihre Passwörter bleiben. Den Admin kann niemand sperren, und über den Notfall-Zugang wird das gewählte Konto der einzige Admin.
+- Deine Abzeichen (Nachteule, Wochenend-Coder, Serie, Milliarden-Tag) stehen jetzt unten auf der Übersicht statt auf der Seite eines Modells; verdiente leuchten golden. Fährst du über ein Abzeichen oder tippst es an, siehst du sofort, wofür es das Abzeichen gibt und, wenn du es hast, deinen Wert.
+- Team → Mitglieder ist neu: Admin, Eingeladen, Mitglieder und Gesperrte stehen getrennt. Neue Mitglieder lädst du mit **„Einladen“** ein (statt „Hinzufügen“): Eine Notiz wie „Anna“ ist freiwillig, Benutzernamen und Passwort wählt die eingeladene Person selbst. Du bekommst einmal einen Link und einen Code mit 6 Ziffern; gib beide auf zwei verschiedenen Wegen weiter. Eine Einladung gilt 7 Tage, nach 5 falschen Codes nicht mehr; „Neuen Link erzeugen“ und „Zurückziehen“ stehen bei ihr. Statt „Neues Passwort“ gibt es **„Passwort zurücksetzen“**: Du bekommst ebenso Link und Code, das Mitglied wählt sein neues Passwort selbst (Link 24 Stunden gültig). Statt „Zum Admin machen …“ gibt es **„Admin-Rolle übergeben …“**: Nach Eingabe des Namens ist das Mitglied der Admin und du Mitglied. Ein Passwort für andere setzt du nicht mehr, und Konten legst du nicht mehr direkt an. „Alle Sitzungen beenden“ gibt es nicht mehr: Zurücksetzen und Sperren melden ohnehin überall ab.
+- Die Seite Datenschutz sagt auch, was dein Server selbst speichert: IP-Adressen für Ratengrenze und Sicherheitsprotokoll, die Daten der Anmeldung, wie lange Nutzungsdaten bleiben, was zu Links zum Einladen und Zurücksetzen gespeichert wird (nur Prüfwerte, dazu die Notiz) und was der Admin von Mitgliedern sieht. Außerdem nennt sie die Zeilen zu API-Fehlern und dass der Block `usage` ganz gesendet wird.
+- Schickt ein Gerät eine Uhrzeit, die nicht auf die Viertelstunde passt, laden nur die Seiten dieses Mitglieds langsamer, nicht mehr die von allen.
+- Ist „Heute“ oder ein selbst gewählter Zeitraum leer, sagt die Übersicht „In diesem Zeitraum war es still.“ statt dich wie neu zu begrüßen.
+- Hast du mehr als 2.000 Sitzungen im Zeitraum, zählt die Schlagzeile trotzdem alle; ein Hinweis sagt, dass die Diagramme die neuesten 2.000 zeigen. Auf „Technik“ gilt dasselbe für Störungen.
+- Wechselst du Konto oder Gerät, verschwinden die alten Zahlen sofort, statt kurz unter dem neuen Namen zu stehen.
+- „Letzte Woche gegen sonst“ auf der Sitzungsseite vergleicht nur ganze Wochen.
+- Die Farben „Cache lesen“, „Eingabe“ und „Übrige“ sind kräftiger, damit sie sich besser vom Hintergrund abheben.
+- Team → Mitglieder: Die Schlagzeile zählt nur aktive Konten; ein Fehler beim Entsperren erscheint rot.
+- Auf „Technik“ heißt der Abschnitt „Grenzen“ jetzt „Limits und Ausfälle“.
+- Neue Farben, jede mit einer Bedeutung: Grün ist tokenlore (Zeichen) und zeigt, was du angewählt hast. Türkis ist die Menge deiner Token, etwa in der Schlagzeile und bei „Woher kommen die Token?“. Bei den Token-Arten heißt warm frisch gerechnet (Ausgabe orange, Eingabe pfirsich) und kalt aus dem Cache (blau). Modelle sind violett, Rekorde golden, Fehler rot, Knöpfe schwarz bzw. im dunklen Modus weiß. Auf der Seite eines Modells ist alles in dessen Violett, der Cache auf „Technik“ in Eisblau. In den Schlagzeilen hat ein hervorgehobenes Wort die Farbe dessen, was es nennt; Uhrzeiten und Ähnliches sind einfach fett.
+- Rekorde sind jetzt golden, damit sie auffallen: deine Rekord-Sitzung, dein Rekordtag, die längste Antwort eines Modells, die Sieger der Bestenlisten und deine Sitzungsrekorde. Die übrigen Zahlen in den Kacheln sind weiß.
+
 ## 0.5.0 – 2026-11-13
 
 ### Neu
@@ -12,6 +68,8 @@ Was sich für dich als Betreiber ändert, je Version. Format nach [Keep a Change
 
 ### Geändert
 
+- Seiten mit vielen Daten laden viel schneller: Bei einem Jahr Daten braucht die Übersicht über alles statt etwa 2 Sekunden nur noch eine Viertelsekunde, die Team-Übersicht statt 8 etwa 1,3 Sekunden. Dafür rechnet der Server Summen je Viertelstunde vor. Nach dem Update baut er sie beim Aufrufen der Seite und beim Liefern der Plugins nach und nach auf; bis sie fertig sind, stimmen alle Zahlen, die Seiten laden nur so langsam wie bisher. Die Datenbank wird dadurch etwa 8 % größer.
+- Der Filter für Konto und Gerät lädt seine Listen nur noch einmal je Besuch.
 - Aktualisiere den Server vor dem Plugin. Ein neueres Plugin hält bei einem älteren Server mit dem Liefern an, sobald es neue Angaben oder API-Fehler liefern will, und sagt dir, dass du den Server aktualisieren sollst; danach liefert es den Rest beim nächsten Abgleich nach.
 
 ## 0.4.0 – 2026-11-13

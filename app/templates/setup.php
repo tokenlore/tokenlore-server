@@ -81,16 +81,16 @@ $exposureBlock = static function () use ($e, $exposure, $sb, $dataPath, $base, $
 <h2>Nächste Schritte</h2>
 <ol>
 <li>Melde dich mit dem neuen Konto an.</li>
-<li>Prüf unter Team → Server die Serveradresse. Sie steht in den Kopplungsbefehlen für die Plugins.</li>
+<li>Prüf unter Einstellungen → Server die Serveradresse. Sie steht in den Kopplungsbefehlen für die Plugins.</li>
 <li>Kopple deine Geräte und leg bei Bedarf weitere Konten an.</li>
 </ol>
 <?php if ($v['storedUrl'] !== null) : ?>
-<p class="muted">Als Serveradresse gespeichert: <code><?= $e($v['storedUrl']) ?></code>. Du kannst sie unter Team → Server ändern.</p>
+<p class="muted">Als Serveradresse gespeichert: <code><?= $e($v['storedUrl']) ?></code>. Du kannst sie unter Einstellungen → Server ändern.</p>
 <?php else : ?>
-<p class="muted">Die erkannte Adresse wurde nicht gespeichert, weil sie nicht mit https beginnt. Du kannst sie später unter Team → Server eintragen.</p>
+<p class="muted">Die erkannte Adresse wurde nicht gespeichert, weil sie nicht mit https beginnt. Du kannst sie später unter Einstellungen → Server eintragen.</p>
 <?php endif; ?>
 <?php if (($v['rewrite'] ?? null) === null) : ?>
-<p class="muted">Ob die Umschreibregeln wirken, prüfst du von Hand: Ruf <code><?= $e($base) ?>/api/healthz</code> auf, und zeigt der Webserver dort statt einer kurzen tokenlore-Meldung (<code>{"error":…}</code>) eine eigene Fehlerseite, trag unter Team → Server die Serveradresse mit <code>/index.php</code> am Ende ein.</p>
+<p class="muted">Ob die Umschreibregeln wirken, prüfst du von Hand: Ruf <code><?= $e($base) ?>/api/healthz</code> auf, und zeigt der Webserver dort statt einer kurzen tokenlore-Meldung (<code>{"error":…}</code>) eine eigene Fehlerseite, trag unter Einstellungen → Server die Serveradresse mit <code>/index.php</code> am Ende ein.</p>
 <?php endif; ?>
 
 <?php else : ?>
@@ -147,7 +147,7 @@ $exposureBlock = static function () use ($e, $exposure, $sb, $dataPath, $base, $
 <pre><code><?= $e('rewrite ^' . $sb . '/(api/.*|healthz)$ ' . $sb . '/index.php last;') ?></code></pre>
 </section>
 <?php else : ?>
-<p class="line line-note"><span class="badge badge-note">Unklar</span> <strong>Umschreibregeln nicht geprüft.</strong> Der Server konnte sich selbst nicht erreichen. Prüf es nach der Einrichtung von Hand: Ruf <code><?= $e($base) ?>/api/healthz</code> im Browser auf. Antwortet tokenlore mit einer kurzen Meldung in geschweiften Klammern (<code>{"error":…}</code>), wirken die Regeln. Zeigt der Webserver stattdessen eine eigene Fehlerseite, wirken sie nicht. Trag dann unter Team → Server die Serveradresse mit <code>/index.php</code> am Ende ein.</p>
+<p class="line line-note"><span class="badge badge-note">Unklar</span> <strong>Umschreibregeln nicht geprüft.</strong> Der Server konnte sich selbst nicht erreichen. Prüf es nach der Einrichtung von Hand: Ruf <code><?= $e($base) ?>/api/healthz</code> im Browser auf. Antwortet tokenlore mit einer kurzen Meldung in geschweiften Klammern (<code>{"error":…}</code>), wirken die Regeln. Zeigt der Webserver stattdessen eine eigene Fehlerseite, wirken sie nicht. Trag dann unter Einstellungen → Server die Serveradresse mit <code>/index.php</code> am Ende ein.</p>
 <?php endif; ?>
 
 <?php if (($v['authorization'] ?? null) === false) : ?>
@@ -217,7 +217,7 @@ SetEnvIf Authorization "(.*)" HTTP_AUTHORIZATION=$1</code></pre>
 <?php if ($v['proxySuggested']) : ?>
 <strong>Proxy erkannt:</strong> Die Anfrage kam über eine lokale Adresse mit dem Header <code>X-Forwarded-For</code>, wie es bei einem vorgeschalteten Proxy üblich ist (etwa in Plesk). Wir empfehlen, das einzuschalten. Dann gelten die Angaben des Proxys zu Adresse, https und Besucher.
 <?php else : ?>
-Nur einschalten, wenn vor dem Webserver ein Proxy steht, der die Header <code>X-Forwarded-*</code> setzt. Falsch eingeschaltet könnten Besucher ihre Adresse vortäuschen und Begrenzungen umgehen. Lässt sich später unter Team → Server ändern.
+Nur einschalten, wenn vor dem Webserver ein Proxy steht, der die Header <code>X-Forwarded-*</code> setzt. Falsch eingeschaltet könnten Besucher ihre Adresse vortäuschen und Begrenzungen umgehen. Lässt sich später unter Einstellungen → Server ändern.
 <?php endif; ?>
 </p>
 </div>

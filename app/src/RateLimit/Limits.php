@@ -27,6 +27,11 @@ final class Limits
     public const RECOVERY_PER_IP = 1.0 / 6.0;
     public const RECOVERY_BURST = 5;
 
+    // Links zum Einladen und Zurücksetzen (prüfen und einlösen, ohne Anmeldung): wie Login, eigener Topf. Zusätzlich
+    // gilt ein Link nach Team\Links::MAX_FAILURES falschen Codes nicht mehr.
+    public const LINK_PER_IP = 1.0 / 6.0;
+    public const LINK_BURST = 5;
+
     // Abruf des öffentlichen CA-Zertifikats (ohne Anmeldung): je IP 1 alle 2 s (30 je Minute), Burst 10.
     public const CA_PER_IP = 0.5;
     public const CA_BURST = 10;
@@ -47,6 +52,7 @@ final class Limits
         'login' => [self::LOGIN_PER_IP, self::LOGIN_BURST],
         'pair' => [self::PAIR_PER_IP, self::PAIR_BURST],
         'recovery' => [self::RECOVERY_PER_IP, self::RECOVERY_BURST],
+        'link' => [self::LINK_PER_IP, self::LINK_BURST],
         'ca' => [self::CA_PER_IP, self::CA_BURST],
         'info' => [self::INFO_PER_IP, self::INFO_BURST],
         'session' => [self::SESSION_PER_IP, self::SESSION_BURST],

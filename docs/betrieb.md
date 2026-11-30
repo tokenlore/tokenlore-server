@@ -94,7 +94,7 @@ Du siehst die Seite „tokenlore einrichten“ in vier Teilen:
      (z. B. `https://example.de/tokenlore/index.php`), und die Adresse in den Kopplungsbefehlen enthält `index.php`.
      Das ist in Ordnung. Steht dort „Unklar“, prüfst du es selbst: Ruf `…/api/healthz` auf. Kommt eine kurze Meldung
      in geschweiften Klammern (`{"error":…}`), wirken die Regeln; zeigt der Webserver eine eigene Fehlerseite, trag
-     unter Team → Server die Serveradresse mit `/index.php` am Ende ein.
+     unter Einstellungen → Server die Serveradresse mit `/index.php` am Ende ein.
    - **Authorization-Header:** Kommt der Header mit dem Geräteschlüssel der Plugins nicht bei PHP an (Apache mit
      CGI/FastCGI), warnt die Seite und nennt die Zeilen, die der Hoster erlauben muss (`CGIPassAuth On` oder
      `SetEnvIf Authorization …`). Ohne sie können die Plugins nichts liefern.
@@ -110,7 +110,7 @@ Du siehst die Seite „tokenlore einrichten“ in vier Teilen:
 **Schritt 5: Erstes Konto anlegen.** Gib Benutzername und Passwort (zweimal) ein (Benutzername: 3 bis 32 Zeichen aus
 Kleinbuchstaben, Ziffern, Punkt, Unterstrich und Bindestrich; Passwort: mindestens 12 Zeichen). Den Schalter „Dieser
 Server steht hinter einem Proxy“ lässt du aus, außer die Seite schlägt ihn vor („Proxy erkannt“) oder du weißt, dass
-ein Proxy davor steht; er lässt sich später unter „Team“, „Server“ ändern. Dann klicke auf „Einrichtung abschließen“.
+ein Proxy davor steht; er lässt sich später unter „Einstellungen“, „Server“ ändern. Dann klicke auf „Einrichtung abschließen“.
 **Das erste Konto wird automatisch Admin.** Danach ist die Einrichtungsseite dauerhaft gesperrt.
 
 > **Mach diesen Schritt bald nach dem Hochladen.** Ohne die Datei `setup-code.txt` kann zwar niemand das erste Konto
@@ -350,8 +350,8 @@ server {
 - `…/api/plugin/ca`: Diese Adresse antwortet **ohne** Passwortabfrage (ohne eigene CA mit der kurzen Meldung
   `{"error":"Nicht gefunden"}`).
 
-Lass zum Schluss auf einem Gerät `/tokenlore:sync` laufen; auf der Seite „Geräte“ muss sich danach „Letzter Abgleich“
-aktualisieren. Prüfungen von außen wie `curl …/healthz` brauchen dann das Passwort (`curl -u name …`).
+Lass zum Schluss auf einem Gerät `/tokenlore:sync` laufen; unter „Einstellungen“ im Reiter
+„Geräte & Konten“ muss sich danach beim Gerät „Zuletzt gesehen“ aktualisieren. Prüfungen von außen wie `curl …/healthz` brauchen dann das Passwort (`curl -u name …`).
 
 ### Sicherung von Hand
 
@@ -386,8 +386,8 @@ dabei auch an diesen Server ([siehe unten](#ein-rechner-bleibt-ein-gerät)).
 Schon installiert? Dann aktualisieren (`claude plugin marketplace update tokenlore`, danach
 `claude plugin update tokenlore@tokenlore`, dann `/reload-plugins`).
 
-**Schritt 2: Kopplungszeile holen.** Melde dich auf deiner Webseite an, öffne „Einstellungen“ und dort „Gerät
-hinzufügen“, dann „Code erzeugen“. Die Seite zeigt die fertige Zeile:
+**Schritt 2: Kopplungszeile holen.** Melde dich auf deiner Webseite an, öffne „Einstellungen“, den Reiter
+„Geräte & Konten“ und dort „Gerät hinzufügen“, dann „Code erzeugen“. Die Seite zeigt die fertige Zeile:
 
 ```
 /tokenlore:connect https://example.de/tokenlore 123456
@@ -402,17 +402,18 @@ am Ende vergibst du einen Gerätenamen (sonst nimmt das Plugin den Rechnernamen)
 > Server.
 
 **Zu `--ca`.** Die Adresse ist normalerweise alles, was das Plugin braucht, weil dein Server ein normales Zertifikat des
-Hosters hat. `--ca <Fingerabdruck>` steht nur dann in der Zeile, wenn du (als Admin) unter „Team“, „Server“ ein
+Hosters hat. `--ca <Fingerabdruck>` steht nur dann in der Zeile, wenn du (als Admin) unter „Einstellungen“, „Server“ ein
 Zertifikat einer **eigenen CA** hinterlegt hast, etwa für einen Server im Heimnetz mit selbst ausgestelltem Zertifikat.
 Die Webseite fügt es dann selbst ein; du musst nichts tippen.
 
 **Zur Adresse.** Die Adresse in der Zeile ermittelt der Server selbst. Stimmt sie nicht (etwa hinter einem Proxy),
-korrigiere sie als Admin unter „Team“, „Server“, „Öffentliche Adresse“. Liegt der Server in einem Unterordner und die
+korrigiere sie als Admin unter „Einstellungen“, „Server“, „Öffentliche Adresse“. Liegt der Server in einem Unterordner und die
 Umschreibregeln fehlen, enthält sie `/index.php`. Auch das ist richtig.
 
 **Zum Testen:** Das Plugin verbindet nur über HTTPS. Auf `http://localhost` lässt sich deshalb der Server selbst
 ausprobieren, aber nicht mit dem echten Plugin koppeln. Teste die Kopplung auf deinem echten Webspace: Nach dem
-Koppeln sollten auf der Seite „Geräte“ dein Gerät und nach kurzer Zeit die ersten Zahlen erscheinen.
+Koppeln sollten unter „Einstellungen“ im Reiter „Geräte & Konten“ dein Gerät und nach kurzer Zeit die ersten Zahlen
+erscheinen.
 
 ### Ein Rechner bleibt ein Gerät
 
@@ -424,11 +425,10 @@ seine eigene Datei und wird ein eigenes Gerät; seine Zahlen kommen zu denen des
 **Neu koppeln.** Koppelst du einen Rechner, den der Server schon kennt, mit einem neuen Code, landet er beim selben
 Gerät. Seine Zahlen bleiben, der alte Schlüssel wird gesperrt, und eine Sperre des Geräts ist aufgehoben. Claude Code
 meldet dann „Bestehendes Gerät neu gekoppelt“. So holst du auch ein gesperrtes Gerät zurück. Der Name des Geräts
-bleibt dabei, etwa einer, den du auf der Seite „Geräte“ vergeben hast. Nur mit `--name` bekommt es den neuen Namen.
+bleibt dabei, etwa einer, den du in den Einstellungen vergeben hast. Nur mit `--name` bekommt es den neuen Namen.
 
 **Code für ein bestimmtes Gerät.** Erkennt der Server den Rechner nicht wieder (etwa weil die Datei `tokenlore-id`
-gelöscht wurde), öffne auf der Seite „Geräte“ das Gerät und dort unter „Neu koppeln“ den Knopf „Code für dieses
-Gerät“. Die Kopplungsseite zeigt dann, für welches Gerät der Code gilt. Mit diesem Code koppelt genau dieses Gerät neu,
+gelöscht wurde), klicke unter „Einstellungen“ im Reiter „Geräte & Konten“ beim Gerät auf „Neu koppeln“. Die Kopplungsseite zeigt dann, für welches Gerät der Code gilt. Mit diesem Code koppelt genau dieses Gerät neu,
 statt dass ein neues entsteht. Gehört der Rechner schon zu einem anderen deiner Geräte, lehnt der Server den Code ab,
 und es ändert sich nichts.
 
@@ -439,8 +439,8 @@ kommt der Altbestand überall an und zählt nie doppelt, auch wenn du dasselbe G
 ein anderes Gerät schon mit genau denselben Werten hat, zählt nur dieses.
 
 **Zusammenlegen.** Zeigen zwei deiner Geräte dieselben abgeschlossenen Tage, ist es wahrscheinlich derselbe Rechner
-(etwa nachdem die Datei `tokenlore-id` verloren ging). Die Seite „Geräte“ zeigt dann „… hat dieselben Tage wie …
-Zusammenlegen?“. Erst wenn du auf „Zusammenlegen …“ klickst und bestätigst, wird aus beiden ein Gerät: Zahlen,
+(etwa nachdem die Datei `tokenlore-id` verloren ging). Der Reiter „Geräte & Konten“ der Einstellungen zeigt dann oben unter
+„Zu klären“ „… hat dieselben Tage wie … Zusammenlegen?“. Erst wenn du auf „Zusammenlegen …“ klickst und bestätigst, wird aus beiden ein Gerät: Zahlen,
 Schlüssel und Kennungen gehen auf das verbleibende Gerät über, nichts zählt doppelt, und das Plugin sendet ohne neue
 Kopplung weiter. Das lässt sich nicht rückgängig machen. Ohne deine Bestätigung legt der Server nie Geräte zusammen.
 Hast du bei der Frage nach dem Vorgänger (siehe unten) „Nein“ gewählt, schlägt die Seite diese beiden Geräte nie zum
@@ -464,8 +464,8 @@ Entscheiden musst du; der Server entscheidet nie allein. Was nach jeder Antwort 
 - **„Nein: eigenes Gerät …“:** Der Rechner wird ein eigenes Gerät, das alte liefert unverändert weiter. Alte Tage, die
   beide aus demselben Ordner haben, können doppelt zählen. Für diese beiden Geräte kommt die Frage nie wieder, weder
   in Claude Code noch auf der Webseite.
-- **„Später: eigenes Gerät, auf der Webseite entscheiden“:** Der Rechner wird ein eigenes Gerät und liefert. Die Seite „Geräte“ zeigt
-  oben die Frage mit denselben Angaben, derselben Empfehlung und den Folgen je Antwort, dazu die Zahl gleicher Tage
+- **„Später: eigenes Gerät, auf der Webseite entscheiden“:** Der Rechner wird ein eigenes Gerät und liefert. Der Reiter
+  „Geräte & Konten“ der Einstellungen zeigt oben unter „Zu klären“ die Frage mit denselben Angaben, derselben Empfehlung und den Folgen je Antwort, dazu die Zahl gleicher Tage
   beider Geräte. „Ja, derselbe Rechner“ legt beide Geräte sofort zusammen und wirkt wie „Ja“ in Claude Code; das lässt
   sich nicht rückgängig machen. „Nein, ein anderer Rechner“ wirkt wie „Nein“ in Claude Code.
 
@@ -476,13 +476,14 @@ Code zeigt die drei fertigen Befehle zum Antworten. Die Antwort lässt sich auch
 Keine Frage kommt, wenn der ursprüngliche Rechner auf deinem Server nicht zu deinen Geräten gehört, wenn du einen Code
 für ein bestimmtes Gerät benutzt oder wenn der Server den Rechner schon kennt. Dann wird gekoppelt wie oben
 beschrieben; Anfragen, die schon der ursprüngliche Rechner geliefert hat, zählen nicht doppelt. Ziehst du ganz auf
-einen neuen Rechner um, ohne den Ordner mitzunehmen, sperre das alte Gerät auf der Seite „Geräte“.
+einen neuen Rechner um, ohne den Ordner mitzunehmen, sperre das alte Gerät unter „Einstellungen“ im Reiter
+„Geräte & Konten“.
 
 **Hinweis „lag schon bei einem anderen Benutzer oder Gerät“.** Jede Anfrage und jede Sitzung zählt auf dem Server nur
 einmal, bei dem Benutzer, der sie zuerst geliefert hat. Liefert ein anderer Benutzer dieselbe Anfrage oder arbeitet er
 in derselben Sitzung weiter, zählt das nur beim ersten. Ebenso zählt ein Tag aus dem Altbestand, den ein anderes Gerät
-schon mit genau denselben Werten hat, nur dort, etwa bei einem kopierten Claude-Ordner. Die Seite „Geräte“ zeigt dann
-beim Gerät, wie viele Anfragen und Tage das betrifft. Das ist kein Fehler: Die Kopplung gilt, und alles andere zählt
+schon mit genau denselben Werten hat, nur dort, etwa bei einem kopierten Claude-Ordner. Der Reiter „Geräte & Konten“ der
+Einstellungen zeigt dann unter „Zu klären“, wie viele Anfragen und Tage das bei welchem Gerät betrifft. Das ist kein Fehler: Die Kopplung gilt, und alles andere zählt
 normal.
 
 ---
@@ -525,6 +526,12 @@ Version ändert, steht in `CHANGELOG.md`.
 Datenordner eine Kopie an: `backup-<alter Stand>-<Zeitpunkt>-<Zufallszeichen>.sqlite`. Die fünf neuesten bleiben
 liegen, ältere werden gelöscht. Geht bei der Umstellung etwas schief, bleibt die Datenbank unverändert.
 
+**Summen für die schnelle Auswertung.** Damit Seiten auch mit vielen Daten schnell laden, rechnet der Server Summen
+vor. Braucht ein Update neue Summen, baut der Server sie nach und nach auf, jedes Mal ein kleines Stück, wenn jemand die
+Seite aufruft oder ein Plugin Daten liefert. Du musst dafür nichts tun. Bis die Summen fertig sind, stimmen alle Zahlen,
+die Seiten laden nur langsamer. Wie weit es ist, siehst du als Admin unter „Einstellungen“, „Server“, „Schnelle
+Auswertung“. Die Summen machen die Datenbank etwa 8 % größer.
+
 **Manche Datenbanken lassen sich nicht umstellen.** Stammt deine Datenbank von einer Version, die die Zahlen
 anders gespeichert hat, ändert der Server an ihr nichts. Die Webseite zeigt dann „Die Datenbank stammt von einer
 älteren Version“ mit den Schritten: Datenordner sichern, die Datenbank löschen, tokenlore neu einrichten und die
@@ -540,33 +547,72 @@ Zeichen>.sqlite`. Im Datenordner darf immer nur **eine** Datenbank `tokenlore-*.
 
 ## 6. Team
 
-Eine Installation funktioniert wie ein Team-Konto bei Claude: Es gibt mehrere Konten, und Admins sehen die Nutzungsdaten
-des Teams. Für dich allein reicht das erste Konto, das du bei der Einrichtung angelegt hast.
+Eine Installation funktioniert wie ein Team-Konto bei Claude: Es gibt mehrere Konten, und der Admin sieht die
+Nutzungsdaten des Teams. Für dich allein reicht das erste Konto, das du bei der Einrichtung angelegt hast.
 
 **Rollen**
 
-- **Admin:** Sieht alle Zahlen des Teams, legt Konten an, vergibt und entzieht Admin-Rechte, setzt Passwörter zurück,
-  beendet Sitzungen, sperrt Konten und ändert die Server-Einstellungen (Adresse, Zertifikat, Proxy). Das erste Konto ist
-  Admin. Der **letzte** Admin kann sich die Rechte nicht selbst entziehen und nicht gesperrt werden.
+- **Admin:** Es gibt genau einen. Er sieht alle Zahlen des Teams, lädt Mitglieder ein, erzeugt Links zum Zurücksetzen
+  des Passworts, sperrt Konten und ändert die Server-Einstellungen (Adresse, Zertifikat, Proxy). Das erste Konto ist
+  der Admin. Den Admin kann niemand sperren, und niemand setzt sein Passwort zurück: Er ändert es selbst oder nutzt den
+  [Notfall-Zugang](#7-notfall-zugang).
 - **Mitglied:** Sieht nur die eigenen Zahlen und koppelt die eigenen Geräte.
 
-**Wo?** Admins finden den Bereich „Team“ in der Navigation. „Übersicht“ zeigt die Statistik jedes Mitglieds und die
-Summe über das Team. Unter „Mitglieder“ legst du neue Konten an (Benutzername und Passwort geben Admins dem neuen
-Mitglied auf einem sicheren Weg weiter; ändern kann es das Passwort selbst unter „Einstellungen“) und verwaltest
-bestehende: Admin-Rechte vergeben oder entziehen, neues Passwort setzen, alle Sitzungen beenden, sperren und entsperren.
-„Server“ enthält die Server-Einstellungen und zeigt oben, ob die PHP-Erweiterung `sodium` angeschaltet ist; fehlt sie,
-steht dort, wo du sie anschaltest.
+**Wo?** Als Admin findest du den Bereich „Team“ in der Navigation. „Übersicht“ zeigt die Statistik jedes Mitglieds und
+die Summe über das Team. Unter „Mitglieder“ lädst du neue Mitglieder ein und verwaltest die bestehenden.
 
-**Hinweis an Mitglieder.** Sag jedem Mitglied **vorher**, dass Admins seine Nutzungsdaten einsehen können. Gesehen wird
+**Jemanden einladen.** Klicke unter „Mitglieder“ auf **„Einladen“**. Eine Notiz ist freiwillig und nur für dich,
+etwa „Anna“, damit du die Einladung wiedererkennst. Benutzernamen und Passwort wählt die eingeladene Person selbst. Die
+Seite zeigt dann einen **Link** und einen **Code** mit 6 Ziffern, beide nur dieses eine Mal. Gib sie auf zwei
+verschiedenen Wegen weiter, etwa den Link per Mail und den Code per Telefon oder Messenger: Wer nur den Link hat, kommt
+nicht weiter. Die eingeladene Person öffnet den Link, gibt den Code ein, wählt Benutzernamen und Passwort (mindestens 12
+Zeichen) und ist danach als Mitglied angemeldet.
+
+- Eine Einladung gilt **7 Tage** und ist nach 5 falschen Codes verbraucht.
+- Bis sie eingelöst ist, steht sie unter „Eingeladen“ mit Notiz und Ablaufdatum. „Neuen Link erzeugen“ macht den alten
+  Link ungültig und gibt dir einen neuen mit voller Frist; „Zurückziehen“ macht ihn ungültig.
+- Eine abgelaufene, durch falsche Codes verbrauchte oder zurückgezogene Einladung steht dort noch 7 Tage mit dem Grund,
+  danach ist sie weg. Nach dem Einlösen steht nur noch das neue Konto in der Liste.
+
+**Passwort vergessen?** Ein Mitglied bittet dich um einen Link. Klicke in seiner Zeile auf **„Passwort
+zurücksetzen“**. Du bekommst wieder Link und Code, gibst beide auf zwei Wegen weiter, und das Mitglied wählt damit selbst
+ein neues Passwort. Ein Passwort siehst oder wählst du dabei nie. Danach ist das Mitglied überall abgemeldet und im
+Browser mit dem Link neu angemeldet; seine gekoppelten Geräte liefern weiter.
+
+- Ein Link zum Zurücksetzen gilt **24 Stunden** und ist nach 5 falschen Codes verbraucht. Ein neuer Link für dasselbe Konto
+  ersetzt den alten.
+- Solange ein Link offen ist, zeigt die Zeile ihn mit „Neuen Link erzeugen“ und „Zurückziehen“. Außerdem steht dort, wann
+  das Mitglied zuletzt ein Passwort zurückgesetzt hat.
+- Für gesperrte Konten gibt es keinen Link. Sperren macht offene Links ungültig.
+
+Öffnet jemand einen ungültigen Link, zeigt die Seite: „Dieser Link gilt nicht mehr. Bitte den Admin um einen <!-- doku-ok: Wortlaut der Meldung -->
+neuen.“
+
+**Admin-Rolle übergeben.** In der Zeile eines Mitglieds steht „Admin-Rolle übergeben …“. Zur Bestätigung tippst du
+seinen Benutzernamen ein. Danach ist es der Admin, und du bist Mitglied. Zurück geht es nur, wenn es die Rolle wieder an
+dich übergibt oder du den [Notfall-Zugang](#7-notfall-zugang) nutzt (dafür brauchst du Zugriff auf den Datenordner per
+FTP).
+
+**Sperren.** „Sperren …“ meldet das Mitglied überall ab; seine Geräte können nicht liefern. „Entsperren“ hebt das auf.
+
+**Benutzername ändern.** Jedes Konto ändert seinen eigenen Benutzernamen unter „Einstellungen“, „Allgemein“, mit dem
+Passwort des Kontos. Danach gilt beim Anmelden nur der neue Name; Zahlen, Geräte und Anmeldungen bleiben. Fremde
+Benutzernamen ändert niemand. Sein Passwort ändert jedes Konto unter „Einstellungen“, „Sicherheit“.
+
+Die Server-Einstellungen findest du unter „Einstellungen“ im Reiter „Server“, den nur der Admin sieht. Er zeigt oben, ob
+die PHP-Erweiterung `sodium` angeschaltet ist; fehlt sie, steht dort, wo du sie anschaltest. Ganz unten zeigt „Schnelle
+Auswertung“, ob die Summen für die Auswertung fertig sind ([Abschnitt 5](#5-updates)); dort kannst du sie neu berechnen lassen.
+
+**Hinweis an Mitglieder.** Sag jedem Mitglied **vorher**, dass der Admin seine Nutzungsdaten einsehen kann. Gesehen wird
 nur, was das Plugin ohnehin sendet: Zahlen und Metadaten wie Zeiten, Modelle, Werkzeugnamen und Geräte, nie Inhalte (je
 nach gewählter E-Mail-Stufe des Geräts auch die E-Mail-Adresse des Claude-Kontos). Mitglieder sehen in ihrem Konto
-selbst einen deutlichen Hinweis darauf: „Admins dieser Installation können deine Nutzungsdaten einsehen.“
+selbst einen deutlichen Hinweis darauf: „Der Admin dieser Installation kann deine Nutzungsdaten einsehen.“
 
 ---
 
 ## 7. Notfall-Zugang
 
-Hat kein Admin mehr Zugang (Passwort vergessen), kommst du mit Zugriff auf den Datenordner per FTP wieder hinein. Ohne
+Hat der Admin keinen Zugang mehr (Passwort vergessen), kommst du mit Zugriff auf den Datenordner per FTP wieder hinein. Ohne
 diesen Zugriff geht es bewusst nicht.
 
 1. Öffne die Anmeldeseite und klicke auf **„Kein Admin-Zugang mehr?“**. Du landest auf der Seite „Notfall-Zugang“.
@@ -578,11 +624,13 @@ diesen Zugriff geht es bewusst nicht.
    - Die Datei muss **neu** sein: Ihr Änderungsdatum darf nicht älter als eine Stunde sein. Manche FTP-Programme
      übernehmen das Datum von deinem Rechner. Speichere die Datei deshalb direkt vor dem Hochladen neu.
    - Klappt es nicht, prüfe, ob die Uhr deines Rechners ungefähr stimmt.
-4. Klicke auf **„Die Datei liegt bereit“**. Trage dann den **Benutzernamen** des Kontos ein, das wieder Admin werden
-   soll, und ein **neues Passwort** (mindestens 12 Zeichen), und klicke auf „Zugang zurücksetzen“.
+4. Klicke auf **„Die Datei liegt bereit“**. Trage dann den **Benutzernamen** des Kontos ein, das Admin werden soll
+   (den Namen, mit dem es sich anmeldet), und ein **neues Passwort** (mindestens 12 Zeichen), und klicke auf
+   „Zugang zurücksetzen“.
 
-Der Server ersetzt das Passwort, macht das Konto zum Admin, hebt eine Sperre auf, meldet es überall ab und löscht danach
-die Datei und den Code. Danach meldest du dich normal an.
+Der Server ersetzt das Passwort, macht das Konto zum einzigen Admin, hebt eine Sperre auf, meldet es überall ab und löscht
+danach die Datei und den Code. Das Konto, das bis dahin Admin war, ist danach Mitglied. Offene Links zum Zurücksetzen
+des neuen Admins werden ungültig. Danach meldest du dich normal an.
 
 **Sicherheit:** Code und Datei gelten höchstens **eine Stunde**, danach werden beide gelöscht. Ohne Schreibzugriff auf
 den Datenordner kann niemand die Datei anlegen. Ein Fremder kann den Ablauf deshalb nicht ausnutzen, auch nicht mit einer
@@ -608,7 +656,7 @@ hier offen gesagt:
 - **Apache-Fehlerseiten haben keine Sicherheits-Header.** Seiten, die Apache selbst erzeugt (etwa die 403-Seite für
   gesperrte Ordner), tragen nicht die Sicherheits-Header, die der Server sonst setzt. Sie enthalten keine Daten.
 - **Wer den Server betreibt, sieht alle Zahlen** (keine Inhalte, aber Zeiten, Modelle, Werkzeugnamen und je nach
-  E-Mail-Stufe die Adresse). Das gilt auch für Admins ([Abschnitt 6](#6-team)). Auf gemietetem Webspace kann außerdem
+  E-Mail-Stufe die Adresse). Das gilt auch für den Admin ([Abschnitt 6](#6-team)). Auf gemietetem Webspace kann außerdem
   dein Hoster die Datenbankdatei im Datenordner und die Logs lesen.
 - **Der Hinweis beim Gerät verrät etwas.** Zeigt ein Gerät, dass Anfragen oder Tage schon anderswo lagen, weiß sein
   Benutzer: Genau diese Anfrage oder genau diese Tageswerte liegen schon bei jemandem auf diesem Server. Wer, sieht er
@@ -656,11 +704,11 @@ unvollständig übertragen. Lade die Dateien noch einmal hoch.
 [Möglichkeit A oder B aus Abschnitt 3](#3-datenordner-und-sicherheit) und lege das Konto erst danach an.
 
 **Nach der Anmeldung lande ich sofort wieder auf der Anmeldeseite.** Die Anmeldung braucht HTTPS. Rufe die Seite mit
-`https://` auf. Steht vor deinem Server ein eigener Proxy, den du selbst betreibst, schalte als Admin unter „Team“,
-„Server“ den Schalter „Hinter einem Proxy“ ein. Nur dann, denn sonst kann jeder die Angaben des Proxys fälschen. Bei
+`https://` auf. Steht vor deinem Server ein eigener Proxy, den du selbst betreibst, schalte als Admin unter
+„Einstellungen“, „Server“ den Schalter „Hinter einem Proxy“ ein. Nur dann, denn sonst kann jeder die Angaben des Proxys fälschen. Bei
 Plesk mit nginx vor Apache schlägt die Einrichtungsseite den Schalter vor.
 
-**Der Kopplungsbefehl zeigt eine falsche Adresse.** Korrigiere sie als Admin unter „Team“, „Server“, „Öffentliche
+**Der Kopplungsbefehl zeigt eine falsche Adresse.** Korrigiere sie als Admin unter „Einstellungen“, „Server“, „Öffentliche
 Adresse“.
 
 **`/tokenlore:connect` meldet, der Code sei falsch oder abgelaufen.** Hole einen neuen Code. Er gilt 10 Minuten und nur
@@ -668,18 +716,28 @@ einmal. Gib die Zeile genau so ein, wie die Seite sie zeigt. Beim Kopieren aus m
 Zeilenumbrüche ein.
 
 **Das Plugin meldet einen Zertifikatsfehler.** Stimmt das Zertifikat deines Hosters (Gültigkeit, Domain)? Prüfe es im
-Browser. Hast du ein eigenes Zertifikat, hinterlege die CA unter „Team“, „Server“ und koppele mit der Zeile, die die
+Browser. Hast du ein eigenes Zertifikat, hinterlege die CA unter „Einstellungen“, „Server“ und koppele mit der Zeile, die die
 Webseite danach anzeigt (mit `--ca`).
 
-**„Zu viele Versuche“ (Fehler 429).** Warte ein paar Sekunden bis Minuten und versuche es erneut. Anmeldung, Kopplung und
-Notfall-Zugang haben eine Bremse gegen Raten.
+**„Zu viele Versuche“ (Fehler 429).** Warte ein paar Sekunden bis Minuten und versuche es erneut. Anmeldung, Kopplung,
+Links zum Einladen und Zurücksetzen und Notfall-Zugang haben eine Bremse gegen Raten.
 
 **Ein Konto ist nach zu vielen Fehlversuchen gesperrt.** Zehn falsche Passwörter sperren ein Konto für 15 Minuten.
-Warte, oder bitte einen Admin, unter „Team“, „Mitglieder“ ein neues Passwort zu setzen. Das hebt die Sperre auf.
+Warte, oder bitte den Admin um einen Link zum Zurücksetzen („Team“, „Mitglieder“, „Passwort zurücksetzen“). Ein
+neues Passwort über den Link hebt die Sperre auf. Ist der Admin selbst gesperrt, hilft auch der
+[Notfall-Zugang](#7-notfall-zugang).
 
 **Die Seite zeigt „Interner Fehler“, und im Fehlerprotokoll steht „Im Datenordner liegt mehr als eine Datenbank“.** Es
 darf nur **eine** Datei `tokenlore-*.sqlite` im Datenordner liegen. Verschiebe die andere (und deren `-wal`/`-shm`) aus
 dem Ordner heraus.
+
+**Nach einem Update laden die Seiten eine Weile langsam.** Der Server baut die Summen für die schnelle Auswertung auf
+([Abschnitt 5](#5-updates)). Das geht von selbst weiter, während die Seite benutzt wird und die Plugins liefern. Den
+Stand siehst du als Admin unter „Einstellungen“, „Server“, „Schnelle Auswertung“.
+
+**Zahlen kommen mir falsch vor.** Klicke als Admin unter „Einstellungen“, „Server“ auf „Summen neu berechnen“. Der
+Server baut die Summen dann neu aus allen gespeicherten Anfragen auf; bis er fertig ist, rechnet er direkt aus den
+Anfragen.
 
 **Nach einem Update zeigt die Seite „Interner Fehler“, und im Fehlerprotokoll steht „Datenbank ist neuer als diese
 tokenlore-Version“.** Du hast eine ältere Version über eine neuere Installation gelegt. Spiel die neueste Version ein;
@@ -692,7 +750,7 @@ falls vorhanden), lade die Seite neu und richte tokenlore neu ein. Koppel danach
 dann alles aus seinem Archiv erneut.
 
 **Es kommen keine Zahlen von einem Gerät an.** Prüfe auf dem Gerät mit `/tokenlore:status`, ob es gekoppelt ist. Mit
-`/tokenlore:sync` stößt du den Abgleich sofort an. Zeigt die Seite „Geräte“ beim Gerät „Plugin veraltet“, nimmt dein
+`/tokenlore:sync` stößt du den Abgleich sofort an. Zeigt der Reiter „Geräte & Konten“ der Einstellungen beim Gerät „Plugin veraltet“, nimmt dein
 Server von dieser Plugin-Version nichts an; Claude Code meldet dann „Bitte tokenlore auf mindestens … aktualisieren“.
 Aktualisiere das Plugin wie in [Abschnitt 4](#4-geräte-koppeln), Schritt 1. Die Zahlen warten so lange im Archiv des
 Rechners und kommen danach an.
@@ -709,8 +767,8 @@ Koppele es neu, dann holt es den Schlüssel zurück.
 **Claude Code meldet „… ältere Archivzeilen gehen nicht an den Server …“.** Ein anderes Gerät hat einen früheren <!-- doku-ok: Fachbegriff früherer Signaturschlüssel -->
 Signaturschlüssel dieses Rechners übernommen, und auf dem Rechner selbst fehlt dieser Schlüssel. Neue Zahlen
 liefert das Gerät weiter. Die älteren Zeilen mit diesem Schlüssel hält das Plugin zurück; was davon nie geliefert
-wurde, fehlt auf deinem Server. Ist das andere Gerät derselbe Rechner, lege beide auf der Seite „Geräte“ zusammen
-([Abschnitt 4](#ein-rechner-bleibt-ein-gerät)) und koppele das Gerät danach neu. Dann schickt das Plugin die älteren
+wurde, fehlt auf deinem Server. Ist das andere Gerät derselbe Rechner, lege beide unter „Einstellungen“ im Reiter
+„Geräte & Konten“ zusammen ([Abschnitt 4](#ein-rechner-bleibt-ein-gerät)) und koppele das Gerät danach neu. Dann schickt das Plugin die älteren
 Zeilen mit, und nichts zählt doppelt. Nur neu koppeln, ohne zusammenzulegen, reicht dafür nicht.
 
 **Claude Code meldet „Dieses Gerät wurde anderswo neu gekoppelt“.** Dasselbe Gerät wurde auf einem anderen Rechner
@@ -728,7 +786,7 @@ landet es sicher beim richtigen Gerät.
 **`/tokenlore:connect` meldet „Kopplung abgelehnt: Dieser Rechner ist auf dem Server schon ein anderes Gerät“.** Du hast einen „Code für dieses Gerät“
 benutzt, aber der Rechner gehört schon zu einem anderen deiner Geräte. Es hat sich nichts geändert. Hol einen normalen
 Code unter „Gerät hinzufügen“, dann landet der Rechner bei seinem eigenen Gerät; sind beide Geräte derselbe Rechner,
-lege sie auf der Seite „Geräte“ zusammen.
+lege sie unter „Einstellungen“ im Reiter „Geräte & Konten“ zusammen.
 
-**Ein Rechner steht zweimal in der Geräteliste.** Wahrscheinlich ging die Datei `tokenlore-id` verloren. Sobald beide Geräte drei gleiche abgeschlossene Tage haben, schlägt die Seite
-„Geräte“ „Zusammenlegen?“ vor ([Abschnitt 4](#ein-rechner-bleibt-ein-gerät)).
+**Ein Rechner steht zweimal unter den Geräten.** Wahrscheinlich ging die Datei `tokenlore-id` verloren. Sobald beide Geräte drei gleiche abgeschlossene Tage haben, schlägt der Reiter
+„Geräte & Konten“ der Einstellungen „Zusammenlegen?“ vor ([Abschnitt 4](#ein-rechner-bleibt-ein-gerät)).

@@ -69,6 +69,7 @@ final class DeviceHandlers
             $mw->maxBody(4096),
         ));
         $router->add('GET', '/api/devices', $session($h->list(...)));
+        $router->add('GET', '/api/devices/last-sync', $session($h->lastSync(...)));
         $router->add('POST', '/api/devices/{id}/revoke', $session($h->revoke(...)));
         $router->add('POST', '/api/devices/{id}/merge', Middleware::chain(
             $h->merge(...),
@@ -150,6 +151,16 @@ final class DeviceHandlers
         $hints = $this->hints('Hinweise zum Zusammenlegen', fn(): array => $this->devices->mergeCandidates($uid));
         $pred = $this->hints('Fragen nach dem Vorgänger', fn(): array => $this->devices->predecessorHints($uid, ($this->clock)()));
         return Response::json(200, ['devices' => $devices, 'merge_hints' => $hints, 'predecessor_hints' => $pred]);
+    }
+
+    /**
+     * GET /api/devices/last-sync: {"last_sync_at": ISO|null, "device": Name|null} (Devices::lastSync).
+     *
+     * @param array<string,string> $params
+     */
+    private function lastSync(Request $r, array $params): Response
+    {
+        return Response::json(200, $this->devices->lastSync((int) $r->attr('uid')));
     }
 
     /**

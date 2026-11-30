@@ -11,6 +11,7 @@ use Tokenlore\Auth\Password;
 use Tokenlore\Auth\Users;
 use Tokenlore\Config\Paths;
 use Tokenlore\Db\Database;
+use Tokenlore\Team\Links;
 
 // Notfall-Zugang, wenn kein Admin mehr hinein kommt. start() gibt einen Einmal-Code aus (in der Datenbank
 // steht nur sha256(code)). Wer Dateien im Datenordner ablegen kann (FTP), legt den Code als reset-admin.txt
@@ -95,8 +96,10 @@ final class Recovery
     }
 
     /**
-     * Schließt den Vorgang ab: setzt das Passwort von $username, macht das Konto zum Admin, entsperrt es (auch
-     * die Sperre nach Fehlversuchen), beendet alle seine Sitzungen und löscht alle Codes und die Datei.
+     * Schließt den Vorgang ab: setzt das Passwort von $username, macht das Konto zum einzigen Admin (der bisherige
+     * Admin wird Mitglied und behält seine Sitzungen), entsperrt es (auch
+     * die Sperre nach Fehlversuchen), beendet alle seine Sitzungen, löscht seine Links zum Zurücksetzen und alle Codes und
+     * die Datei.
      * Fehler: AuthError PASSWORD_TOO_SHORT (zuerst, verrät nichts), RecoveryDenied, AuthError UNKNOWN_USER (erst
      * nach bestandener Prüfung von Datei und Code, sonst wäre es ein Orakel für Benutzernamen).
      * Ein falscher Code ändert nichts: weder der gespeicherte Code noch die Datei werden verbraucht.
@@ -125,20 +128,22 @@ final class Recovery
             if (!self::codeExists($pdo, $code, $now)) {
                 return 'denied';
             }
+            // Genau ein Admin: erst den bisherigen herabstufen, dann dieses Konto hoch (Index users_one_admin).
+            $pdo->prepare("update users set role = 'member' where role = 'admin' and id <> ?")->execute([$id]);
             $st = $pdo->prepare("update users set pw_hash = ?, role = 'admin', disabled_at = null, failed_logins = 0, locked_until = null where id = ?");
             $st->execute([$hash, $id]);
             if ($st->rowCount() === 0) {
-                return 'unknown';
+                // Werfen statt zurückgeben: Database::tx rollt so auch die Herabstufung oben zurück.
+                throw AuthError::of(AuthError::UNKNOWN_USER);
             }
             $pdo->prepare('delete from web_sessions where user_id = ?')->execute([$id]);
+            // Der Admin hat keine Links zum Zurücksetzen.
+            Links::dropResets($pdo, $id);
             $pdo->exec('delete from recovery_codes');
             return 'ok';
         });
         if ($result === 'denied') {
             throw new RecoveryDenied();
-        }
-        if ($result === 'unknown') {
-            throw AuthError::of(AuthError::UNKNOWN_USER);
         }
         // Scheitert das Löschen, ist die Datei trotzdem wertlos: ihr Code steht nicht mehr in der Datenbank.
         $this->removeFile();

@@ -36,8 +36,11 @@ final class Stats
     private const LOCAL_SEC = '(r.ts / 1000 + r.utc_offset_min * 60)';
     public const TOKENS = '(coalesce(r.input, 0) + coalesce(r.output, 0) + coalesce(r.cache_create, 0) + coalesce(r.cache_read, 0))';
 
-    /** Tage je Zeitraum-Schlüssel; 0 = alles. */
-    private const RANGE_DAYS = ['7d' => 7, '30d' => 30, 'all' => 0];
+    /** Tage je Zeitraum-Schlüssel; 0 = alles. „custom“ liest from und to (Tage, inklusive). */
+    private const RANGE_DAYS = ['today' => 1, '7d' => 7, '30d' => 30, 'all' => 0];
+    private const DATE_PATTERN = '/^\d{4}-\d{2}-\d{2}\z/';
+    /** Längster wählbarer eigener Zeitraum in Tagen (etwa zehn Jahre). */
+    private const MAX_CUSTOM_DAYS = 3660;
     private const TZ_PATTERN = '/^[A-Za-z0-9_+\-\/]{1,64}\z/';
 
     /** @var array<string,int>|null */
@@ -45,14 +48,20 @@ final class Stats
 
     private readonly Closure $clock;
 
-    /** @param (callable(): int)|null $clock Unix-Sekunden (Standard: time()) */
-    public function __construct(private readonly Database $db, ?callable $clock = null)
+    /** Ob die letzte Auswertung aus den Summen (Summaries) rechnete; für Tests. */
+    public bool $usedSummaries = false;
+
+    /**
+     * @param (callable(): int)|null $clock Unix-Sekunden (Standard: time())
+     * @param bool $summaries false: immer aus den Einzelanfragen rechnen (Vergleich in Tests)
+     */
+    public function __construct(private readonly Database $db, ?callable $clock = null, private readonly bool $summaries = true)
     {
         $this->clock = $clock === null ? time(...) : Closure::fromCallable($clock);
     }
 
     /**
-     * Antwort von GET /api/stats für einen Nutzer: liest range, tz und höchstens einen Filter aus $query
+     * Antwort von GET /api/stats für einen Nutzer: liest range, tz und die Filter aus $query
      * (Abfrageparameter wie $_GET). Wirft ParamError bei ungültigen Parametern.
      *
      * @param array<string,mixed> $query
@@ -90,12 +99,71 @@ final class Stats
             $headline['top_model'] = $top['model'];
             $headline['top_share'] = $total > 0 ? $top['tokens'] / (float) $total : 0.0;
         }
-        $range = ['key' => $key, 'from' => $f['from'] === null ? null : Time::isoSec($f['from']), 'to' => Time::isoSec($now)];
+        // Ende: jetzt, bei einem eigenen Zeitraum in der Vergangenheit die letzte Sekunde seines letzten Tags.
+        $end = $f['to'] === null ? $now : min($now, (int) $f['to'] - 1);
+        $range = ['key' => $key, 'from' => $f['from'] === null ? null : Time::isoSec($f['from']), 'to' => Time::isoSec($end)];
         return ['range' => $range] + $res + ['headline' => $headline];
     }
 
     /**
-     * Liest range, tz und höchstens einen Filter (wie parseQuery im Go-Server). from ist die lokale Mitternacht von
+     * Token je Art, Anfragen, Sitzungen, aktive Tage und längste Sitzung je Nutzer im Filter, für die Team-Übersicht (alle Mitglieder). Jeder Nutzer aus $uids
+     * steht darin, auch ohne Anfragen (dann mit 0), sortiert nach Token absteigend, bei Gleichstand nach Name.
+     *
+     * @param list<int> $uids
+     * @param array<string,mixed> $query wie forUsers
+     * @return list<array{user_id: int, username: string, input: int, output: int, cache_create: int, cache_read: int, total: int, requests: int, sessions: int, active_days: int, longest_session_sec: int}>
+     */
+    public function byUser(array $uids, array $query): array
+    {
+        [$f] = self::parseQuery($query, ($this->clock)());
+        if ($uids === []) {
+            return [];
+        }
+        Src::prepare($this->db, $this->summaries);
+        return $this->db->tx(fn(PDO $pdo): array => $this->byUserIn($pdo, $uids, $f), false);
+    }
+
+    /**
+     * @param list<int> $uids
+     * @param array<string,mixed> $f
+     * @return list<array<string,mixed>>
+     */
+    private function byUserIn(PDO $pdo, array $uids, array $f): array
+    {
+        $src = Src::pick($pdo, $f, $this->summaries, $uids);
+        $this->usedSummaries = $src->sum;
+        [$uc, $ua] = self::userCond('u.id', $uids);
+        [$fc, $fa] = $src->conds($f);
+        $join = implode(' and ', array_merge(['r.user_id = u.id'], $fc));
+        $out = [];
+        // Längste Sitzung je Nutzer (Abstand erste bis letzte Anfrage), im selben Filter.
+        $longest = [];
+        foreach (Sql::run($pdo, "select u.id, {$src->last} - {$src->first} as d
+              from users u join {$src->from} on $join where $uc group by u.id, r.session_id", array_merge($fa, $ua)) as $row) {
+            $longest[(int) $row['id']] = max($longest[(int) $row['id']] ?? 0, (int) $row['d']);
+        }
+        $n = $src->sum ? 'coalesce(sum(r.n), 0)' : 'count(r.user_id)';
+        foreach (Sql::run($pdo, "select u.id, u.username, $n as n, count(distinct r.session_id) as s,
+                count(distinct {$src->localDay}) as days,
+                {$src->col('input')} as i, {$src->col('output')} as o,
+                {$src->col('cache_create')} as cc, {$src->col('cache_read')} as cr
+              from users u left join {$src->from} on $join
+             where $uc group by u.id, u.username", array_merge($fa, $ua)) as $row) {
+            [$in, $o, $cc, $cr] = [(int) $row['i'], (int) $row['o'], (int) $row['cc'], (int) $row['cr']];
+            $out[] = [
+                'user_id' => (int) $row['id'], 'username' => (string) $row['username'],
+                'input' => $in, 'output' => $o, 'cache_create' => $cc, 'cache_read' => $cr,
+                'total' => $in + $o + $cc + $cr, 'requests' => (int) $row['n'], 'sessions' => (int) $row['s'],
+                'active_days' => (int) $row['days'], 'longest_session_sec' => intdiv(($longest[(int) $row['id']] ?? 0) + 500, 1000),
+            ];
+        }
+        usort($out, static fn(array $a, array $b): int => $b['total'] <=> $a['total'] ?: strcmp($a['username'], $b['username']));
+        return $out;
+    }
+
+    /**
+     * Liest range, tz und die Filter model, account oder unknown_account, device; gesetzte Filter gelten zusammen
+     * (Schnittmenge), nur account und unknown_account schließen sich aus. from ist die lokale Mitternacht von
      * „heute − (N−1) Tage“ in tz, to bleibt null. Werte, die keine Texte sind (model[]=…), gelten als nicht gesetzt.
      *
      * @param array<string,mixed> $query
@@ -107,10 +175,10 @@ final class Stats
         $f = self::NO_FILTER;
 
         $key = $get('range') ?? '30d';
-        if (!array_key_exists($key, self::RANGE_DAYS)) {
-            throw new ParamError('range', 'Zeitraum muss 7d, 30d oder all sein');
+        if ($key !== 'custom' && !array_key_exists($key, self::RANGE_DAYS)) {
+            throw new ParamError('range', 'Zeitraum muss today, 7d, 30d, all oder custom sein');
         }
-        $days = self::RANGE_DAYS[$key];
+        $days = self::RANGE_DAYS[$key] ?? 0;
 
         $f['tz'] = $get('tz') ?? 'UTC';
         // Nur Regionsnamen (mit /) und UTC: Abkürzungen wie CET deuten Zeitzonen-Bibliotheken verschieden.
@@ -121,7 +189,6 @@ final class Stats
 
         $n = 0;
         if (($v = $get('model')) !== null) {
-            $n++;
             if (preg_match(Limits::MODEL_PATTERN, $v) !== 1) {
                 throw new ParamError('model', 'Modellname ungültig');
             }
@@ -142,20 +209,52 @@ final class Stats
             $f['unknown_account'] = true;
         }
         if (($v = $get('device')) !== null) {
-            $n++;
             $id = Parse::positiveInt($v) ?? throw new ParamError('device', 'Geräte-ID muss eine positive Ganzzahl sein');
             $f['device'] = $id;
         }
         if ($n > 1) {
-            throw new ParamError('filter', 'Höchstens ein Filter (model, account, unknown_account, device) ist erlaubt');
+            throw new ParamError('filter', 'account und unknown_account schließen sich aus');
         }
 
-        if ($days > 0) {
+        if ($key === 'custom') {
+            [$f['from'], $f['to']] = self::customRange($get('from'), $get('to'), $zone);
+        } elseif ($days > 0) {
             $today = (new DateTimeImmutable('@' . $now))->setTimezone($zone)->format('Y-m-d');
             $first = (new DateTimeImmutable($today, new DateTimeZone('UTC')))->modify('-' . ($days - 1) . ' days')->format('Y-m-d');
             $f['from'] = (new DateTimeImmutable($first . ' 00:00:00', $zone))->getTimestamp();
         }
         return [$f, $key];
+    }
+
+    /**
+     * Eigener Zeitraum: from und to sind Tage (JJJJ-MM-TT) in der Zeitzone, beide inklusive. Ergibt from als lokale
+     * Mitternacht des ersten Tags und to als lokale Mitternacht nach dem letzten Tag (exklusiv), in Unix-Sekunden.
+     *
+     * @return array{0: int, 1: int}
+     */
+    private static function customRange(?string $from, ?string $to, DateTimeZone $zone): array
+    {
+        $day = static function (?string $v, string $name): DateTimeImmutable {
+            if ($v === null || preg_match(self::DATE_PATTERN, $v) !== 1) {
+                throw new ParamError($name, 'Tag muss JJJJ-MM-TT sein');
+            }
+            $d = DateTimeImmutable::createFromFormat('!Y-m-d', $v, new DateTimeZone('UTC'));
+            if ($d === false || $d->format('Y-m-d') !== $v) {
+                throw new ParamError($name, 'Tag gibt es nicht');
+            }
+            return $d;
+        };
+        $a = $day($from, 'from');
+        $b = $day($to, 'to');
+        if ($b < $a) {
+            throw new ParamError('to', 'Ende liegt vor dem Beginn');
+        }
+        if ((int) $a->diff($b)->days >= self::MAX_CUSTOM_DAYS) {
+            throw new ParamError('to', 'Zeitraum ist zu lang');
+        }
+        $start = (new DateTimeImmutable($a->format('Y-m-d') . ' 00:00:00', $zone))->getTimestamp();
+        $end = (new DateTimeImmutable($b->modify('+1 day')->format('Y-m-d') . ' 00:00:00', $zone))->getTimestamp();
+        return [$start, $end];
     }
 
     /**
@@ -175,6 +274,27 @@ final class Stats
         }
     }
 
+    /** Höchstzahl der Punkte in thinking_points. */
+    private const THINKING_POINTS = 400;
+
+    /**
+     * Anfragen und Token je Rufer (main, subagent, agent, plugin), fehlende mit 0.
+     *
+     * @param list<array<string,mixed>> $rows Zeilen mit k, n, t
+     * @return array<string,array{requests:int,tokens:int}>
+     */
+    private static function callers(array $rows): array
+    {
+        $out = [];
+        foreach (['main', 'subagent', 'agent', 'plugin'] as $k) {
+            $out[$k] = ['requests' => 0, 'tokens' => 0];
+        }
+        foreach ($rows as $r) {
+            $out[(string) $r['k']] = ['requests' => (int) $r['n'], 'tokens' => (int) $r['t']];
+        }
+        return $out;
+    }
+
     /**
      * Alle Kennzahlen der Nutzer für den Filter, in den JSON-Feldern von GET /api/stats (ohne range und headline).
      * Jede Abfrage ist an die Nutzer gebunden; alle laufen in einer Lese-Transaktion (ein Stand der Daten).
@@ -190,6 +310,7 @@ final class Stats
         if ($zone === null) {
             throw new ParamError('tz', 'Zeitzone unbekannt');
         }
+        Src::prepare($this->db, $this->summaries);
         // Lesetransaktion (BEGIN): alle Teilabfragen sehen denselben Stand.
         return $this->db->tx(fn(PDO $pdo): array => $this->computeIn($pdo, array_values($uids), $f, $zone), false);
     }
@@ -201,19 +322,29 @@ final class Stats
      */
     private function computeIn(PDO $pdo, array $uids, array $f, DateTimeZone $zone): array
     {
+        $src = Src::pick($pdo, $f, $this->summaries, $uids);
+        $this->usedSummaries = $src->sum;
+        $raw = Src::raw();
         [$uc, $ua] = self::userCond('r.user_id', $uids);
-        [$fc, $fa] = self::filterConds($f);
+        [$fc, $fa] = $src->conds($f);
         $cond = implode(' and ', array_merge([$uc], $fc));
         $args = array_merge($ua, $fa);
+        // Bedingung auf requests (Alias r) für die Abfragen, die immer die Einzelanfragen lesen.
+        [$rfc, $rfa] = $raw->conds($f);
+        $rcond = implode(' and ', array_merge([$uc], $rfc));
+        $rargs = array_merge($ua, $rfa);
+        $from = $src->from;
+        $tok = $src->tokens;
         // Mehrere Nutzer können dieselbe Sitzungskennung haben.
         $session = count($uids) === 1 ? 'r.session_id' : "r.user_id || ':' || r.session_id";
+        $sub = $src->sum ? 'coalesce(sum(r.sub), 0)' : 'coalesce(sum(case when r.subagent then 1 else 0 end), 0)';
 
-        $row = Sql::run($pdo, "select count(*) as n, count(distinct $session) as s,
-                coalesce(sum(r.input), 0) as i, coalesce(sum(r.output), 0) as o,
-                coalesce(sum(r.cache_create), 0) as cc, coalesce(sum(r.cache_read), 0) as cr,
-                coalesce(sum(r.thinking), 0) as th, coalesce(sum(case when r.subagent then 1 else 0 end), 0) as sub,
-                min(r.ts) as first, max(r.ts) as last
-              from requests r where $cond", $args)->fetch(PDO::FETCH_ASSOC);
+        $row = Sql::run($pdo, "select {$src->n} as n, count(distinct $session) as s,
+                {$src->col('input')} as i, {$src->col('output')} as o,
+                {$src->col('cache_create')} as cc, {$src->col('cache_read')} as cr,
+                {$src->col('thinking')} as th, $sub as sub,
+                {$src->first} as first, {$src->last} as last
+              from $from where $cond", $args)->fetch(PDO::FETCH_ASSOC);
         $n = (int) $row['n'];
         [$in, $out, $cc, $cr] = [(int) $row['i'], (int) $row['o'], (int) $row['cc'], (int) $row['cr']];
         $res = [
@@ -228,6 +359,10 @@ final class Stats
             'last_activity' => $n > 0 ? Time::isoMs((int) $row['last']) : null,
             'models' => [],
             'daily' => [],
+            'daily_kinds' => [],
+            'hourly_kinds' => array_fill(0, 24, ['input' => 0, 'output' => 0, 'cache_create' => 0, 'cache_read' => 0]),
+            'by_device' => [],
+            'by_account' => [],
             'legacy' => null,
             'clock' => array_fill(0, 24, 0),
             'week' => array_fill(0, 7, 0),
@@ -236,23 +371,27 @@ final class Stats
             'thinking_share' => self::ratio((int) $row['th'], $out),
             'longest_answer' => null,
             'tools' => [],
+            'callers' => self::callers([]),
+            'agents' => [],
+            'stop_reasons' => [],
+            'thinking_points' => [],
             'badges' => [],
         ];
 
         if ($n > 0) {
             // Längste Sitzung in Sekunden, gerundet wie numeric::bigint in PostgreSQL.
             $ms = (int) Sql::run($pdo, "select coalesce(max(d), 0) from (
-                    select max(r.ts) - min(r.ts) as d from requests r where $cond group by r.user_id, r.session_id)", $args)->fetchColumn();
+                    select {$src->last} - {$src->first} as d from $from where $cond group by r.user_id, r.session_id)", $args)->fetchColumn();
             $res['longest_session_sec'] = intdiv($ms + 500, 1000);
 
-            foreach (Sql::run($pdo, 'select r.model, sum(' . self::TOKENS . ") as t, count(*) as n
-                    from requests r where $cond group by r.model order by t desc, r.model", $args) as $m) {
+            foreach (Sql::run($pdo, "select r.model, $tok as t, {$src->n} as n
+                    from $from where $cond group by r.model order by t desc, r.model", $args) as $m) {
                 $res['models'][] = ['model' => $m['model'], 'tokens' => (int) $m['t'], 'requests' => (int) $m['n']];
             }
 
             // Muster der Person: lokale Tage der Arbeit.
-            $workDays = self::days(Sql::run($pdo, 'select ' . self::LOCAL_DAY . ' as d, sum(' . self::TOKENS . ") as t, count(*) as n
-                    from requests r where $cond group by d order by d", $args));
+            $workDays = self::days(Sql::run($pdo, "select {$src->localDay} as d, $tok as t, {$src->n} as n
+                    from $from where $cond group by d order by d", $args));
             $res['active_days'] = count($workDays);
             $res['longest_streak'] = self::longestStreak($workDays);
             foreach ($workDays as $d) {
@@ -261,40 +400,157 @@ final class Stats
                 }
             }
 
-            // Tagesreihe in der Zeitzone des Betrachters: Abschnitte gleichen Versatzes als Tabelle z.
+            // Tagesreihe in der Zeitzone des Betrachters: Abschnitte gleichen Versatzes als Tabelle z. Liegen sie nicht
+            // auf Viertelstunden, rechnen diese drei Abfragen aus den Einzelanfragen.
             $segments = self::segments($zone, (int) $row['first'], (int) $row['last']);
+            [$zs, $zc, $za] = Src::aligned($segments) ? [$src, $cond, $args] : [$raw, $rcond, $rargs];
             $values = implode(', ', array_fill(0, count($segments), '(?, ?, ?)'));
+            $zargs = array_merge(array_merge(...$segments), $za);
             $res['daily'] = self::days(Sql::run($pdo, "with z(s, e, o) as (values $values)
-                    select date(r.ts / 1000 + z.o, 'unixepoch') as d, sum(" . self::TOKENS . ") as t, count(*) as n
-                      from requests r join z on r.ts >= z.s and r.ts < z.e
-                     where $cond group by d order by d", array_merge(array_merge(...$segments), $args)));
+                    select date({$zs->ms} / 1000 + z.o, 'unixepoch') as d, {$zs->tokens} as t, {$zs->n} as n
+                      from {$zs->from} join z on {$zs->ms} >= z.s and {$zs->ms} < z.e
+                     where $zc group by d order by d", $zargs));
+            // Dieselbe Tagesreihe nach Token-Art (gleiche Tage, gleiche Reihenfolge wie daily).
+            foreach (Sql::run($pdo, "with z(s, e, o) as (values $values)
+                    select date({$zs->ms} / 1000 + z.o, 'unixepoch') as d, {$zs->col('input')} as i,
+                           {$zs->col('output')} as o, {$zs->col('cache_create')} as cc, {$zs->col('cache_read')} as cr
+                      from {$zs->from} join z on {$zs->ms} >= z.s and {$zs->ms} < z.e
+                     where $zc group by d order by d", $zargs) as $k) {
+                $res['daily_kinds'][] = [
+                    'date' => (string) $k['d'], 'input' => (int) $k['i'], 'output' => (int) $k['o'],
+                    'cache_create' => (int) $k['cc'], 'cache_read' => (int) $k['cr'],
+                ];
+            }
 
-            foreach (Sql::run($pdo, "select cast(strftime('%H', " . self::LOCAL_SEC . ", 'unixepoch') as integer) as h, count(*) as n
-                    from requests r where $cond group by h", $args) as $b) {
+            // Token-Arten je Stunde des Betrachters (0–23, alle Tage des Zeitraums zusammen): „Token pro Stunde“,
+            // wenn nur ein Tag gewählt ist.
+            foreach (Sql::run($pdo, "with z(s, e, o) as (values $values)
+                    select cast(strftime('%H', {$zs->ms} / 1000 + z.o, 'unixepoch') as integer) as h, {$zs->col('input')} as i,
+                           {$zs->col('output')} as o, {$zs->col('cache_create')} as cc, {$zs->col('cache_read')} as cr
+                      from {$zs->from} join z on {$zs->ms} >= z.s and {$zs->ms} < z.e
+                     where $zc group by h", $zargs) as $k) {
+                $res['hourly_kinds'][(int) $k['h']] = [
+                    'input' => (int) $k['i'], 'output' => (int) $k['o'], 'cache_create' => (int) $k['cc'], 'cache_read' => (int) $k['cr'],
+                ];
+            }
+
+            // Aufteilung je Gerät und je Claude-Konto im selben Filter; Summen ergeben zusammen die Gesamtsumme.
+            foreach (Sql::run($pdo, "select r.device_id as id, d.name, $tok as t, {$src->n} as n
+                    from $from left join devices d on d.id = r.device_id
+                   where $cond group by r.device_id, d.name order by t desc, r.device_id", $args) as $d) {
+                $res['by_device'][] = ['device_id' => (int) $d['id'], 'name' => $d['name'], 'tokens' => (int) $d['t'], 'requests' => (int) $d['n']];
+            }
+            foreach (Sql::run($pdo, "select r.account_id as id, max(a.display_name) as dn, max(a.email) as em,
+                    $tok as t, {$src->n} as n
+                    from $from left join accounts a on a.user_id = r.user_id and a.account_id = r.account_id
+                   where $cond group by r.account_id order by t desc, r.account_id", $args) as $a) {
+                $res['by_account'][] = [
+                    'account_id' => $a['id'], 'display_name' => $a['dn'], 'email' => $a['em'],
+                    'tokens' => (int) $a['t'], 'requests' => (int) $a['n'],
+                ];
+            }
+
+            foreach (Sql::run($pdo, "select cast(strftime('%H', {$src->localSec}, 'unixepoch') as integer) as h, {$src->n} as n
+                    from $from where $cond group by h", $args) as $b) {
                 $res['clock'][(int) $b['h']] = (int) $b['n'];
             }
             // %w: 0 = Sonntag; week[0] ist Montag.
-            foreach (Sql::run($pdo, "select cast(strftime('%w', " . self::LOCAL_SEC . ", 'unixepoch') as integer) as w, count(*) as n
-                    from requests r where $cond group by w", $args) as $b) {
+            foreach (Sql::run($pdo, "select cast(strftime('%w', {$src->localSec}, 'unixepoch') as integer) as w, {$src->n} as n
+                    from $from where $cond group by w", $args) as $b) {
                 $res['week'][((int) $b['w'] + 6) % 7] = (int) $b['n'];
             }
 
-            $a = Sql::run($pdo, 'select ' . self::LOCAL_DAY . " as d, coalesce(r.output, 0) as o
-                    from requests r where $cond order by o desc, r.ts limit 1", $args)->fetch(PDO::FETCH_ASSOC);
             // Die Anfragenzahl der längsten Antwort gehört nicht in die Antwort.
+            $a = $src->sum
+                ? Sql::run($pdo, "select date(r.max_o_ts / 1000 + r.off * 60, 'unixepoch') as d, r.max_o as o
+                    from $from where $cond order by o desc, r.max_o_ts limit 1", $args)->fetch(PDO::FETCH_ASSOC)
+                : Sql::run($pdo, 'select ' . self::LOCAL_DAY . " as d, coalesce(r.output, 0) as o
+                    from requests r where $cond order by o desc, r.ts limit 1", $args)->fetch(PDO::FETCH_ASSOC);
             $res['longest_answer'] = ['date' => $a['d'], 'tokens' => (int) $a['o']];
 
-            foreach (Sql::run($pdo, "select t.tool, sum(t.count) as c
-                    from requests r
-                    join request_tools t on t.user_id = r.user_id and t.message_id = r.message_id and t.request_id = r.request_id
-                   where $cond group by t.tool order by c desc, t.tool limit 10", $args) as $t) {
-                $res['tools'][] = ['tool' => $t['tool'], 'count' => (int) $t['c']];
+            if ($src->sum) {
+                [$lc, $la] = $this->labelCond($uc, $ua, $fc, $fa);
+                foreach (Sql::run($pdo, "select r.label as tool, sum(r.cnt) as c from sum_labels r
+                       where r.kind = 'tool' and $lc group by r.label order by c desc, r.label limit 10", $la) as $t) {
+                    $res['tools'][] = ['tool' => $t['tool'], 'count' => (int) $t['c']];
+                }
+                $c = Sql::run($pdo, "select sum(r.n_plugin) as np, sum(r.t_plugin) as tp, sum(r.n_agent) as na, sum(r.t_agent) as ta,
+                        sum(r.n_sub) as ns, sum(r.t_sub) as ts, $tok as t from $from where $cond", $args)->fetch(PDO::FETCH_ASSOC);
+                $rows = [
+                    ['k' => 'plugin', 'n' => $c['np'], 't' => $c['tp']], ['k' => 'agent', 'n' => $c['na'], 't' => $c['ta']],
+                    ['k' => 'subagent', 'n' => $c['ns'], 't' => $c['ts']],
+                    ['k' => 'main', 'n' => $n - (int) $c['np'] - (int) $c['na'] - (int) $c['ns'], 't' => (int) $c['t'] - (int) $c['tp'] - (int) $c['ta'] - (int) $c['ts']],
+                ];
+                // Wie die Gruppierung über die Einzelanfragen: nur Rufer mit Anfragen.
+                $res['callers'] = self::callers(array_values(array_filter($rows, static fn(array $r): bool => (int) $r['n'] > 0)));
+                foreach (Sql::run($pdo, "select r.label as a, max(r.plugin) as p, sum(r.n) as n, sum(r.t) as t from sum_labels r
+                       where r.kind = 'agent' and $lc group by r.label order by n desc, a limit 10", $la) as $g) {
+                    $res['agents'][] = ['name' => $g['a'], 'plugin' => $g['p'], 'requests' => (int) $g['n'], 'tokens' => (int) $g['t']];
+                }
+                foreach (Sql::run($pdo, "select r.label as k, sum(r.n) as n from sum_labels r
+                       where r.kind = 'stop' and $lc group by r.label order by n desc, k", $la) as $o) {
+                    $res['stop_reasons'][] = ['reason' => $o['k'], 'requests' => (int) $o['n']];
+                }
+                $tn = (int) Sql::run($pdo, "select coalesce(sum(r.n_think), 0) from $from where $cond", $args)->fetchColumn();
+            } else {
+                foreach (Sql::run($pdo, "select t.tool, sum(t.count) as c
+                        from requests r
+                        join request_tools t on t.user_id = r.user_id and t.message_id = r.message_id and t.request_id = r.request_id
+                       where $cond group by t.tool order by c desc, t.tool limit 10", $args) as $t) {
+                    $res['tools'][] = ['tool' => $t['tool'], 'count' => (int) $t['c']];
+                }
+                // Wer das Modell ruft: Plugin vor eigenem Agenten vor Subagent, der Rest ist das Hauptgespräch.
+                $res['callers'] = self::callers(Sql::run($pdo, "select case
+                            when r.attribution_plugin is not null then 'plugin'
+                            when r.attribution_agent is not null then 'agent'
+                            when r.subagent then 'subagent' else 'main' end as k,
+                        count(*) as n, sum(" . self::TOKENS . ") as t
+                        from requests r where $cond group by k", $args)->fetchAll(PDO::FETCH_ASSOC));
+                // Benannte Agenten (attribution_agent, sonst das Plugin), die meisten Anfragen zuerst.
+                foreach (Sql::run($pdo, "select coalesce(r.attribution_agent, r.attribution_plugin) as a,
+                        max(r.attribution_plugin) as p, count(*) as n, sum(" . self::TOKENS . ") as t
+                        from requests r where $cond and coalesce(r.attribution_agent, r.attribution_plugin) is not null
+                       group by a order by n desc, a limit 10", $args) as $g) {
+                    $res['agents'][] = ['name' => $g['a'], 'plugin' => $g['p'], 'requests' => (int) $g['n'], 'tokens' => (int) $g['t']];
+                }
+                // Ausgang der Anfragen (stop_reason, null ohne Angabe), die häufigsten zuerst.
+                foreach (Sql::run($pdo, "select r.stop_reason as k, count(*) as n
+                        from requests r where $cond group by r.stop_reason order by n desc, k", $args) as $o) {
+                    $res['stop_reasons'][] = ['reason' => $o['k'], 'requests' => (int) $o['n']];
+                }
+                $tn = (int) Sql::run($pdo, "select count(*) from requests r where $cond and r.thinking_duration_ms is not null", $args)->fetchColumn();
+            }
+            // Nachdenkzeit je Anfrage als Punkte [Millisekunden, Nachdenk-Token, Ausgabe-Token]; höchstens
+            // THINKING_POINTS, gleichmäßig über die Anfragen mit Nachdenkzeit verteilt (jede k-te nach Zeit). Immer aus
+            // den Einzelanfragen (Index requests_thinking_idx).
+            if ($tn > 0) {
+                $k = intdiv($tn + self::THINKING_POINTS - 1, self::THINKING_POINTS);
+                foreach (Sql::run($pdo, "select ms, th, o from (
+                        select r.thinking_duration_ms as ms, coalesce(r.thinking, 0) as th, coalesce(r.output, 0) as o,
+                               row_number() over (order by r.ts, r.message_id) as i
+                          from requests r indexed by requests_thinking_idx where $rcond and r.thinking_duration_ms is not null)
+                        where (i - 1) % ? = 0 order by i", array_merge($rargs, [$k])) as $pt) {
+                    $res['thinking_points'][] = [(int) $pt['ms'], (int) $pt['th'], (int) $pt['o']];
+                }
             }
         }
 
         $res['legacy'] = self::legacy($pdo, $uids, $f, $zone);
         $res['badges'] = self::badges($res);
         return $res;
+    }
+
+    /**
+     * Bedingung auf sum_labels (Alias r) aus der Nutzer- und Filterbedingung der Summen.
+     *
+     * @param list<int> $ua
+     * @param list<string> $fc
+     * @param list<int|string> $fa
+     * @return array{0: string, 1: list<int|string>}
+     */
+    private function labelCond(string $uc, array $ua, array $fc, array $fa): array
+    {
+        return [implode(' and ', array_merge([$uc], $fc)), array_merge($ua, $fa)];
     }
 
     /**
@@ -307,6 +563,7 @@ final class Stats
      */
     private static function legacy(PDO $pdo, array $uids, array $f, DateTimeZone $zone): ?array
     {
+        // Der Altbestand hat kein Konto: Er fehlt bei einem bestimmten Konto, gehört aber zu „Ohne Konto“ (unknown_account).
         if ($f['account'] !== '') {
             return null;
         }
@@ -392,6 +649,32 @@ final class Stats
             ];
         }
         return $out;
+    }
+
+    /**
+     * Erster Tag mit Daten über die Nutzer (JJJJ-MM-TT, Ortszeit der Arbeit wie die Tageswerte), Altbestand
+     * eingeschlossen; null ohne Daten. null statt einer Liste heißt: alle Nutzer. Je Nutzer greift der Index
+     * (user_id, ts).
+     *
+     * @param list<int>|null $uids
+     */
+    public function firstDay(?array $uids): ?string
+    {
+        $pdo = $this->db->pdo();
+        $uids ??= array_map('intval', $pdo->query('select id from users order by id')->fetchAll(PDO::FETCH_COLUMN));
+        $first = null;
+        foreach ($uids as $uid) {
+            $days = [
+                Sql::run($pdo, "select date(ts / 1000 + utc_offset_min * 60, 'unixepoch') from requests where user_id = ? order by ts limit 1", [$uid])->fetchColumn(),
+                Sql::run($pdo, 'select min(date) from legacy_model_days where user_id = ?', [$uid])->fetchColumn(),
+            ];
+            foreach ($days as $d) {
+                if (is_string($d) && ($first === null || $d < $first)) {
+                    $first = $d;
+                }
+            }
+        }
+        return $first;
     }
 
     /** @param list<int> $uids */

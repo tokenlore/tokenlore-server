@@ -9,13 +9,16 @@ use PDO;
 use Tokenlore\Db\Database;
 use Tokenlore\Protocol\Limits;
 use Tokenlore\Protocol\Validator;
+use Tokenlore\Stats\Src;
+use Tokenlore\Stats\Summaries;
 use Tokenlore\Util\Names;
 use Tokenlore\Util\Time;
 
 // Geräte eines Nutzers: auflisten, sperren, umbenennen (devices/keys.go, rename.go, handlers/stats.DeviceTotals).
 final class Devices
 {
-    public function __construct(private readonly Database $db)
+    /** @param bool $summaries false: Summen je Gerät immer aus den Einzelanfragen (Vergleich in Tests) */
+    public function __construct(private readonly Database $db, private readonly bool $summaries = true)
     {
     }
 
@@ -81,20 +84,46 @@ final class Devices
     }
 
     /**
+     * Letzter Abgleich über alle nicht gesperrten Geräte des Benutzers: wann und von welchem Gerät
+     * (für die Anzeige „Abgleich vor …“ in der Kopfzeile). Ohne Abgleich beides null.
+     *
+     * @return array{last_sync_at: ?string, device: ?string}
+     */
+    public function lastSync(int $uid): array
+    {
+        $st = $this->db->pdo()->prepare('select name, last_seen_at from devices
+             where user_id = ? and revoked_at is null and last_seen_at is not null
+             order by last_seen_at desc, id limit 1');
+        $st->execute([$uid]);
+        $row = $st->fetch(PDO::FETCH_ASSOC);
+        if ($row === false) {
+            return ['last_sync_at' => null, 'device' => null];
+        }
+        return ['last_sync_at' => Time::isoSec((int) $row['last_seen_at']), 'device' => (string) $row['name']];
+    }
+
+    /**
      * Die Geräte des Nutzers samt Summen über alle Anfragen, nach id. Zeiten als RFC 3339 in UTC.
      * tokens = Eingabe + Ausgabe + Cache-Aufbau + Cache-Lesen. elsewhere: was das Gerät lieferte, aber schon woanders
-     * lag ({requests, legacy_days, last_at}; ohne Treffer 0, 0, null).
+     * lag ({requests, legacy_days, last_at}; ohne Treffer 0, 0, null). accounts: die Konto-IDs mit Anfragen von diesem
+     * Gerät, nach ID; null (am Ende) steht für Anfragen ohne Konto.
      *
      * @return list<array<string,mixed>>
      */
     public function list(int $uid): array
     {
-        $pdo = $this->db->pdo();
+        Src::prepare($this->db, $this->summaries);
+        return $this->db->tx(fn(PDO $pdo): array => $this->listIn($pdo, $uid), false);
+    }
+
+    /** @return list<array<string,mixed>> */
+    private function listIn(PDO $pdo, int $uid): array
+    {
+        // Summen und Paare aus den Summen der Auswertung, wenn sie fertig sind (Stats\Summaries), sonst aus requests.
+        $src = Src::pick($pdo, [], $this->summaries, [$uid]);
         $totals = $pdo->prepare(
-            'select device_id, count(*) as n,
-                    sum(coalesce(input, 0) + coalesce(output, 0) + coalesce(cache_create, 0) + coalesce(cache_read, 0)) as tokens,
-                    min(ts) as first_ts, max(ts) as last_ts
-               from requests where user_id = ? group by device_id'
+            "select r.device_id, {$src->n} as n, {$src->tokens} as tokens, {$src->first} as first_ts, {$src->last} as last_ts
+               from {$src->from} where r.user_id = ? group by r.device_id"
         );
         $totals->execute([$uid]);
         $byDevice = [];
@@ -121,6 +150,16 @@ final class Devices
                 'last_at' => Time::isoMs((int) $h['last_at'] * 1000),
             ];
         }
+        // Welches Konto lief auf welchem Gerät: je Paar eine Zeile, Anfragen ohne Konto zuletzt.
+        $pairs = $pdo->prepare(
+            "select r.device_id, r.account_id from {$src->from} where r.user_id = ?
+              group by r.device_id, r.account_id order by r.device_id, r.account_id is null, r.account_id"
+        );
+        $pairs->execute([$uid]);
+        $accounts = [];
+        foreach ($pairs as $p) {
+            $accounts[(int) $p['device_id']][] = $p['account_id'];
+        }
         $devices = $pdo->prepare(
             'select id, name, os, arch, tz, plugin_version, last_seen_at, created_at, revoked_at is not null as revoked
                from devices where user_id = ? order by id'
@@ -145,6 +184,7 @@ final class Devices
                 'first_activity' => $t === null ? null : Time::isoMs((int) $t['first_ts']),
                 'last_activity' => $t === null ? null : Time::isoMs((int) $t['last_ts']),
                 'revoked' => (int) $d['revoked'] === 1,
+                'accounts' => $accounts[(int) $d['id']] ?? [],
                 'elsewhere' => $elsewhere[(int) $d['id']] ?? ['requests' => 0, 'legacy_days' => 0, 'last_at' => null],
             ];
         }
@@ -471,6 +511,7 @@ final class Devices
             $pdo->prepare($sql)->execute($args);
         };
         $run('update requests set device_id = ? where user_id = ? and device_id = ?', [$into, $uid, $from]);
+        Summaries::moveDevice($pdo, $uid, $into, $from);
         $run('update request_errors set device_id = ? where user_id = ? and device_id = ?', [$into, $uid, $from]);
         $run('update sessions set device_id = ? where user_id = ? and device_id = ?', [$into, $uid, $from]);
         // Vorgeschichte: Werte und Signatur gehören immer zu genau einer Zeile. Haben beide Geräte denselben Tag,

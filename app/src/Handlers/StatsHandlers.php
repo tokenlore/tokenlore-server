@@ -12,9 +12,12 @@ use Tokenlore\Http\Response;
 use Tokenlore\Http\Router;
 use Tokenlore\Stats\Lists;
 use Tokenlore\Stats\ParamError;
+use Tokenlore\Stats\Sessions;
 use Tokenlore\Stats\Stats;
+use Tokenlore\Stats\Tech;
 
-// Routen der Statistik (wie stats_handlers.go): GET /api/stats, /api/models, /api/accounts.
+// Routen der Statistik (wie stats_handlers.go): GET /api/stats, /api/models, /api/accounts,
+// /api/stats/sessions, /api/stats/sessions/{id} und /api/stats/tech.
 // Alle mit Sitzung; die Gleichzeitigkeitsgrenze des Go-Servers (limitStats) entfällt laut Design.
 final class StatsHandlers
 {
@@ -30,6 +33,9 @@ final class StatsHandlers
         $router->add('GET', '/api/stats', $sess($h->stats(...)));
         $router->add('GET', '/api/models', $sess($h->models(...)));
         $router->add('GET', '/api/accounts', $sess($h->accounts(...)));
+        $router->add('GET', '/api/stats/sessions', $sess($h->sessions(...)));
+        $router->add('GET', '/api/stats/sessions/{id}', $sess($h->session(...)));
+        $router->add('GET', '/api/stats/tech', $sess($h->tech(...)));
     }
 
     /** 400 mit Parametername, ohne Eingabewert. */
@@ -65,5 +71,32 @@ final class StatsHandlers
             return self::paramError($e);
         }
         return Response::json(200, (new Lists($this->db))->accounts((int) $r->attr('uid'), $f));
+    }
+
+    private function sessions(Request $r): Response
+    {
+        try {
+            [$f] = Stats::parseQuery($r->query, ($this->clock)());
+        } catch (ParamError $e) {
+            return self::paramError($e);
+        }
+        return Response::json(200, (new Sessions($this->db))->list((int) $r->attr('uid'), $f));
+    }
+
+    /** @param array<string,string> $params */
+    private function session(Request $r, array $params): Response
+    {
+        $res = (new Sessions($this->db))->beats((int) $r->attr('uid'), $params['id'] ?? '');
+        return $res === null ? Response::error(404, 'Sitzung nicht gefunden') : Response::json(200, $res);
+    }
+
+    private function tech(Request $r): Response
+    {
+        try {
+            [$f] = Stats::parseQuery($r->query, ($this->clock)());
+        } catch (ParamError $e) {
+            return self::paramError($e);
+        }
+        return Response::json(200, (new Tech($this->db))->forUser((int) $r->attr('uid'), $f));
     }
 }

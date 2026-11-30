@@ -16,6 +16,7 @@ use Tokenlore\Handlers\PluginHandlers;
 use Tokenlore\Handlers\AuthHandlers;
 use Tokenlore\Handlers\DeviceHandlers;
 use Tokenlore\Handlers\IngestHandlers;
+use Tokenlore\Handlers\LinkHandlers;
 use Tokenlore\Handlers\ManageHandlers;
 use Tokenlore\Handlers\OldDatabaseHandlers;
 use Tokenlore\Handlers\RecoveryHandlers;
@@ -29,6 +30,9 @@ use Tokenlore\Http\Router;
 use Tokenlore\RateLimit\Limiter;
 use Tokenlore\Setup\Recovery;
 use Tokenlore\Setup\Setup;
+use Tokenlore\Stats\Stats;
+use Tokenlore\Team\Links;
+use Tokenlore\Util\ServerVersion;
 
 // Verdrahtung der Routen. index.php übergibt diese Funktion an den Kern; sie läuft einmal je Anfrage, bevor
 // verteilt wird: Dienste bauen, dann die register-Methoden der Handler aufrufen. /healthz liefert der Kern
@@ -80,7 +84,7 @@ return static function (
     $devices = new Devices($db);
     $mw = new Middleware($sessions, $limiter, null, $settings->trustProxy());
 
-    AuthHandlers::register($router, $mw, $sessions, $users, null, $audit);
+    AuthHandlers::register($router, $mw, $sessions, $users, null, $audit, ServerVersion::read($installDir), new Stats($db));
     DeviceHandlers::register($router, $mw, $pairing, $devices, $settings, null, $audit);
     PluginHandlers::register($router, $mw, $pairing, $settings, null, $audit);
     IngestHandlers::register($router, $mw, $db, $limiter, $nowMs, $audit);
@@ -88,7 +92,9 @@ return static function (
     ManageHandlers::register($router, $mw, $db, $audit);
 
     // Team-Verwaltung mit denselben Instanzen wie die Middleware (Uhr: Standard, wie dort).
-    AdminHandlers::register($router, $mw, $db, $sessions, $users, $settings, null, $audit);
+    AdminHandlers::register($router, $mw, $db, $users, $settings, null, $audit);
+    // Links zum Einladen und Zurücksetzen: ohne Anmeldung erreichbar, mit eigener Grenze je IP.
+    LinkHandlers::register($router, $mw, new Links($db), $audit);
     // Notfall-Zugang: ohne Anmeldung erreichbar, nur mit der Login-Grenze je IP.
     RecoveryHandlers::register($router, $mw, new Recovery($db, $paths), $audit);
 
