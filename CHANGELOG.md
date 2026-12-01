@@ -4,6 +4,12 @@ Was sich für dich als Betreiber ändert, je Version. Format nach [Keep a Change
 
 ## Unveröffentlicht
 
+## 0.6.1 – 2026-12-01
+
+### Geändert
+
+- Die Diagramme stehen auf breiten Bildschirmen genau in der Mitte, das Menü links direkt daneben. Das Zeichen oben beginnt dort, wo die Diagramme beginnen, die Knöpfe oben rechts enden, wo sie enden.
+
 ## 0.6.0 – 2026-11-30
 
 ### Neu
