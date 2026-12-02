@@ -4,6 +4,12 @@ What changes for you as an operator, per version. Format follows [Keep a Changel
 
 ## Unreleased
 
+## 0.7.2 – 2026-12-02
+
+### Changed
+
+- The icon your hosting panel (for example Plesk) shows for tokenlore is always the light one, so it fits the panel's light page even when your computer is in dark mode. In the browser tab the icon still follows light and dark mode.
+
 ## 0.7.1 – 2026-12-02
 
 ### Changed
