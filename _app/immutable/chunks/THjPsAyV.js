@@ -1,0 +1,1 @@
+import{Dt as e,Et as t,mt as n}from"./BqrsXGZt.js";import{n as r}from"./K61pl_Ky.js";import{r as i}from"./lHjf9eHc.js";import{t as a}from"./ByomHEPC.js";function o(o,s){e(s,!0),n(()=>{r(i(`/settings/devices`),{replace:!0})}),a(o,{variant:`list`,rows:3}),t()}export{o as t};

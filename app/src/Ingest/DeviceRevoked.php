@@ -9,6 +9,6 @@ final class DeviceRevoked extends \RuntimeException
 {
     public function __construct()
     {
-        parent::__construct('Gerät gesperrt');
+        parent::__construct('Device revoked');
     }
 }

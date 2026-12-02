@@ -9,6 +9,6 @@ final class SetupClosed extends \RuntimeException
 {
     public function __construct()
     {
-        parent::__construct('Die Einrichtung ist schon abgeschlossen.');
+        parent::__construct('Setup is already complete.');
     }
 }

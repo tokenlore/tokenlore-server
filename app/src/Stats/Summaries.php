@@ -54,7 +54,7 @@ final class Summaries
             }
             $this->advance(self::BUDGET);
         } catch (Throwable $e) {
-            error_log('tokenlore: Summen der Auswertung: ' . $e->getMessage());
+            error_log('tokenlore: statistics totals: ' . $e->getMessage());
         }
     }
 

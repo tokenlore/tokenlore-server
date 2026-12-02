@@ -81,7 +81,7 @@ final class Migrator
         if ($current > $target) {
             // Daten dürfen nie verloren gehen: eine neuere Datenbank nicht mit altem Code weiterbenutzen.
             throw new RuntimeException(
-                "Datenbank ist neuer als diese tokenlore-Version (Stand $current, bekannt bis $target) – bitte die neuere Version einspielen."
+                "Database is newer than this tokenlore version (schema $current, known up to $target) – please install the newer version."
             );
         }
         if ($current === $target) {
@@ -116,7 +116,7 @@ final class Migrator
     private function migrations(): array
     {
         if (!is_dir($this->migrationsDir)) {
-            throw new RuntimeException('Migrationsordner fehlt: ' . $this->migrationsDir);
+            throw new RuntimeException('Migrations folder missing: ' . $this->migrationsDir);
         }
         $found = [];
         foreach (scandir($this->migrationsDir) ?: [] as $name) {
@@ -125,7 +125,7 @@ final class Migrator
             }
             $version = (int) $m[1];
             if (isset($found[$version])) {
-                throw new RuntimeException("Zwei Umstellungen mit Nummer $version.");
+                throw new RuntimeException("Two migrations with number $version.");
             }
             $found[$version] = $this->migrationsDir . '/' . $name;
         }
@@ -139,7 +139,7 @@ final class Migrator
         $path = $this->paths->dataDir() . '/' . self::LOCK_FILE;
         $handle = fopen($path, 'c');
         if ($handle === false || !flock($handle, LOCK_EX)) {
-            throw new RuntimeException('Sperrdatei im Datenordner nicht nutzbar: ' . $path);
+            throw new RuntimeException('Cannot use the lock file in the data folder: ' . $path);
         }
         return $handle;
     }
@@ -168,7 +168,7 @@ final class Migrator
             $pdo->exec('VACUUM INTO ' . $pdo->quote($temp));
             Database::restrictToOwner($temp);
             if (!rename($temp, $path)) {
-                throw new RuntimeException('Sicherung lässt sich nicht umbenennen: ' . $temp);
+                throw new RuntimeException('Cannot rename the backup: ' . $temp);
             }
         } catch (Throwable $e) {
             $this->removeTempBackups($dir);
@@ -217,7 +217,7 @@ final class Migrator
                 }
                 $sql = file_get_contents($file);
                 if ($sql === false) {
-                    throw new RuntimeException("Umstellung nicht lesbar: $file");
+                    throw new RuntimeException("Cannot read migration: $file");
                 }
                 $pdo->exec($sql);
                 // schema_version legt 0001 selbst an; ab da führt der Migrator die Nummer nach.

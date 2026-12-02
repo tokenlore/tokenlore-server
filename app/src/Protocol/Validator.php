@@ -16,12 +16,12 @@ namespace Tokenlore\Protocol;
 // damit durch. Unbekannte Felder prüft der Dekodierer, nicht diese Klasse.
 final class Validator
 {
-    public const TYPE_ERROR = 'falscher Typ oder Zahl außerhalb des Bereichs';
+    public const TYPE_ERROR = 'wrong type or number out of range';
 
     /** @var list<string>|null */
     private static ?array $zones = null;
 
-    // Inhaltszeilen (Abschnitt „Inhaltszeile“ in protocol/doc.md). Sie stammen aus dem Archiv des Plugins und sind
+    // Inhaltszeilen (Abschnitt „Content line“ in protocol/doc.md). Sie stammen aus dem Archiv des Plugins und sind
     // signiert; der Server liest sie aus genau dem gelieferten Text z (json_decode zu stdClass, damit {} und [] sich
     // unterscheiden). Die Prüfungen geben null oder [Pfad unter z, Meldung] zurück; Pfade enthalten nur feste
     // Feldnamen, nie Schlüssel oder Werte aus der Zeile.
@@ -39,7 +39,7 @@ final class Validator
         'cache_miss_reason' => ['string', false], 'usage' => ['object', true],
     ];
 
-    /** Felder einer Fehlerzeile (Abschnitt „Inhaltszeile: Fehler“). */
+    /** Felder einer Fehlerzeile (Abschnitt „Content line: error“). */
     private const ERROR_LINE = [
         'kind' => ['string', true], 'request_id' => ['string', true], 'message_id' => ['string', true],
         'session_id' => ['string', true], 'uuid' => ['string', false], 'parent_uuid' => ['string', false],
@@ -82,7 +82,7 @@ final class Validator
     ];
 
     /**
-     * Zählwerte einer Anfrage und ihr Pfad in usage (Tabelle „Zählwerte“); fehlt ein Wert, gilt 0.
+     * Zählwerte einer Anfrage und ihr Pfad in usage (Tabelle „Counters“); fehlt ein Wert, gilt 0.
      * Die Grenze ist MAX_TOKENS_PER_FIELD, für web_search und web_fetch MAX_COUNT_PER_FIELD.
      */
     public const USAGE_COUNTS = [
@@ -119,7 +119,7 @@ final class Validator
         $v = get_object_vars($o);
         $err = self::head($v, $nowMs, $head);
         if ($err === null && !self::matches(Limits::MODEL_PATTERN, $v['model'])) {
-            $err = ['model', 'ungültig'];
+            $err = ['model', 'invalid'];
         }
         $err ??= self::optionalTexts($v, self::REQUEST_TEXTS)
             ?? self::optionalRange($v, 'tool_input_stream_ms', 0, Limits::MAX_DURATION_MS)
@@ -131,12 +131,12 @@ final class Validator
         if (isset($v['tools'])) {
             $tools = get_object_vars($v['tools']);
             if (count($tools) > Limits::MAX_TOOLS) {
-                return ['tools', 'mehr als ' . Limits::MAX_TOOLS . ' Werkzeuge'];
+                return ['tools', 'more than ' . Limits::MAX_TOOLS . ' tools'];
             }
             foreach ($tools as $name => $n) {
                 // PHP macht aus Schlüsseln wie "123" ganze Zahlen; im JSON sind es Texte.
                 if (!self::matches(Limits::TOOL_PATTERN, (string) $name) || !is_int($n) || $n < 1 || $n > Limits::MAX_COUNT_PER_FIELD) {
-                    return ['tools', 'Werkzeug ungültig'];
+                    return ['tools', 'invalid tool'];
                 }
             }
         }
@@ -151,7 +151,7 @@ final class Validator
             [$present, $x] = self::pathValue($usage, $path);
             $max = in_array($name, ['web_search', 'web_fetch'], true) ? Limits::MAX_COUNT_PER_FIELD : Limits::MAX_TOKENS_PER_FIELD;
             if ($present && (!is_int($x) || $x < 0 || $x > $max)) {
-                return ['usage.' . implode('.', $path), 'keine ganze Zahl im erlaubten Bereich'];
+                return ['usage.' . implode('.', $path), 'not an integer in the allowed range'];
             }
             $numbers[$name] = $present ? $x : 0;
         }
@@ -217,11 +217,11 @@ final class Validator
         $head = null;
         foreach (['message_id', 'session_id'] as $f) {
             if (!self::matches(Limits::ID_PATTERN, $v[$f])) {
-                return [$f, 'ungültig'];
+                return [$f, 'invalid'];
             }
         }
         if ($v['request_id'] !== '' && !self::matches(Limits::ID_PATTERN, $v['request_id'])) {
-            return ['request_id', 'ungültig'];
+            return ['request_id', 'invalid'];
         }
         $err = self::optionalTexts($v, [Limits::ID_PATTERN => ['uuid', 'parent_uuid', 'account_id']]);
         if ($err !== null) {
@@ -229,16 +229,16 @@ final class Validator
         }
         $ts = self::matches(Limits::TS_PATTERN, $v['ts']) ? self::parseTimestamp($v['ts']) : null;
         if ($ts === null) {
-            return ['ts', 'ungültig'];
+            return ['ts', 'invalid'];
         }
         if ($ts[0] < Limits::EARLIEST_UNIX) {
-            return ['ts', 'vor 2024'];
+            return ['ts', 'before 2024'];
         }
         if (self::isAfter($ts, $nowMs + Limits::MAX_FUTURE_SKEW_MS)) {
-            return ['ts', 'liegt in der Zukunft'];
+            return ['ts', 'in the future'];
         }
         if ($v['utc_offset_min'] < -Limits::MAX_UTC_OFFSET_MIN || $v['utc_offset_min'] > Limits::MAX_UTC_OFFSET_MIN) {
-            return ['utc_offset_min', 'außerhalb ±14 h'];
+            return ['utc_offset_min', 'outside ±14 h'];
         }
         $head = [
             'message_id' => $v['message_id'], 'request_id' => $v['request_id'], 'session_id' => $v['session_id'],
@@ -259,7 +259,7 @@ final class Validator
         foreach ($byPattern as $pattern => $fields) {
             foreach ($fields as $f) {
                 if (isset($v[$f]) && !self::matches($pattern, $v[$f])) {
-                    return [$f, 'ungültig'];
+                    return [$f, 'invalid'];
                 }
             }
         }
@@ -274,7 +274,7 @@ final class Validator
      */
     private static function optionalRange(array $v, string $f, int $lo, int $hi): ?array
     {
-        return isset($v[$f]) && ($v[$f] < $lo || $v[$f] > $hi) ? [$f, 'außerhalb des Bereichs'] : null;
+        return isset($v[$f]) && ($v[$f] < $lo || $v[$f] > $hi) ? [$f, 'out of range'] : null;
     }
 
     /**
@@ -316,17 +316,17 @@ final class Validator
             return ['date', substr($err, strlen('date: '))];
         }
         if (!isset($v['models']) && !isset($v['activity'])) {
-            return ['', 'models oder activity fehlt'];
+            return ['', 'models or activity missing'];
         }
         $models = [];
         if (isset($v['models'])) {
             $models = get_object_vars($v['models']);
             if (count($models) > Limits::MAX_LEGACY_MODELS) {
-                return ['models', 'mehr als ' . Limits::MAX_LEGACY_MODELS . ' Modelle'];
+                return ['models', 'more than ' . Limits::MAX_LEGACY_MODELS . ' models'];
             }
             foreach ($models as $name => $tokens) {
                 if (!self::matches(Limits::MODEL_PATTERN, (string) $name) || !is_int($tokens) || $tokens < 0 || $tokens > Limits::MAX_LEGACY_NUMBER) {
-                    return ['models', 'Modell ungültig'];
+                    return ['models', 'invalid model'];
                 }
             }
         }
@@ -335,14 +335,14 @@ final class Validator
             $a = get_object_vars($v['activity']);
             $fields = ['messages', 'sessions', 'tool_calls'];
             if (array_diff(array_map('strval', array_keys($a)), $fields) !== []) {
-                return ['activity', 'unbekanntes Feld'];
+                return ['activity', 'unknown field'];
             }
             foreach ($fields as $f) {
                 if (!array_key_exists($f, $a)) {
-                    return ["activity.$f", 'fehlt'];
+                    return ["activity.$f", 'missing'];
                 }
                 if (!is_int($a[$f]) || $a[$f] < 0 || $a[$f] > Limits::MAX_LEGACY_NUMBER) {
-                    return ["activity.$f", 'außerhalb des Bereichs'];
+                    return ["activity.$f", 'out of range'];
                 }
                 $activity[$f] = $a[$f];
             }
@@ -367,22 +367,22 @@ final class Validator
     private static function lineShape(mixed $o, string $kind, array $spec): ?array
     {
         if (!$o instanceof \stdClass) {
-            return ['', 'kein JSON-Objekt'];
+            return ['', 'not a JSON object'];
         }
         $v = get_object_vars($o);
         if (!array_key_exists('kind', $v) || $v['kind'] !== $kind) {
-            return ['kind', 'nicht ' . $kind];
+            return ['kind', 'not ' . $kind];
         }
         foreach ($v as $k => $_) {
             if (!isset($spec[(string) $k])) {
                 // Den Namen aus der Zeile nie wiederholen.
-                return ['', 'unbekanntes Feld'];
+                return ['', 'unknown field'];
             }
         }
         foreach ($spec as $f => [$type, $required]) {
             if (!array_key_exists($f, $v)) {
                 if ($required) {
-                    return [$f, 'fehlt'];
+                    return [$f, 'missing'];
                 }
                 continue;
             }
@@ -420,7 +420,7 @@ final class Validator
     }
 
     /**
-     * Grenzen von usage (Tabelle „Grenzen“): Objekte und Listen höchstens USAGE_MAX_DEPTH Ebenen tief (usage ist
+     * Grenzen von usage (Tabelle „Limits“): Objekte und Listen höchstens USAGE_MAX_DEPTH Ebenen tief (usage ist
      * Ebene 1), höchstens USAGE_MAX_VALUES Werte unterhalb von usage, Schlüssel nach EXTRA_KEY, Listen höchstens
      * USAGE_MAX_LIST Einträge; Werte endliche Zahl, true, false, null, Text bis MAX_EXTRA_STRING Zeichen ohne Steuer-
      * und Formatzeichen, Objekt oder Liste.
@@ -428,18 +428,18 @@ final class Validator
     private static function usageError(\stdClass|array $node, int $depth, int &$count): ?string
     {
         if (is_array($node) && count($node) > Limits::USAGE_MAX_LIST) {
-            return 'Liste mit mehr als ' . Limits::USAGE_MAX_LIST . ' Einträgen';
+            return 'list with more than ' . Limits::USAGE_MAX_LIST . ' entries';
         }
         foreach (is_array($node) ? $node : get_object_vars($node) as $k => $x) {
             if ($node instanceof \stdClass && !self::matches(Limits::EXTRA_KEY, (string) $k)) {
-                return 'Schlüssel ungültig';
+                return 'invalid key';
             }
             if (++$count > Limits::USAGE_MAX_VALUES) {
-                return 'mehr als ' . Limits::USAGE_MAX_VALUES . ' Werte';
+                return 'more than ' . Limits::USAGE_MAX_VALUES . ' values';
             }
             if ($x instanceof \stdClass || is_array($x)) {
                 if ($depth + 1 > Limits::USAGE_MAX_DEPTH) {
-                    return 'mehr als ' . Limits::USAGE_MAX_DEPTH . ' Ebenen';
+                    return 'more than ' . Limits::USAGE_MAX_DEPTH . ' levels';
                 }
                 $err = self::usageError($x, $depth + 1, $count);
                 if ($err !== null) {
@@ -447,11 +447,11 @@ final class Validator
                 }
             } elseif (is_float($x)) {
                 if (!is_finite($x)) {
-                    return 'Zahl ungültig';
+                    return 'invalid number';
                 }
             } elseif (is_string($x)) {
                 if (mb_strlen($x, 'UTF-8') > Limits::MAX_EXTRA_STRING || self::hasControl($x) || self::hasSpoofChar($x)) {
-                    return 'Text ungültig';
+                    return 'invalid text';
                 }
             }
         }
@@ -466,15 +466,15 @@ final class Validator
             return $err;
         }
         if (!self::matches(Limits::ID_PATTERN, $s['session_id'] ?? '')) {
-            return 'session_id ungültig';
+            return 'session_id invalid';
         }
         $version = $s['cc_version'] ?? '';
         if ($version !== '' && !self::matches(Limits::VERSION_PATTERN, $version)) {
-            return 'cc_version ungültig';
+            return 'cc_version invalid';
         }
         $accountId = $s['account_id'] ?? '';
         if ($accountId !== '' && !self::matches(Limits::ID_PATTERN, $accountId)) {
-            return 'account_id ungültig';
+            return 'account_id invalid';
         }
         return null;
     }
@@ -487,13 +487,13 @@ final class Validator
             return $err;
         }
         if (!self::matches(Limits::ID_PATTERN, $a['account_id'] ?? '')) {
-            return 'account_id ungültig';
+            return 'account_id invalid';
         }
         $email = $a['email'] ?? '';
         switch ($a['email_mode'] ?? '') {
             case Limits::EMAIL_OFF:
                 if ($email !== '') {
-                    return 'Adresse trotz email_mode off';
+                    return 'address present although email_mode is off';
                 }
                 break;
             case Limits::EMAIL_SHORT:
@@ -501,11 +501,11 @@ final class Validator
                 // Länge in Byte, wie len() in Go.
                 if ($email !== '' && (strlen($email) > Limits::MAX_EMAIL_LEN || !str_contains($email, '@')
                     || self::hasControl($email) || self::hasSpoofChar($email) || strpbrk($email, ' <>"') !== false)) {
-                    return 'Adresse ungültig';
+                    return 'invalid address';
                 }
                 break;
             default:
-                return 'email_mode ungültig';
+                return 'email_mode invalid';
         }
         return null;
     }
@@ -518,21 +518,21 @@ final class Validator
             return $err;
         }
         if (!in_array($d['os'] ?? '', ['windows', 'linux', 'darwin'], true)) {
-            return 'device.os nicht erlaubt';
+            return 'device.os not allowed';
         }
         if (!in_array($d['arch'] ?? '', ['amd64', 'arm64'], true)) {
-            return 'device.arch nicht erlaubt';
+            return 'device.arch not allowed';
         }
         $tz = $d['tz'] ?? '';
         // "Local" würde die Zeitzone des Servers statt der des Geräts meinen.
         if ($tz === '' || strlen($tz) > Limits::MAX_TZ_LEN || $tz === 'Local') {
-            return 'device.tz ungültig';
+            return 'device.tz invalid';
         }
         if (!self::knownZone($tz)) {
-            return 'device.tz unbekannte Zeitzone';
+            return 'device.tz unknown time zone';
         }
         if (!self::matches(Limits::VERSION_PATTERN, $d['plugin_version'] ?? '')) {
-            return 'device.plugin_version ungültig';
+            return 'device.plugin_version invalid';
         }
         return null;
     }
@@ -567,7 +567,7 @@ final class Validator
     }
 
     /**
-     * true, wenn die Plugin-Version älter als $min ist (Abschnitt „Mindestversion“ in protocol/doc.md): verglichen
+     * true, wenn die Plugin-Version älter als $min ist (Abschnitt „Minimum version“ in protocol/doc.md): verglichen
      * werden die drei Zahlen x.y.z am Anfang, Zahl für Zahl; ein Zusatz danach zählt nicht. Eine Version, die nicht
      * mit x.y.z beginnt, gilt als zu alt. Die Zahlen werden als Ziffernfolgen verglichen, damit lange Zahlen nicht
      * überlaufen.
@@ -607,10 +607,10 @@ final class Validator
     public static function legacyCompleteBefore(mixed $s): ?string
     {
         if (!self::matches(Limits::LEGACY_DATE_PATTERN, $s)) {
-            return 'Format YYYY-MM-DD erwartet';
+            return 'expected format YYYY-MM-DD';
         }
         if (!self::validDate((int) substr($s, 0, 4), (int) substr($s, 5, 2), (int) substr($s, 8, 2))) {
-            return 'kein gültiges Datum';
+            return 'not a valid date';
         }
         return null;
     }
@@ -736,10 +736,10 @@ final class Validator
     private static function checkLegacyDate(mixed $s, int $nowMs): ?string
     {
         if (!self::matches(Limits::LEGACY_DATE_PATTERN, $s)) {
-            return 'date: Format YYYY-MM-DD erwartet';
+            return 'date: expected format YYYY-MM-DD';
         }
         if (!self::validDate((int) substr($s, 0, 4), (int) substr($s, 5, 2), (int) substr($s, 8, 2))) {
-            return 'date: kein gültiges Datum';
+            return 'date: not a valid date';
         }
         $sec = intdiv($nowMs, 1000);
         if ($nowMs % 1000 < 0) {
@@ -748,7 +748,7 @@ final class Validator
         $latest = gmdate('Y-m-d', $sec + 86400);
         // Beide Seiten sind YYYY-MM-DD; die Textordnung ist die Zeitordnung.
         if ($s < Limits::EARLIEST_DATE || $s > $latest) {
-            return 'date: außerhalb des erlaubten Zeitraums';
+            return 'date: outside the allowed period';
         }
         return null;
     }

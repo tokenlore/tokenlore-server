@@ -7,6 +7,7 @@ namespace Tokenlore\Handlers;
 use Closure;
 use Tokenlore\Db\Database;
 use Tokenlore\Http\Middleware;
+use Tokenlore\Http\ErrorCode;
 use Tokenlore\Http\Request;
 use Tokenlore\Http\Response;
 use Tokenlore\Http\Router;
@@ -41,7 +42,7 @@ final class StatsHandlers
     /** 400 mit Parametername, ohne Eingabewert. */
     public static function paramError(ParamError $e): Response
     {
-        return Response::json(400, ['error' => $e->getMessage(), 'path' => $e->path]);
+        return ErrorCode::response(400, $e->errorCode, ['path' => $e->path]);
     }
 
     private function stats(Request $r): Response
@@ -87,7 +88,7 @@ final class StatsHandlers
     private function session(Request $r, array $params): Response
     {
         $res = (new Sessions($this->db))->beats((int) $r->attr('uid'), $params['id'] ?? '');
-        return $res === null ? Response::error(404, 'Sitzung nicht gefunden') : Response::json(200, $res);
+        return $res === null ? ErrorCode::response(404, 'session_not_found') : Response::json(200, $res);
     }
 
     private function tech(Request $r): Response

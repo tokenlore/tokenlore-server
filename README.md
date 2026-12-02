@@ -1,51 +1,51 @@
 # tokenlore-server
 
-tokenlore zeigt, wie viel du mit Claude Code arbeitest: Token, Modelle, Konten und Geräte. Das tokenlore-Plugin schickt nur Zahlen und Metadaten, nie Inhalte, an diesen Server; der Server prüft sie streng, legt sie in SQLite ab und zeigt sie auf einer Webseite, auf Wunsch für ein ganzes Team mit Rollen. Er ist reines PHP und läuft auf normalem Webspace: Dateien hochladen, Einrichtung im Browser, ohne SSH, Docker oder Composer auf dem Server.
+tokenlore shows how much you work with Claude Code: tokens, models, accounts and devices. The tokenlore plugin sends only numbers and metadata, never content, to this server; the server checks them strictly, stores them in SQLite and shows them on a website in German or English, for a whole team with roles if you like. It is plain PHP and runs on ordinary web hosting: upload the files, set it up in the browser, no SSH, Docker or Composer needed on the server.
 
-- Betrieb (Installation, Datenordner, Updates, Team, Notfall-Zugang, Fehlersuche): [docs/betrieb.md](docs/betrieb.md) <!-- doku-ok: Ziel liegt im veröffentlichten Stand -->
-- Plugin für die Geräte: [tokenlore/tokenlore](https://github.com/tokenlore/tokenlore)
-- Datenformat und Prüfregeln: [PROTOCOL.md im Plugin-Repo](https://github.com/tokenlore/tokenlore/blob/main/PROTOCOL.md)
-- Änderungen: [CHANGELOG.md](CHANGELOG.md)
-- Sicherheitslücke gefunden? Bitte vertraulich melden: [SECURITY.md](SECURITY.md)
+- Running the server (installation, data folder, updates, team, emergency access, troubleshooting): [docs/betrieb.md](docs/betrieb.md) <!-- doku-ok: Ziel liegt im veröffentlichten Stand -->
+- Plugin for your devices: [tokenlore/tokenlore](https://github.com/tokenlore/tokenlore)
+- Data format and validation rules: [PROTOCOL.md in the plugin repo](https://github.com/tokenlore/tokenlore/blob/main/plugin/PROTOCOL.md)
+- Changes: [CHANGELOG.md](CHANGELOG.md)
+- Found a security hole? Please report it privately: [SECURITY.md](SECURITY.md)
 
-**Inhalt:** [Voraussetzungen](#voraussetzungen) · [Installation](#installation) · [Benutzung](#benutzung) · [Lizenz](#lizenz)
+**Contents:** [Requirements](#requirements) · [Installation](#installation) · [Usage](#usage) · [License](#license)
 
-## Voraussetzungen
+## Requirements
 
-| Was | Wozu | Prüfen |
+| What | For | Check |
 |---|---|---|
-| PHP 8.2 oder neuer mit `pdo_sqlite`, `json`, `openssl`, `mbstring`, `ctype`, `sodium` und Argon2id (fehlt `sodium`: im Hoster-Menü unter „PHP-Einstellungen“ anschalten) | Server ausführen | Einrichtungsseite, Teil „Prüfung des Servers“ |
-| SQLite 3.27 oder neuer mit JSON1 | Datenbank | Einrichtungsseite |
-| Schreibrechte für PHP im Ordner `data/` | Datenbank und Sicherungen | Einrichtungsseite, Teil „Prüfung des Servers“ |
-| HTTPS mit gültigem Zertifikat | Anmeldung und Kopplung | `curl -s https://<server>/healthz` gibt `ok` aus |
-| Apache mit `.htaccess` (nginx: eigene Regel) | Sperren und Umschreibregeln | Einrichtungsseite, Teil „Datenbank und Adressen“ |
+| PHP 8.2 or newer with `pdo_sqlite`, `json`, `openssl`, `mbstring`, `ctype`, `sodium` and Argon2id (if `sodium` is missing: switch it on in your host's control panel under "PHP settings") | Running the server | Setup page, part "Server check" |
+| SQLite 3.27 or newer with JSON1 | Database | Setup page |
+| PHP may write to the folder `data/` | Database and backups | Setup page, part "Server check" |
+| HTTPS with a valid certificate | Sign-in and pairing | `https://<server>/healthz` shows `ok` |
+| Apache with `.htaccess` (nginx: a rule of its own) | Access blocks and rewrite rules | Setup page, part "Database and addresses" |
 
-Grenzwerte von PHP und Einzelheiten: [docs/betrieb.md](docs/betrieb.md#1-voraussetzungen). <!-- doku-ok: Ziel liegt im veröffentlichten Stand -->
+The setup page follows your browser's language (German or English) and has a DE/EN switch. PHP limits and details: [docs/betrieb.md](docs/betrieb.md#1-requirements). <!-- doku-ok: Ziel liegt im veröffentlichten Stand -->
 
 ## Installation
 
-1. Eine Version als ZIP laden: auf GitHub unter „Tags“ bei der gewünschten Version „Source code (zip)“, oder die neueste Version unter `https://github.com/tokenlore/tokenlore-server/archive/refs/heads/main.zip`.
-2. Entpacken. Im ZIP liegt ein Ordner (etwa `tokenlore-server-1.2.3`); hochgeladen wird sein Inhalt, nicht der Ordner selbst.
-3. Den Inhalt per FTP in den Web-Ordner laden, auch die versteckten `.htaccess`-Dateien.
-4. Die Adresse im Browser öffnen: Die Einrichtungsseite prüft den Server.
-5. Den angezeigten Code als `setup-code.txt` per FTP in `data/` legen und das erste Konto anlegen; es wird Admin.
-6. Prüfen: Die Bestätigung nennt die Serveradresse, und die Anmeldung klappt.
+1. Download a version as ZIP: on GitHub under "Tags", "Source code (zip)" for the version you want, or the latest version at `https://github.com/tokenlore/tokenlore-server/archive/refs/heads/main.zip`.
+2. Unpack it. The ZIP contains one folder (such as `tokenlore-server-1.2.3`); upload its content, not the folder itself.
+3. Upload the content via FTP into your web folder, including the hidden `.htaccess` files.
+4. Open the address in your browser: the setup page checks your server.
+5. Save the code shown there as `setup-code.txt` in `data/` via FTP and create the first account; it becomes the admin.
+6. Check: the confirmation shows the "Public address", and signing in works.
 
-Ausführlich, auch per Git beim Hoster: [docs/betrieb.md](docs/betrieb.md#2-installation). <!-- doku-ok: Ziel liegt im veröffentlichten Stand -->
+In detail, also via Git at your host: [docs/betrieb.md](docs/betrieb.md#2-installation). <!-- doku-ok: Ziel liegt im veröffentlichten Stand -->
 
-## Benutzung
+## Usage
 
-- **Geräte koppeln:** Auf der Webseite unter „Einstellungen“, „Geräte & Konten“, „Gerät hinzufügen“ einen Kopplungscode erzeugen und den angezeigten Befehl `/tokenlore:connect …` in Claude Code eingeben ([Anleitung](docs/betrieb.md#4-geräte-koppeln)). <!-- doku-ok: Ziel liegt im veröffentlichten Stand -->
-- **Ein Rechner bleibt ein Gerät,** egal ob du ihn sperrst, neu koppelst oder das Plugin neu installierst. Neu koppeln sperrt den alten Schlüssel. Die älteren Zahlen des Rechners (Altbestand) kommen auf jedem Server an und zählen nie doppelt; einen Tag, den ein anderes Gerät schon mit genau denselben Werten hat, zählt nur dieses. Holst du `~/.claude` aus einer Sicherung zurück oder kopierst ihn auf einen weiteren Rechner, fragt `/tokenlore:connect`, ob es das alte Gerät ist, mit Empfehlung und den Folgen jeder Antwort; die Antwort lässt sich auch später auf der Geräteliste geben. Sieht ein Rechner doch wie zwei Geräte aus, steht unter Einstellungen → Geräte & Konten bei „Zu klären“ die Frage „Zusammenlegen?“; zusammengelegt wird nur, wenn du es bestätigst ([Anleitung](docs/betrieb.md#ein-rechner-bleibt-ein-gerät)). <!-- doku-ok: Ziel liegt im veröffentlichten Stand -->
-- **Plugin aktuell halten:** Zu alte Plugins nimmt der Server nicht an. Das Gerät zeigt dann in den Einstellungen „Plugin veraltet“; die Zahlen warten im Archiv auf dem Rechner und kommen nach dem Aktualisieren an ([Anleitung](docs/betrieb.md#4-geräte-koppeln)). <!-- doku-ok: Ziel liegt im veröffentlichten Stand -->
-- **Auswerten:** Übersicht, Sitzungen, Modelle und Technik auf der Webseite, gefiltert nach Konto und Gerät.
-- **Team:** ein Admin, Mitglieder per Link und Code einladen (Benutzernamen und Passwort wählen sie selbst), Passwort zurücksetzen per Link, Admin-Rolle übergeben, Team-Statistik ([Anleitung](docs/betrieb.md#6-team)). <!-- doku-ok: Ziel liegt im veröffentlichten Stand -->
-- **Updates:** neue Version einspielen, per ZIP und FTP oder per Git beim Hoster ([Anleitung](docs/betrieb.md#5-updates)). <!-- doku-ok: Ziel liegt im veröffentlichten Stand -->
-- **Passwortschutz:** Die Webseite lässt sich zusätzlich per Basic-Auth schützen; die Adressen der Plugins bleiben frei ([Anleitung](docs/betrieb.md#passwortschutz-für-die-webseite-freiwillig)). <!-- doku-ok: Ziel liegt im veröffentlichten Stand -->
-- **Admin-Zugang verloren:** [Notfall-Zugang](docs/betrieb.md#7-notfall-zugang). <!-- doku-ok: Ziel liegt im veröffentlichten Stand -->
+- **Pair devices:** on the website under "Settings", "Devices & accounts", "Add a device", create a pairing code and enter the command `/tokenlore:connect …` shown there in Claude Code ([guide](docs/betrieb.md#4-pairing-devices)). <!-- doku-ok: Ziel liegt im veröffentlichten Stand -->
+- **One computer stays one device,** whether you revoke it, pair it again or reinstall the plugin. Pairing again revokes the old key. The computer's older numbers (history) arrive on every server and never count twice; a day that another device already has with exactly the same values counts only there. If you restore `~/.claude` from a backup or copy it to another computer, `/tokenlore:connect` asks whether it is the old device, with a recommendation and what each answer leads to; you can also give the answer later in the device list. If one computer appears as two devices, Settings → Devices & accounts shows the question "Merge?" under "Needs your attention"; the devices are merged only if you confirm ([guide](docs/betrieb.md#one-computer-stays-one-device)). <!-- doku-ok: Ziel liegt im veröffentlichten Stand -->
+- **Keep the plugin up to date:** the server does not accept plugins that are too old. The device then shows "plugin outdated" in the settings; the numbers wait in the archive on the computer and arrive after the update ([guide](docs/betrieb.md#4-pairing-devices)). <!-- doku-ok: Ziel liegt im veröffentlichten Stand -->
+- **Analyse:** "Overview", "Sessions", "Models" and "Technical" on the website, filtered by account and device.
+- **Team:** one admin, invite members by link and code (they choose their user name and password themselves), reset passwords by link, hand over the admin role, team statistics ([guide](docs/betrieb.md#6-team)). <!-- doku-ok: Ziel liegt im veröffentlichten Stand -->
+- **Updates:** install a new version via ZIP and FTP or via Git at your host ([guide](docs/betrieb.md#5-updates)). <!-- doku-ok: Ziel liegt im veröffentlichten Stand -->
+- **Password protection:** you can additionally protect the website with Basic Auth; the plugins' addresses stay open ([guide](docs/betrieb.md#password-protection-for-the-website-optional)). <!-- doku-ok: Ziel liegt im veröffentlichten Stand -->
+- **Lost admin access:** [emergency access](docs/betrieb.md#7-emergency-access). <!-- doku-ok: Ziel liegt im veröffentlichten Stand -->
 
-## Lizenz
+## License
 
-MIT, siehe [LICENSE](LICENSE). Die mitgelieferte Schrift und die Bibliotheken der Webseite stehen unter eigenen Lizenzen; deren Texte stehen in [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES). <!-- doku-ok: Ziel liegt im veröffentlichten Stand -->
+MIT, see [LICENSE](LICENSE). The bundled font and the website's libraries are under their own licenses; their texts are in [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES). <!-- doku-ok: Ziel liegt im veröffentlichten Stand -->
 
-tokenlore ist kein Produkt von Anthropic und nicht mit Anthropic verbunden. „Claude“ und „Claude Code“ sind Marken von Anthropic.
+tokenlore is not a product of Anthropic and is not affiliated with Anthropic. "Claude" and "Claude Code" are trademarks of Anthropic.

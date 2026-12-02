@@ -9,6 +9,6 @@ final class BadCodeException extends \RuntimeException
 {
     public function __construct()
     {
-        parent::__construct('Code ungültig');
+        parent::__construct('Invalid code');
     }
 }

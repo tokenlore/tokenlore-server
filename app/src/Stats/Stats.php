@@ -176,44 +176,44 @@ final class Stats
 
         $key = $get('range') ?? '30d';
         if ($key !== 'custom' && !array_key_exists($key, self::RANGE_DAYS)) {
-            throw new ParamError('range', 'Zeitraum muss today, 7d, 30d, all oder custom sein');
+            throw new ParamError('range', 'invalid_range');
         }
         $days = self::RANGE_DAYS[$key] ?? 0;
 
         $f['tz'] = $get('tz') ?? 'UTC';
         // Nur Regionsnamen (mit /) und UTC: Abkürzungen wie CET deuten Zeitzonen-Bibliotheken verschieden.
         if (preg_match(self::TZ_PATTERN, $f['tz']) !== 1 || ($f['tz'] !== 'UTC' && !str_contains($f['tz'], '/'))) {
-            throw new ParamError('tz', 'Zeitzone ungültig');
+            throw new ParamError('tz', 'invalid_timezone');
         }
-        $zone = self::zone($f['tz']) ?? throw new ParamError('tz', 'Zeitzone unbekannt');
+        $zone = self::zone($f['tz']) ?? throw new ParamError('tz', 'unknown_timezone');
 
         $n = 0;
         if (($v = $get('model')) !== null) {
             if (preg_match(Limits::MODEL_PATTERN, $v) !== 1) {
-                throw new ParamError('model', 'Modellname ungültig');
+                throw new ParamError('model', 'invalid_model');
             }
             $f['model'] = $v;
         }
         if (($v = $get('account')) !== null) {
             $n++;
             if (preg_match(Limits::ID_PATTERN, $v) !== 1) {
-                throw new ParamError('account', 'Konto-ID ungültig');
+                throw new ParamError('account', 'invalid_account_id');
             }
             $f['account'] = $v;
         }
         if (($v = $get('unknown_account')) !== null) {
             $n++;
             if ($v !== '1') {
-                throw new ParamError('unknown_account', 'unknown_account darf nur 1 sein');
+                throw new ParamError('unknown_account', 'invalid_unknown_account');
             }
             $f['unknown_account'] = true;
         }
         if (($v = $get('device')) !== null) {
-            $id = Parse::positiveInt($v) ?? throw new ParamError('device', 'Geräte-ID muss eine positive Ganzzahl sein');
+            $id = Parse::positiveInt($v) ?? throw new ParamError('device', 'invalid_device_id');
             $f['device'] = $id;
         }
         if ($n > 1) {
-            throw new ParamError('filter', 'account und unknown_account schließen sich aus');
+            throw new ParamError('filter', 'filter_conflict');
         }
 
         if ($key === 'custom') {
@@ -236,21 +236,21 @@ final class Stats
     {
         $day = static function (?string $v, string $name): DateTimeImmutable {
             if ($v === null || preg_match(self::DATE_PATTERN, $v) !== 1) {
-                throw new ParamError($name, 'Tag muss JJJJ-MM-TT sein');
+                throw new ParamError($name, 'invalid_day');
             }
             $d = DateTimeImmutable::createFromFormat('!Y-m-d', $v, new DateTimeZone('UTC'));
             if ($d === false || $d->format('Y-m-d') !== $v) {
-                throw new ParamError($name, 'Tag gibt es nicht');
+                throw new ParamError($name, 'day_not_exist');
             }
             return $d;
         };
         $a = $day($from, 'from');
         $b = $day($to, 'to');
         if ($b < $a) {
-            throw new ParamError('to', 'Ende liegt vor dem Beginn');
+            throw new ParamError('to', 'end_before_start');
         }
         if ((int) $a->diff($b)->days >= self::MAX_CUSTOM_DAYS) {
-            throw new ParamError('to', 'Zeitraum ist zu lang');
+            throw new ParamError('to', 'range_too_long');
         }
         $start = (new DateTimeImmutable($a->format('Y-m-d') . ' 00:00:00', $zone))->getTimestamp();
         $end = (new DateTimeImmutable($b->modify('+1 day')->format('Y-m-d') . ' 00:00:00', $zone))->getTimestamp();
@@ -308,7 +308,7 @@ final class Stats
         $f = $filter + self::NO_FILTER;
         $zone = $f['tz'] === '' ? new DateTimeZone('UTC') : self::zone((string) $f['tz']);
         if ($zone === null) {
-            throw new ParamError('tz', 'Zeitzone unbekannt');
+            throw new ParamError('tz', 'unknown_timezone');
         }
         Src::prepare($this->db, $this->summaries);
         // Lesetransaktion (BEGIN): alle Teilabfragen sehen denselben Stand.

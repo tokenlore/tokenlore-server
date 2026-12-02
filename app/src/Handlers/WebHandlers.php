@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tokenlore\Handlers;
 
+use Tokenlore\Http\ErrorCode;
 use Tokenlore\Http\Request;
 use Tokenlore\Http\Response;
 use Tokenlore\Http\Router;
@@ -30,7 +31,7 @@ final class WebHandlers
     public static function handle(Request $r, string $installDir, ?string $publicUrl = null): Response
     {
         if ($r->method !== 'GET' && $r->method !== 'HEAD') {
-            return Response::text(405, 'Methode nicht erlaubt')->withHeader('Allow', 'GET, HEAD');
+            return ErrorCode::text($r, 405, 'method_not_allowed')->withHeader('Allow', 'GET, HEAD');
         }
         // Der Pfad der Anfrage ist dekodiert und ohne Schrägstrich am Ende von /sub; für Umleitungen zählt
         // die Adresse, wie sie ankam.
@@ -58,12 +59,12 @@ final class WebHandlers
         }
         // Fehlende Dateien unter _app/ bleiben 404, sonst käme statt eines Skripts die Seite zurück.
         if ($name === '_app' || str_starts_with($name, '_app/')) {
-            return Response::text(404, 'Nicht gefunden');
+            return ErrorCode::text($r, 404, 'not_found');
         }
         // Eine fehlende Datei (/favicon.ico, /robots.txt, /.env) ist 404, nicht die Webseite: sonst bekäme jede
         // Suche nach Dateien eine Umleitung.
         if (self::looksLikeFile($r)) {
-            return Response::text(404, 'Nicht gefunden');
+            return ErrorCode::text($r, 404, 'not_found');
         }
         // Alte Seitenadresse (/models, /devices/3): die Route steht jetzt im Fragment der Startseite,
         // die Abfrage gehört zur Route („#/models?range=7d“).

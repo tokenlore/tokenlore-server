@@ -10,6 +10,7 @@ use Tokenlore\Accounts\AccountError;
 use Tokenlore\Accounts\Accounts;
 use Tokenlore\Db\Database;
 use Tokenlore\Http\Middleware;
+use Tokenlore\Http\ErrorCode;
 use Tokenlore\Http\Request;
 use Tokenlore\Http\Response;
 use Tokenlore\Http\Router;
@@ -49,22 +50,22 @@ final class ManageHandlers
     {
         [$req] = StrictJson::decode($r->body, ['display_name' => 'string']);
         if ($req === null) {
-            return Response::error(400, 'Ungültige Anfrage');
+            return ErrorCode::response(400, 'bad_request');
         }
         $name = $req['display_name'] ?? '';
         if (Names::trimSpace($name) !== '' && Names::clean($name) === null) {
-            return Response::error(400, sprintf('Kontoname ungültig (höchstens %d Zeichen, keine Steuer- oder Formatzeichen)', Limits::MAX_DEVICE_NAME));
+            return ErrorCode::response(400, 'invalid_account_name', ['max' => Limits::MAX_DEVICE_NAME]);
         }
         $id = $p['id'] ?? '';
         if (preg_match(Limits::ID_PATTERN, $id) !== 1) {
-            return Response::error(404, 'Konto nicht gefunden');
+            return ErrorCode::response(404, 'account_not_found');
         }
         try {
             (new Accounts($this->db))->rename((int) $r->attr('uid'), $id, $name);
         } catch (AccountError $e) {
-            return $e->kind === AccountError::NOT_FOUND ? Response::error(404, 'Konto nicht gefunden') : Response::error(400, 'Ungültige Anfrage');
+            return $e->kind === AccountError::NOT_FOUND ? ErrorCode::response(404, 'account_not_found') : ErrorCode::response(400, 'bad_request');
         }
-        $this->audit->request($r, 'konto_umbenannt', (int) $r->attr('uid'));
+        $this->audit->request($r, 'account_renamed', (int) $r->attr('uid'));
         return Response::empty();
     }
 
@@ -80,30 +81,30 @@ final class ManageHandlers
 
     private function putSettings(Request $r): Response
     {
-        $fieldError = static fn(string $msg, string $path): Response => Response::json(400, ['error' => $msg, 'path' => $path]);
+        $fieldError = static fn(string $code, string $path, array $extra = []): Response => ErrorCode::response(400, $code, ['path' => $path] + $extra);
         [$req, $err, $field] = StrictJson::decode($r->body, ['flag_per_second' => 'int', 'flag_per_minute' => 'int']);
         if ($req === null) {
-            return $err === 'type' && $field !== '' ? $fieldError('muss eine ganze Zahl sein', $field) : $fieldError('Ungültige Anfrage', '');
+            return $err === 'type' && $field !== '' ? $fieldError('not_an_integer', $field) : $fieldError('bad_request', '');
         }
         $perSecond = $req['flag_per_second'] ?? 0;
         $perMinute = $req['flag_per_minute'] ?? 0;
         if ($perSecond < 1 || $perSecond > self::MAX_FLAG_PER_SECOND) {
-            return $fieldError('muss zwischen 1 und 10000 liegen', 'flag_per_second');
+            return $fieldError('out_of_range', 'flag_per_second', ['min' => 1, 'max' => self::MAX_FLAG_PER_SECOND]);
         }
         if ($perMinute < 1 || $perMinute > self::MAX_FLAG_PER_MINUTE) {
-            return $fieldError('muss zwischen 1 und 100000 liegen', 'flag_per_minute');
+            return $fieldError('out_of_range', 'flag_per_minute', ['min' => 1, 'max' => self::MAX_FLAG_PER_MINUTE]);
         }
         // Fehlt die Zeile (sollte beim Anlegen des Nutzers entstehen), wird sie angelegt.
         Sql::run($this->db->pdo(), 'insert into settings (user_id, flag_per_second, flag_per_minute) values (?, ?, ?)
             on conflict (user_id) do update set flag_per_second = excluded.flag_per_second, flag_per_minute = excluded.flag_per_minute',
             [(int) $r->attr('uid'), $perSecond, $perMinute]);
-        $this->audit->request($r, 'einstellungen_geaendert', (int) $r->attr('uid'));
+        $this->audit->request($r, 'settings_changed', (int) $r->attr('uid'));
         return Response::empty();
     }
 
     /**
      * Die jüngste gespeicherte Anfrage des Nutzers als signierte Zeile (Hülle z/s, z Byte für Byte wie geliefert) und
-     * ihre Sitzung, genau in den JSON-Feldern, in denen das Plugin sie sendet (Abschnitte „Hülle“ und „Session“ in
+     * ihre Sitzung, genau in den JSON-Feldern, in denen das Plugin sie sendet (Abschnitte „Envelope“ und „Session“ in
      * protocol/doc.md). Ohne Daten {"request":null,"session":null}.
      */
     private function privacyExample(Request $r): Response

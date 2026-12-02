@@ -80,7 +80,7 @@ final class Pairing
                 $ins->execute();
                 return ['code' => $code, 'expires_at' => $expires, 'device' => $device];
             }
-            throw new RuntimeException('kein freier Code gefunden');
+            throw new RuntimeException('No free code found');
         });
     }
 
@@ -107,7 +107,7 @@ final class Pairing
      * früheren weg (Devices::capSignKeys); der aktuelle bleibt immer. Jeder angenommene Nachweis (Schlüssel und Code)
      * gilt nur einmal, auch wenn newCode den Code später neu vergibt (pair_proofs, Entscheidung Z9 a).
      *
-     * Vorgänger (protocol/doc.md, „Vorgänger“): Gilt der Code für kein bestimmtes Gerät, ist $source dem Nutzer unbekannt
+     * Vorgänger (protocol/doc.md, „Predecessor“): Gilt der Code für kein bestimmtes Gerät, ist $source dem Nutzer unbekannt
      * und gehört $predecessorSource einem Gerät A des Nutzers (über device_sources, nach einem Zusammenlegen also dem
      * aufnehmenden Gerät), fragt redeem ohne $predecessorAnswer nach (PredecessorQuestion, nichts geändert, Code und
      * Besitznachweis bleiben unverbraucht). 'same' koppelt A neu wie ein Code für A; 'new' und 'later' legen ein neues

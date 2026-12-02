@@ -10,6 +10,7 @@ use Tokenlore\Auth\AuthError;
 use Tokenlore\Auth\Sessions;
 use Tokenlore\Auth\Users;
 use Tokenlore\Http\Middleware;
+use Tokenlore\Http\ErrorCode;
 use Tokenlore\Http\Request;
 use Tokenlore\Http\Response;
 use Tokenlore\Http\Router;
@@ -84,15 +85,15 @@ final class AuthHandlers
     {
         $req = StrictJson::strings($r->body, ['username', 'password']);
         if ($req === null) {
-            return Response::error(400, 'Ungültige Anfrage');
+            return ErrorCode::response(400, 'bad_request');
         }
         try {
             $s = $this->sessions->login($req['username'], $req['password'], ($this->clock)(), $r->header('user-agent'));
         } catch (AuthError $e) {
             // Nutzer-ID null: unbekannter Benutzername (der Name selbst wird nie protokolliert).
             return match ($e->reason) {
-                AuthError::LOCKED => $this->audited($r, 'login_gesperrt', $e->uid, Response::error(423, 'Konto vorübergehend gesperrt')),
-                AuthError::BAD_CREDENTIALS => $this->audited($r, 'login_fehlgeschlagen', $e->uid, Response::error(401, 'Anmeldung fehlgeschlagen')),
+                AuthError::LOCKED => $this->audited($r, 'login_locked', $e->uid, ErrorCode::response(423, 'account_locked')),
+                AuthError::BAD_CREDENTIALS => $this->audited($r, 'login_failed', $e->uid, ErrorCode::response(401, 'login_failed')),
                 default => throw $e,
             };
         }
@@ -121,7 +122,7 @@ final class AuthHandlers
     {
         $user = $this->users->byId((int) $r->attr('uid'));
         if ($user === null) {
-            return Response::error(401, 'Nicht angemeldet');
+            return ErrorCode::response(401, 'not_logged_in');
         }
         // Schlüssel alphabetisch wie die Go-Antwort (map), ergänzt um Rolle und Serverversion (nur angemeldet sichtbar).
         // data_since: erster Tag mit Daten, für den Kalender; Admins sehen die Team-Seite, deshalb über alle Nutzer.
@@ -142,26 +143,26 @@ final class AuthHandlers
     {
         $req = StrictJson::strings($r->body, ['current', 'new']);
         if ($req === null) {
-            return Response::error(400, 'Ungültige Anfrage');
+            return ErrorCode::response(400, 'bad_request');
         }
         $token = SessionCookie::token($r);
         if ($token === null) {
-            return Response::error(401, 'Nicht angemeldet');
+            return ErrorCode::response(401, 'not_logged_in');
         }
         $uid = (int) $r->attr('uid');
-        $way = ['weg' => 'passwort_aendern'];
+        $way = ['via' => 'change_password'];
         try {
             $this->sessions->changePassword($uid, $req['current'], $req['new'], Sessions::hashToken($token), ($this->clock)());
         } catch (AuthError $e) {
             return match ($e->reason) {
                 // path "new": die Webseite zeigt den Fehler am Feld „Neues Passwort“.
-                AuthError::PASSWORD_TOO_SHORT => Response::json(400, ['error' => $e->getMessage(), 'path' => 'new']),
-                AuthError::LOCKED => $this->audited($r, 'login_gesperrt', $uid, Response::error(423, 'Konto vorübergehend gesperrt'), $way),
-                AuthError::BAD_CREDENTIALS => $this->audited($r, 'login_fehlgeschlagen', $uid, Response::error(403, 'Aktuelles Passwort falsch'), $way),
+                AuthError::PASSWORD_TOO_SHORT => $e->response(400, ['path' => 'new']),
+                AuthError::LOCKED => $this->audited($r, 'login_locked', $uid, ErrorCode::response(423, 'account_locked'), $way),
+                AuthError::BAD_CREDENTIALS => $this->audited($r, 'login_failed', $uid, ErrorCode::response(403, 'wrong_password'), $way),
                 default => throw $e,
             };
         }
-        $this->audit->request($r, 'passwort_geaendert', $uid);
+        $this->audit->request($r, 'password_changed', $uid);
         return Response::empty();
     }
 
@@ -173,22 +174,22 @@ final class AuthHandlers
     {
         $req = StrictJson::strings($r->body, ['current', 'username']);
         if ($req === null) {
-            return Response::error(400, 'Ungültige Anfrage');
+            return ErrorCode::response(400, 'bad_request');
         }
         $uid = (int) $r->attr('uid');
-        $way = ['weg' => 'benutzername_aendern'];
+        $way = ['via' => 'change_username'];
         try {
             $this->sessions->changeUsername($uid, $req['current'], $req['username'], ($this->clock)());
         } catch (AuthError $e) {
             return match ($e->reason) {
-                AuthError::INVALID_USERNAME => Response::json(400, ['error' => $e->getMessage(), 'path' => 'username']),
-                AuthError::USERNAME_TAKEN => Response::json(409, ['error' => $e->getMessage(), 'path' => 'username']),
-                AuthError::LOCKED => $this->audited($r, 'login_gesperrt', $uid, Response::error(423, 'Konto vorübergehend gesperrt'), $way),
-                AuthError::BAD_CREDENTIALS => $this->audited($r, 'login_fehlgeschlagen', $uid, Response::error(403, 'Aktuelles Passwort falsch'), $way),
+                AuthError::INVALID_USERNAME => $e->response(400, ['path' => 'username']),
+                AuthError::USERNAME_TAKEN => $e->response(409, ['path' => 'username']),
+                AuthError::LOCKED => $this->audited($r, 'login_locked', $uid, ErrorCode::response(423, 'account_locked'), $way),
+                AuthError::BAD_CREDENTIALS => $this->audited($r, 'login_failed', $uid, ErrorCode::response(403, 'wrong_password'), $way),
                 default => throw $e,
             };
         }
-        $this->audit->request($r, 'benutzername_geaendert', $uid);
+        $this->audit->request($r, 'username_changed', $uid);
         return Response::empty();
     }
 
@@ -196,7 +197,7 @@ final class AuthHandlers
     {
         $token = SessionCookie::token($r);
         if ($token === null) {
-            return Response::error(401, 'Nicht angemeldet');
+            return ErrorCode::response(401, 'not_logged_in');
         }
         return Response::json(200, ['sessions' => $this->sessions->list((int) $r->attr('uid'), Sessions::hashToken($token), ($this->clock)())]);
     }
@@ -211,7 +212,7 @@ final class AuthHandlers
     {
         $token = SessionCookie::token($r);
         if ($token === null) {
-            return Response::error(401, 'Nicht angemeldet');
+            return ErrorCode::response(401, 'not_logged_in');
         }
         $id = $params['id'] ?? '';
         $uid = (int) $r->attr('uid');
@@ -219,9 +220,9 @@ final class AuthHandlers
             ? $this->sessions->revokeOne($uid, $id, Sessions::hashToken($token), ($this->clock)())
             : Sessions::UNKNOWN;
         return match ($result) {
-            Sessions::REVOKED => $this->audited($r, 'sitzung_widerrufen', $uid, Response::empty()),
-            Sessions::CURRENT => Response::error(409, 'Diese Sitzung ist die eigene; zum Abmelden bitte die normale Abmeldung nutzen'),
-            default => Response::error(404, 'Sitzung nicht gefunden'),
+            Sessions::REVOKED => $this->audited($r, 'session_revoked', $uid, Response::empty()),
+            Sessions::CURRENT => ErrorCode::response(409, 'own_session'),
+            default => ErrorCode::response(404, 'session_not_found'),
         };
     }
 
@@ -229,10 +230,10 @@ final class AuthHandlers
     {
         $token = SessionCookie::token($r);
         if ($token === null) {
-            return Response::error(401, 'Nicht angemeldet');
+            return ErrorCode::response(401, 'not_logged_in');
         }
         $n = $this->sessions->revoke((int) $r->attr('uid'), Sessions::hashToken($token));
-        $this->audit->request($r, 'sitzungen_widerrufen', (int) $r->attr('uid'), ['anzahl' => $n]);
+        $this->audit->request($r, 'sessions_revoked', (int) $r->attr('uid'), ['count' => $n]);
         return Response::json(200, ['revoked' => $n]);
     }
 }

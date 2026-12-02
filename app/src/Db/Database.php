@@ -57,7 +57,7 @@ final class Database
     public static function restrictToOwner(string $file): void
     {
         if (!@chmod($file, 0600) && PHP_OS_FAMILY !== 'Windows') {
-            throw new \RuntimeException('Dateirechte (0600) lassen sich nicht setzen: ' . $file);
+            throw new \RuntimeException('Cannot set file permissions (0600): ' . $file);
         }
     }
 
@@ -88,7 +88,7 @@ final class Database
 
     public function pdo(): PDO
     {
-        return $this->pdo ?? throw new LogicException('Die Datenbankverbindung ist geschlossen.');
+        return $this->pdo ?? throw new LogicException('The database connection is closed.');
     }
 
     // Schließt die Verbindung (gibt die Datei frei, wichtig unter Windows vor dem Löschen).
@@ -114,7 +114,7 @@ final class Database
         // PDO::inTransaction() kennt vor PHP 8.4 nur Transaktionen aus PDO::beginTransaction(), keine per
         // exec('BEGIN …') gestarteten; deshalb der eigene Merker.
         if ($this->inTransaction()) {
-            throw new LogicException('Transaktionen lassen sich nicht verschachteln.');
+            throw new LogicException('Transactions cannot be nested.');
         }
         $pdo->exec($immediate ? 'BEGIN IMMEDIATE' : 'BEGIN');
         $this->inTx = true;

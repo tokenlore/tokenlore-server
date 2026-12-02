@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Tokenlore\Team;
 
+use Tokenlore\Http\ErrorCode;
+use Tokenlore\Http\Response;
+
 // Eine Änderung verstößt gegen „genau ein Admin“ (Übergabe, Sperren). Handler antworten mit 409, bei
 // NAME_MISMATCH mit 400 und path username. Geschrieben ist dann nichts.
 final class AdminRuleError extends \RuntimeException
@@ -19,16 +22,18 @@ final class AdminRuleError extends \RuntimeException
     /** Der eingetippte Name passt nicht zum Konto, das Admin werden soll. */
     public const NAME_MISMATCH = 'name_mismatch';
 
-    private const MESSAGES = [
-        self::ADMIN_PROTECTED => 'Der Admin kann nicht gesperrt werden',
-        self::NOT_ADMIN => 'Nur der Admin kann seine Rolle übergeben',
-        self::TARGET_IS_ADMIN => 'Das Konto ist schon Admin',
-        self::TARGET_DISABLED => 'Ein gesperrtes Konto kann nicht Admin werden',
-        self::NAME_MISMATCH => 'Der Name passt nicht zum Konto',
-    ];
-
     public function __construct(public readonly string $reason)
     {
-        parent::__construct(self::MESSAGES[$reason]);
+        parent::__construct(ErrorCode::message($reason));
+    }
+
+    /**
+     * Fehlerantwort der API; der Code ist $reason.
+     *
+     * @param array<string, mixed> $extra weitere Felder, etwa path
+     */
+    public function response(int $status, array $extra = []): Response
+    {
+        return ErrorCode::response($status, $this->reason, $extra);
     }
 }

@@ -77,7 +77,7 @@ final class Response
     public function withHeader(string $name, string $value): self
     {
         if (!preg_match(self::TOKEN, $name) || preg_match('/[\x00-\x08\x0A-\x1F\x7F]/', $value)) {
-            throw new \InvalidArgumentException('Ungültiger Header');
+            throw new \InvalidArgumentException('Invalid header');
         }
         $c = clone $this;
         $c->headers[strtolower($name)] = [$name, $value];
@@ -97,7 +97,7 @@ final class Response
         if (!preg_match(self::TOKEN, $name) || !preg_match(self::COOKIE_VALUE, $value)
             || !preg_match(self::COOKIE_PATH, $path)
             || !in_array($sameSite, ['Strict', 'Lax', 'None'], true)) {
-            throw new \InvalidArgumentException('Ungültiges Cookie');
+            throw new \InvalidArgumentException('Invalid cookie');
         }
         $line = $name . '=' . $value . '; Path=' . $path;
         if (isset($opts['maxAge'])) {

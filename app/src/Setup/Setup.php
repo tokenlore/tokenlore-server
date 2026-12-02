@@ -11,6 +11,7 @@ use Tokenlore\Config\Paths;
 use Tokenlore\Config\ServerSettings;
 use Tokenlore\Db\Database;
 use Tokenlore\Db\Migrator;
+use Tokenlore\Http\ErrorCode;
 use Tokenlore\Http\Request;
 use Tokenlore\RateLimit\Network;
 
@@ -21,7 +22,7 @@ use Tokenlore\RateLimit\Network;
 final class Setup
 {
     /** Fehlertext der API (503) vor der Einrichtung; rewriteWorks() erkennt daran, dass die Anwendung antwortet. */
-    public const NOT_READY = 'Einrichtung nicht abgeschlossen';
+    public const NOT_READY = ErrorCode::MESSAGES['setup_incomplete'];
 
     // Ergebnisse von dataFolderExposure().
     public const EXPOSED = 'exposed';
@@ -100,7 +101,7 @@ final class Setup
         $lockPath = $this->paths->dataDir() . '/' . self::LOCK_FILE;
         $lock = @fopen($lockPath, 'c');
         if ($lock === false || !flock($lock, LOCK_EX)) {
-            throw new RuntimeException('Sperrdatei im Datenordner nicht nutzbar.');
+            throw new RuntimeException('Cannot use the lock file in the data folder.');
         }
         // Nach dem Abschluss prüft die Bestätigung den Datenordner frisch.
         $this->exposureAnswers = [];
@@ -278,7 +279,7 @@ final class Setup
         if ($orphan !== null) {
             foreach (['', '-wal', '-shm', '-journal'] as $suffix) {
                 if (is_file($orphan . $suffix) && !rename($orphan . $suffix, $fresh . $suffix)) {
-                    throw new RuntimeException('Datenbank aus einem abgebrochenen Versuch lässt sich nicht umbenennen.');
+                    throw new RuntimeException('Cannot rename the database from an aborted attempt.');
                 }
             }
         }

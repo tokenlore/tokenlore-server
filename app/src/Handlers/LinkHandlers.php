@@ -8,6 +8,7 @@ use Tokenlore\Audit;
 use Tokenlore\Auth\AuthError;
 use Tokenlore\Auth\Sessions;
 use Tokenlore\Http\Middleware;
+use Tokenlore\Http\ErrorCode;
 use Tokenlore\Http\Request;
 use Tokenlore\Http\Response;
 use Tokenlore\Http\Router;
@@ -61,37 +62,32 @@ final class LinkHandlers
             $s = $this->links->redeem($req['token'], $req['code'], $req['username'], $req['password'], $r->header('user-agent'));
         } catch (LinkError $e) {
             if ($e->reason === LinkError::WRONG_CODE) {
-                $this->audit->request($r, 'link_code_falsch', null, ['link' => (int) $e->linkId]);
+                $this->audit->request($r, 'link_wrong_code', null, ['link' => (int) $e->linkId]);
             }
             return self::linkError($e);
         } catch (AuthError $e) {
             return match ($e->reason) {
-                AuthError::INVALID_USERNAME => self::invalid($e->getMessage(), 'username'),
-                AuthError::USERNAME_TAKEN => Response::json(409, ['error' => $e->getMessage(), 'path' => 'username']),
-                AuthError::PASSWORD_TOO_SHORT => self::invalid($e->getMessage(), 'password'),
+                AuthError::INVALID_USERNAME => $e->response(400, ['path' => 'username']),
+                AuthError::USERNAME_TAKEN => $e->response(409, ['path' => 'username']),
+                AuthError::PASSWORD_TOO_SHORT => $e->response(400, ['path' => 'password']),
                 default => throw $e,
             };
         }
-        $this->audit->request($r, 'link_eingeloest', $s['uid'], ['art' => $s['kind'] === 'invite' ? 'einladung' : 'zuruecksetzen']);
+        $this->audit->request($r, 'link_redeemed', $s['uid'], ['kind' => $s['kind'] === 'invite' ? 'invite' : 'reset']);
         return SessionCookie::set(Response::empty(), $r, $s['token'], Sessions::TTL);
     }
 
     private static function linkError(LinkError $e): Response
     {
         return match ($e->reason) {
-            LinkError::GONE => Response::error(404, $e->getMessage()),
-            LinkError::WRONG_CODE => Response::json(403, ['error' => $e->getMessage(), 'attempts_left' => $e->attemptsLeft]),
+            LinkError::GONE => $e->response(404),
+            LinkError::WRONG_CODE => $e->response(403, ['attempts_left' => $e->attemptsLeft]),
             default => throw $e,
         };
     }
 
-    private static function invalid(string $msg, string $path): Response
-    {
-        return Response::json(400, ['error' => $msg, 'path' => $path]);
-    }
-
     private static function badRequest(): Response
     {
-        return Response::error(400, 'Ungültige Anfrage');
+        return ErrorCode::response(400, 'bad_request');
     }
 }

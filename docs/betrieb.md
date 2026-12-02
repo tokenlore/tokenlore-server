@@ -1,221 +1,232 @@
-# tokenlore-Server betreiben
+# Running a tokenlore server
 
-tokenlore zeigt dir, wie viel du mit Claude Code arbeitest: Token, Modelle, Konten, Geräte. Der Server läuft auf ganz
-normalem Webspace mit PHP. Du brauchst dafür kein SSH, keine Kommandozeile, keine Datenbank, die du selbst anlegst, und
-kein Docker. Alles geht per FTP und im Browser.
+tokenlore shows you how much you work with Claude Code: tokens, models, accounts, devices. The server runs on ordinary
+web hosting with PHP. You need no SSH, no command line, no database you set up yourself, and no Docker. Everything
+works via FTP and in the browser.
 
-Diese Anleitung ist für Privatleute geschrieben. Gehe die Abschnitte der Reihe nach durch:
+This guide is written for private people. Work through the sections in order:
 
-1. [Voraussetzungen](#1-voraussetzungen)
+1. [Requirements](#1-requirements)
 2. [Installation](#2-installation)
-3. [Datenordner und Sicherheit](#3-datenordner-und-sicherheit)
-4. [Geräte koppeln](#4-geräte-koppeln)
+3. [Data folder and security](#3-data-folder-and-security)
+4. [Pairing devices](#4-pairing-devices)
 5. [Updates](#5-updates)
 6. [Team](#6-team)
-7. [Notfall-Zugang](#7-notfall-zugang)
-8. [Bekannte Grenzen](#8-bekannte-grenzen)
-9. [Fehlersuche](#9-fehlersuche)
+7. [Emergency access](#7-emergency-access)
+8. [Known limits](#8-known-limits)
+9. [Troubleshooting](#9-troubleshooting)
+
+**Language of the website.** The tokenlore website comes in German and English. It picks German if your browser is set
+to German, English otherwise. You can switch with the "DE"/"EN" switch on the sign-in page and in the menu; your browser
+remembers the choice. This guide quotes the English labels. The setup page and the page about an old database follow
+your browser the same way and have a "DE"/"EN" switch of their own at the top; a cookie remembers that choice.
 
 ---
 
-## 1. Voraussetzungen
+## 1. Requirements
 
-Dein Webspace braucht:
+Your web hosting needs:
 
-| Was | Wert |
+| What | Value |
 |---|---|
-| PHP | Version **8.2 oder neuer** |
-| PHP-Erweiterungen | `pdo_sqlite`, `json`, `openssl`, `mbstring`, `ctype`, **`sodium`** für die Signaturen der Plugins und **Argon2id** für die Passwörter (bei den meisten Hostern kommt Argon2id mit `sodium`). Fehlt `sodium`: im Hoster-Menü unter „PHP-Einstellungen“ die Erweiterung `sodium` anschalten. |
-| SQLite | Version **3.27 oder neuer** mit den JSON-Funktionen (JSON1). Beides gehört zu PHP; bei PHP 8.2 ist es fast immer dabei. |
-| Adresse | **HTTPS** (ein gültiges Zertifikat, bei den meisten Hostern Let's Encrypt). Ohne HTTPS gibt es keine Anmeldung. |
-| Schreibrechte | PHP muss im Ordner `data/` Dateien anlegen dürfen |
-| Webserver | Apache mit `.htaccess` (der Normalfall, z. B. bei Plesk). Nur nginx? Siehe [Abschnitt 3](#nginx). |
+| PHP | Version **8.2 or newer** |
+| PHP extensions | `pdo_sqlite`, `json`, `openssl`, `mbstring`, `ctype`, **`sodium`** for the plugins' signatures, and **Argon2id** for passwords (with most hosts, Argon2id comes with `sodium`). If `sodium` is missing: turn on the extension `sodium` in your host's control panel under the PHP settings. |
+| SQLite | Version **3.27 or newer** with the JSON functions (JSON1). Both are part of PHP; with PHP 8.2 they are almost always included. |
+| Address | **HTTPS** (a valid certificate, with most hosts Let's Encrypt). Without HTTPS you cannot sign in. |
+| Write access | PHP must be allowed to create files in the folder `data/` |
+| Web server | Apache with `.htaccess` (the usual case, e.g. with Plesk). Only nginx? See [section 3](#nginx). |
 
-**Grenzwerte von PHP.** Der Server ist darauf ausgelegt, dass dein Hoster mindestens diese Werte erlaubt:
+**PHP limits.** The server expects your host to allow at least these values:
 
-| Einstellung | Mindestens |
+| Setting | At least |
 |---|---|
-| `max_execution_time` (Laufzeit) | 30 Sekunden (oder 0 = unbegrenzt) |
-| `memory_limit` (Speicher) | 128 MB |
-| `post_max_size` (Größe einer Anfrage) | 8 MB |
+| `max_execution_time` (run time) | 30 seconds (or 0 = unlimited) |
+| `memory_limit` (memory) | 128 MB |
+| `post_max_size` (size of one request) | 8 MB |
 
-Du musst nichts davon vorher prüfen: Die Einrichtungsseite ([Abschnitt 2](#2-installation)) testet alles und sagt dir
-klar, was fehlt. Fehlende Erweiterungen und ein nicht beschreibbarer Datenordner sind **Fehler** (dann geht es nicht
-weiter). Zu kleine Grenzwerte und fehlendes HTTPS sind **Warnungen**. Grenzwerte und PHP-Version stellst du im Panel
-deines Hosters ein (bei Plesk unter „Websites & Domains“, „PHP-Einstellungen“).
+You don't need to check any of this beforehand: the setup page ([section 2](#2-installation)) tests everything and
+tells you clearly what is missing. Missing extensions, an outdated PHP or SQLite, missing Argon2id and a data folder
+PHP cannot write to are **errors** (setup stops there). Limits that are too low and missing HTTPS are **warnings**. You
+set limits and the PHP version in your host's control panel (in Plesk under "Websites & Domains", "PHP Settings").
 
 ---
 
 ## 2. Installation
 
-Es gibt zwei Wege: **per ZIP und FTP** (die Schritte hier) oder **per Git beim Hoster**, falls dein Panel das anbietet
-(siehe [unten](#installation-und-update-per-git-beim-hoster)). Der Git-Weg macht spätere Updates einfacher.
+There are two ways: **via ZIP and FTP** (the steps here) or **via Git at your host**, if your control panel offers it
+(see [below](#installing-and-updating-via-git-at-your-host)). The Git way makes later updates easier.
 
-**Schritt 1: ZIP herunterladen.** Die Versionen liegen im Repo
-[tokenlore/tokenlore-server](https://github.com/tokenlore/tokenlore-server) auf GitHub. Unter „Tags“ findest du jede
-Version mit „Source code (zip)“; die neueste bekommst du auch direkt unter
-`https://github.com/tokenlore/tokenlore-server/archive/refs/heads/main.zip`. Entpacke die ZIP auf deinem Rechner. Darin
-liegt ein Ordner wie `tokenlore-server-1.2.3`; hochgeladen wird sein **Inhalt**, nicht der Ordner selbst.
+**Step 1: Download the ZIP.** The versions are in the repository
+[tokenlore/tokenlore-server](https://github.com/tokenlore/tokenlore-server) on GitHub. Under "Tags" you find each
+version with "Source code (zip)"; you can also get the newest one directly at
+`https://github.com/tokenlore/tokenlore-server/archive/refs/heads/main.zip`. Unpack the ZIP on your computer. It
+contains a folder such as `tokenlore-server-main`; you upload its **contents**, not the folder itself.
 
-**Schritt 2: Ordner wählen.** Entscheide, wo tokenlore erreichbar sein soll:
+**Step 2: Choose a folder.** Decide where tokenlore should be reachable:
 
-- Im **Wurzelordner** einer Domain oder Subdomain, z. B. `https://tokenlore.example.de/`. Das ist der einfachste Weg.
-- In einem **Unterordner**, z. B. `https://example.de/tokenlore/`. Lege dazu im Web-Ordner (bei Plesk `httpdocs`)
-  einen Ordner `tokenlore` an.
+- In the **root folder** of a domain or subdomain, e.g. `https://tokenlore.example.com/`. This is the simplest way.
+- In a **subfolder**, e.g. `https://example.com/tokenlore/`. For this, create a folder `tokenlore` in your web folder
+  (in Plesk `httpdocs`).
 
-> **Achtung:** Liegt im gewählten Ordner schon eine Webseite, werden deren `index.php` und `.htaccess` überschrieben.
-> Nimm dann einen Unterordner.
+> **Careful:** if the chosen folder already holds a website, its `index.php` and `.htaccess` get overwritten. Use a
+> subfolder in that case.
 
-**Schritt 3: Per FTP hochladen.** Lade den **Inhalt** des Ordners `tokenlore-server-…` in den gewählten Ordner. Es
-müssen `index.php`, `.htaccess`, `app/`, `data/`, `docs/`, `_app/` und die übrigen Dateien nebeneinander liegen.
+**Step 3: Upload via FTP.** Upload the **contents** of the folder `tokenlore-server-…` into the chosen folder.
+`index.php`, `.htaccess`, `app/`, `data/`, `docs/`, `_app/` and the remaining files must end up side by side.
 
-> **Wichtig: versteckte Dateien.** `.htaccess` beginnt mit einem Punkt, und viele FTP-Programme blenden solche Dateien
-> aus und laden sie dann auch nicht hoch. Schalte „versteckte Dateien anzeigen“ ein (FileZilla: Menü „Server“,
-> „Versteckte Dateien anzeigen erzwingen“) und prüfe nach dem Hochladen, dass `.htaccess` im Hauptordner sowie in
-> `app/` und `data/` angekommen ist. Diese Dateien sperren die Ordner mit dem Programmcode und deinen Daten.
+> **Important: hidden files.** `.htaccess` starts with a dot, and many FTP programs hide such files and then don't
+> upload them either. Turn on showing hidden files (FileZilla: menu "Server", "Force showing hidden files") and check
+> after uploading that `.htaccess` arrived in the main folder as well as in `app/` and `data/`. These files lock the
+> folders that hold the program code and your data.
 
-Hat dein Hoster einen Dateimanager im Browser, kannst du alternativ die ZIP-Datei hochladen und dort entpacken. Dann
-liegt auf dem Server der Ordner `tokenlore-server-…`: Verschiebe seinen Inhalt (auch die versteckten Dateien) in den
-gewählten Ordner und lösche den leeren Ordner.
+If your host has a file manager in the browser, you can instead upload the ZIP file and unpack it there. The server
+then has a folder `tokenlore-server-…`: move its contents (including the hidden files) into the chosen folder and
+delete the empty folder.
 
-**Schritt 4: Einrichtungsseite öffnen.** Rufe die Adresse im Browser auf, z. B. `https://example.de/tokenlore/`.
-Du siehst die Seite „tokenlore einrichten“ in vier Teilen:
+**Step 4: Open the setup page.** Open the address in your browser, e.g. `https://example.com/tokenlore/`. You see the
+page "Set up tokenlore". It has four parts:
 
-1. **Prüfung des Servers:** PHP-Version, Erweiterungen (darunter `sodium`), SQLite, Argon2id, Datenordner, Grenzwerte und HTTPS. Alles sollte
-   „In Ordnung“ sein. Bei „Warnung“ oder „Fehler“ steht dabei, was zu tun ist.
-2. **Datenbank und Adressen:**
-   - **Datenordner:** Die Seite prüft mit einer Testdatei selbst, ob der Datenordner von außen abrufbar ist. Kommt die
-     ernste Warnung „Die Datenbank ist von außen abrufbar“, mach [Abschnitt 3](#3-datenordner-und-sicherheit). Erst
-     danach lässt sich die Einrichtung abschließen. Diese Sperre schützt dich vor einem Versehen; ob der Ordner
-     wirklich geschützt ist, zeigt sie nur, wenn der Server sich selbst erreichen konnte. Steht dort „Bitte von Hand
-     prüfen“, konnte der Server sich selbst nicht erreichen: Rufe dann die angezeigte Adresse des Datenordners im
-     Browser auf. Es muss „Verboten“ (403) oder „Nicht gefunden“ (404) erscheinen.
-   - **Umschreibregeln:** Wirken sie nicht, sagt die Seite es dir. Dann läuft alles über `…/index.php`
-     (z. B. `https://example.de/tokenlore/index.php`), und die Adresse in den Kopplungsbefehlen enthält `index.php`.
-     Das ist in Ordnung. Steht dort „Unklar“, prüfst du es selbst: Ruf `…/api/healthz` auf. Kommt eine kurze Meldung
-     in geschweiften Klammern (`{"error":…}`), wirken die Regeln; zeigt der Webserver eine eigene Fehlerseite, trag
-     unter Einstellungen → Server die Serveradresse mit `/index.php` am Ende ein.
-   - **Authorization-Header:** Kommt der Header mit dem Geräteschlüssel der Plugins nicht bei PHP an (Apache mit
-     CGI/FastCGI), warnt die Seite und nennt die Zeilen, die der Hoster erlauben muss (`CGIPassAuth On` oder
-     `SetEnvIf Authorization …`). Ohne sie können die Plugins nichts liefern.
-3. **Besitz nachweisen:** Die Seite zeigt einen Code. Lege auf deinem Rechner eine Textdatei `setup-code.txt` an, die
-   nur diesen Code enthält, und lade sie per FTP in den Ordner `data` (dort liegen schon `.htaccess` und `index.html`).
-   Nur wer Dateien auf den Server laden kann, kommt so weiter. Ein Fremder, der die Adresse vor dir findet, kann die
-   Einrichtung also nicht an sich reißen. Achte darauf, dass die Datei nicht `setup-code.txt.txt` heißt (Windows
-   blendet Endungen oft aus). Der Code gilt nur in dem Browser, in dem du die Seite geöffnet hast, und nur, solange
-   du sie zwischendurch neu lädst (spätestens alle zwei Stunden). Sonst zeigt die Seite einen neuen Code, und du
-   ersetzt den Inhalt der Datei. Nach der Einrichtung löscht der Server die Datei selbst.
-4. **Administrator-Konto anlegen:** das Formular (Schritt 5).
+1. **"Server check"**: PHP version, extensions (including `sodium`), SQLite, Argon2id, data folder, limits and HTTPS.
+   Everything should say "OK". Next to "Warning" or "Error" it says what to do. As long as there is an error, the page
+   shows nothing further.
+2. **"Database and addresses"**:
+   - **Data folder:** the page checks with a test file whether the data folder can be fetched from outside. If the
+     serious warning "the database can be reached from outside" appears, work
+     through [section 3](#3-data-folder-and-security). Only then can you finish setup. This lock protects you from a
+     mistake; whether the folder really is protected it only shows when the server could reach itself. If it says
+     "please check by hand", the server could not reach itself: open the data folder address
+     shown there in your browser. You must see "Forbidden" (403) or "Not Found" (404).
+   - **Rewrite rules:** if they don't work, the page tells you. Then everything runs via `…/index.php`
+     (e.g. `https://example.com/tokenlore/index.php`), and the address in the pairing commands contains `index.php`.
+     That is fine. If it says "Unclear", check it yourself after setup: open `…/api/healthz`. If you get a
+     short message in curly brackets (`{"error":…}`), the rules work; if the web server shows its own error page,
+     enter the server address with `/index.php` at the end under "Settings", tab "Server", "Public address".
+   - **Authorization header:** if the header carrying the plugins' device key does not reach PHP (Apache with
+     CGI/FastCGI), the page warns you and names the lines your host must allow (`CGIPassAuth On` or
+     `SetEnvIf Authorization …`). Without them the plugins cannot send anything.
+3. **"Prove you own the server"**: the page shows a code. Create a text file `setup-code.txt` on your
+   computer that contains only this code, and upload it via FTP into the folder `data` (it already holds `.htaccess`
+   and `index.html`). If you moved the data folder with `config.local.php` ([section 3](#3-data-folder-and-security)),
+   upload it there instead. Only someone who can upload files to the server gets past this step, so a stranger who
+   finds the address before you cannot take over the setup. Make sure the file is not called `setup-code.txt.txt`
+   (Windows often hides file endings). Save it as plain text, e.g. with Windows Notepad. The code only works in the
+   browser in which you opened the page, and only as long as you reload the page at least every two hours. Otherwise
+   the page shows a new code, and you replace the contents of the file. After setup the server deletes the file itself.
+4. **"Create the admin account"**: the form (step 5).
 
-**Schritt 5: Erstes Konto anlegen.** Gib Benutzername und Passwort (zweimal) ein (Benutzername: 3 bis 32 Zeichen aus
-Kleinbuchstaben, Ziffern, Punkt, Unterstrich und Bindestrich; Passwort: mindestens 12 Zeichen). Den Schalter „Dieser
-Server steht hinter einem Proxy“ lässt du aus, außer die Seite schlägt ihn vor („Proxy erkannt“) oder du weißt, dass
-ein Proxy davor steht; er lässt sich später unter „Einstellungen“, „Server“ ändern. Dann klicke auf „Einrichtung abschließen“.
-**Das erste Konto wird automatisch Admin.** Danach ist die Einrichtungsseite dauerhaft gesperrt.
+**Step 5: Create the first account.** Enter a username and a password (twice). Username: 3 to 32 characters made of
+lowercase letters a to z, digits, dot, underscore and hyphen. Password: at least 12 characters. The switch "This
+server is behind a proxy" stays off, unless a proxy sits in front of the server; the page ticks it for you if it
+detects a proxy ("Proxy detected"). You can change it later under
+"Settings", tab "Server".
+Then click "Finish setup". **The first account automatically becomes admin.** After that the
+setup page is locked for good.
 
-> **Mach diesen Schritt bald nach dem Hochladen.** Ohne die Datei `setup-code.txt` kann zwar niemand das erste Konto
-> anlegen, die Einrichtungsseite bleibt bis dahin aber für jeden sichtbar.
+> **Do this step soon after uploading.** Without the file `setup-code.txt` nobody can create the first account, but
+> until then the setup page is visible to anyone.
 
-Die Bestätigung nennt die gespeicherte Serveradresse (sie steht später in den Kopplungsbefehlen) und prüft den
-Datenordner noch einmal. Mit „Weiter zur Anmeldung“ meldest du dich an und kannst [Geräte koppeln](#4-geräte-koppeln).
+The confirmation page names the saved "Public address" (it appears in the pairing commands later) and checks the data
+folder once more. "Continue to sign in" takes you to the sign-in page; after signing in you can
+[pair devices](#4-pairing-devices).
 
-### Installation und Update per Git beim Hoster
+### Installing and updating via Git at your host
 
-Viele Panels können ein Git-Repo selbst holen und in einen Ordner legen, bei Plesk unter „Websites & Domains“, „Git“.
-Dann brauchst du für Installation und Updates kein FTP-Programm. So geht es bei Plesk:
+Many control panels can fetch a Git repository themselves and place it in a folder; in Plesk under "Websites &
+Domains", "Git". Then you need no FTP program for installation and updates. This is how it works in Plesk:
 
-1. „Git“ öffnen, „Remote-Git-Hosting“ wählen und als Adresse `https://github.com/tokenlore/tokenlore-server.git`
-   eintragen. Das Repo ist öffentlich, Zugangsdaten brauchst du nicht.
-2. **Bereitstellungsmodus „Manuell“** wählen. Dann kommt ein Update nur, wenn du es auslöst, und du kannst vorher den
-   Datenordner sichern ([Abschnitt 5](#5-updates)).
-3. **Bereitstellungspfad:** der Ordner, in dem tokenlore laufen soll, z. B. `httpdocs` oder `httpdocs/tokenlore`
-   (siehe Schritt 2 oben). Zweig: `main`, dort liegt immer die neueste Version.
-4. „Bereitstellen“ klicken. Danach geht es weiter mit Schritt 4 oben (Einrichtungsseite öffnen).
+1. Open "Git", choose "Remote Git hosting like GitHub or BitBucket" and enter `https://github.com/tokenlore/tokenlore-server.git` as the
+   address. The repository is public, you need no login.
+2. Choose the **deployment mode "Manual deployment"**. Then an update only happens when you trigger it, and you can back up the
+   data folder first ([section 5](#5-updates)).
+3. Under **"Change branch and path"** set the folder in which tokenlore should run, e.g. `httpdocs` or
+   `httpdocs/tokenlore` (see step 2 above), and the branch `main`, which always holds the newest version.
+4. Click "Deploy". Then continue with step 4 above (open the setup page).
 
-**Der Ordner `.git` gehört nicht in den Web-Ordner.** Er enthält das ganze Repo und hat im Web nichts zu suchen.
-Prüfe nach dem ersten Bereitstellen per FTP (mit eingeblendeten versteckten Dateien), dass im Bereitstellungspfad
-**kein** Ordner `.git` liegt. Liegt doch einer da, nimm den Weg über ZIP und FTP; die `.htaccess` sperrt ihn zwar, aber
-nur, solange dein Webserver sie liest.
+**The folder `.git` does not belong in the web folder.** It contains the whole repository and has no business on the
+web. After the first deployment, check via FTP (with hidden files shown) that there is **no** folder `.git` in the
+deployment path. If there is one, use the ZIP and FTP way instead; the `.htaccess` does lock it, but only as long as
+your web server reads it.
 
-Ein automatisches Bereitstellen bei jeder neuen Version bräuchte einen Webhook im GitHub-Repo von tokenlore, den nur
-dessen Betreuer einrichten können. Rufe neue Versionen deshalb selbst ab ([Abschnitt 5](#5-updates)).
+Automatic deployment of each new version would need a webhook in tokenlore's GitHub repository, which only its
+maintainers can set up. So fetch new versions yourself ([section 5](#5-updates)).
 
-Datenbank, Sicherungen und `config.local.php` gehören nicht zum Repo; beim Bereitstellen sollten sie deshalb
-unberührt bleiben. Sichere den Datenordner trotzdem vor dem ersten Bereitstellen und vor jedem Update
-([Abschnitt 5](#5-updates)), vor allem, wenn du von einer Installation per ZIP auf Git umsteigst.
+The database, backups and `config.local.php` are not part of the repository, so deploying should leave them untouched.
+Still, back up the data folder before the first deployment and before every update ([section 5](#5-updates)),
+especially when you switch from a ZIP installation to Git.
 
-Andere Panels (etwa cPanel mit „Git Version Control“) arbeiten ähnlich; wichtig ist dort genauso, dass das Repo selbst
-außerhalb des Web-Ordners liegt.
+Other control panels (such as cPanel with "Git Version Control") work similarly; there too it matters that the
+repository itself lives outside the web folder.
 
 ---
 
-## 3. Datenordner und Sicherheit
+## 3. Data folder and security
 
-**Meldet die Einrichtungsseite beim Datenordner keine Warnung („Datenbank geschützt“ oder „Datenordner außerhalb des
-Web-Ordners“), bist du hier fertig.** Lies dann nur noch „Sicherung von Hand“ am Ende dieses Abschnitts.
+**If the setup page shows no warning for the data folder ("Database protected" or "Data folder outside the web
+folder"), you are done here.** Then read only
+["Manual backup"](#manual-backup) at the end of this section; the password protection is optional.
 
-Im Ordner `data/` liegt alles, was du nicht verlieren willst: die Datenbank (eine Datei
-`tokenlore-<32 zufällige Zeichen>.sqlite`, solange der Server arbeitet dazu `…-wal` und `…-shm`), die automatischen
-Sicherungen (`backup-…sqlite`) und ab und zu kurzlebige Hilfsdateien (`setup-code.txt`, `reset-admin.txt`, Sperrdateien). **Aus dem
-Internet darf davon nichts abrufbar sein.** Dafür sorgen mehrere Schichten:
+The folder `data/` holds everything you don't want to lose: the database (a file
+`tokenlore-<32 random characters>.sqlite`, plus `…-wal` and `…-shm` while the server is working), the automatic backups
+(`backup-…sqlite`) and now and then short-lived helper files (`setup-code.txt`, `reset-admin.txt`, lock files).
+**None of it may be reachable from the internet.** Several layers take care of that:
 
-1. `data/.htaccess` verbietet auf Apache jeden Abruf, und `data/index.html` ist eine leere Seite.
-2. Die Datenbankdatei hat einen zufälligen Namen, den niemand erraten kann.
-3. Die Einrichtungsseite prüft selbst, ob der Abruf von außen möglich wäre. Falls ja, lässt sie sich erst abschließen,
-   wenn das behoben ist.
+1. `data/.htaccess` forbids any access on Apache, and `data/index.html` is an empty page.
+2. The database file has a random name that nobody can guess.
+3. The setup page checks by itself whether access from outside would be possible. If so, setup can only be finished
+   once that is fixed.
 
-Versteckte Pfade (`.git/`, `.env`, alles mit führendem Punkt außer `.well-known`) sperrt die `.htaccess` im
-Installationsordner. Ein Ordner wie `.git/` wäre allerdings offen, wenn dein Apache weder mod_rewrite noch mod_alias
-hat (oder `.htaccess` ganz ignoriert); lade solche Ordner deshalb nie in den Web-Ordner hoch.
+Hidden paths (`.git/`, `.env`, anything starting with a dot except `.well-known`) are locked by the `.htaccess` in the
+installation folder. A folder like `.git/` would be open, though, if your Apache has neither mod_rewrite nor mod_alias
+(or ignores `.htaccess` entirely); so never upload such folders into the web folder.
 
-**Warum eine Warnung kommen kann:** Manche Hoster ignorieren `.htaccess` (Einstellung `AllowOverride None`), und
-nginx kennt `.htaccess` gar nicht. Dann hilft eine der folgenden Möglichkeiten.
+**Why a warning can appear:** some hosts ignore `.htaccess` (setting `AllowOverride None`), and nginx does not know
+`.htaccess` at all. Then one of the following options helps.
 
-### Möglichkeit A (am sichersten): Datenordner außerhalb des Web-Ordners
+### Option A (safest): data folder outside the web folder
 
-Lege einen Ordner **neben** deinen Web-Ordner, den kein Browser erreicht. Bei Plesk liegt dein Web-Ordner z. B. in
-`/var/www/vhosts/example.de/httpdocs`; der neue Ordner wäre `/var/www/vhosts/example.de/tokenlore-daten`.
+Create a folder **next to** your web folder that no browser can reach. In Plesk your web folder is, for example,
+`/var/www/vhosts/example.com/httpdocs`; the new folder would be `/var/www/vhosts/example.com/tokenlore-data`.
 
-Die Datei `config.local.php`, die dem Server den Ordner nennt, sieht immer so aus:
+The file `config.local.php`, which tells the server the folder, always looks like this:
 
 ```php
 <?php
-return ['data_dir' => '/var/www/vhosts/example.de/tokenlore-daten'];
+return ['data_dir' => '/var/www/vhosts/example.com/tokenlore-data'];
 ```
 
-Statt des vollen Pfades geht auch ein Pfad ab dem Installationsordner. Liegt tokenlore in `httpdocs/tokenlore` und
-der Datenordner neben `httpdocs`, ist das `'../../tokenlore-daten'`. Die Datei gehört **nicht** zu tokenlore, ein
-Update (per ZIP oder Git) überschreibt sie also nie.
+Instead of the full path you can also give a path starting from the installation folder. If tokenlore lives in
+`httpdocs/tokenlore` and the data folder next to `httpdocs`, that is `'../../tokenlore-data'`. The file is **not** part
+of tokenlore, so an update (via ZIP or Git) never overwrites it.
 
-**Fall 1: Neue Installation (noch kein Konto angelegt).**
+**Case 1: new installation (no account exists).**
 
-1. Lege den neuen Ordner per FTP an. PHP muss darin schreiben dürfen.
-2. Lege auf deinem Rechner `config.local.php` mit dem Inhalt oben (mit deinem Pfad) an und lade sie in den
-   Installationsordner, neben `index.php`.
-3. Lade die Einrichtungsseite neu. Beim Datenordner steht jetzt „Datenordner außerhalb des Web-Ordners“. Lege dann das
-   Konto an.
+1. Create the new folder via FTP. PHP must be allowed to write in it.
+2. Create `config.local.php` on your computer with the content above (with your path) and upload it into the
+   installation folder, next to `index.php`.
+3. Reload the setup page. The data folder line reads "Data folder outside the web folder". Put `setup-code.txt`
+   into the **new** folder (not into `data/`), then create the account.
 
-**Fall 2: Laufende Installation (es gibt schon Konten und Daten).**
+**Case 2: running installation (accounts and data already exist).**
 
-1. Lege den neuen Ordner per FTP an. PHP muss darin schreiben dürfen.
-2. **Benutze die Seite ab jetzt nicht mehr, bis du fertig bist**, und lass auch die Geräte ruhen, so gut es geht (ein
-   Plugin, das gerade liefert, schreibt in die Datenbank). Sonst kopierst du eine halb geschriebene Datenbank.
-3. Kopiere **alle Dateien `tokenlore-*.sqlite*`** (Datenbank, `-wal` und `-shm`, sofern vorhanden) aus `data/` in den
-   neuen Ordner. Die Sicherungen `backup-*.sqlite` kannst du mitnehmen.
-4. Lege `config.local.php` mit dem Inhalt oben an und lade sie in den Installationsordner, neben `index.php`. Ab jetzt
-   nutzt der Server den neuen Ordner.
-5. Melde dich an und prüfe, ob deine Zahlen da sind. Erst dann löschst du die Datenbankdateien aus dem alten
-   Ordner `data/` (die Dateien `.htaccess` und `index.html` dort bleiben liegen).
+1. Create the new folder via FTP. PHP must be allowed to write in it.
+2. **Don't use the website until you're done**, and let the devices rest as far as possible (a plugin that is sending
+   writes to the database). Otherwise you copy a half-written database.
+3. Copy **all files `tokenlore-*.sqlite*`** (database, `-wal` and `-shm` if present) from `data/` into the new folder.
+   You can take the backups `backup-*.sqlite` along.
+4. Create `config.local.php` with the content above and upload it into the installation folder, next to `index.php`.
+   From then on the server uses the new folder.
+5. Sign in and check that your numbers are there. Only then delete the database files from the old folder `data/`
+   (the files `.htaccess` and `index.html` there stay).
 
-Den vollen Pfad deines Webspace nennt dir das Panel oder die Hilfe deines Hosters. Manche Hoster erlauben PHP nur Pfade innerhalb des eigenen Webspace; ein Ordner neben `httpdocs`
-liegt dort in der Regel noch drin.
+Your host's control panel or help pages tell you the full path of your web space. Some hosts only allow PHP paths
+inside your own web space; a folder next to `httpdocs` is usually still inside it.
 
-### <a id="nginx"></a>Möglichkeit B: Regel für nginx
+### <a id="nginx"></a>Option B: rule for nginx
 
-Läuft vor oder statt Apache ein nginx, der `.htaccess` nicht liest, sperre die Ordner mit einer Regel in der nginx-
-Konfiguration. Bei Plesk trägst du sie unter „Websites & Domains“, „Apache & nginx-Einstellungen“ im Feld „Zusätzliche
-nginx-Anweisungen“ ein. Beispiel für den Unterordner `/tokenlore/` (bei einer Installation im Wurzelordner entfällt
-das Präfix):
+If an nginx that does not read `.htaccess` runs in front of or instead of Apache, lock the folders with a rule in the
+nginx configuration. In Plesk you enter it under "Websites & Domains", "Apache & nginx Settings" in the field
+"Additional nginx directives". Example for the subfolder `/tokenlore/` (for an installation in the root folder, drop
+the prefix):
 
 ```nginx
 location ^~ /tokenlore/data/ { return 404; }
@@ -223,71 +234,71 @@ location ^~ /tokenlore/app/  { return 404; }
 location ~* \.(sqlite3?|db)(-wal|-shm|-journal)?$ { return 404; }
 ```
 
-Kennst du dich damit nicht aus, frag deinen Hoster oder nimm Möglichkeit A. Prüfe danach auf der Einrichtungsseite oder
-im Browser, dass `https://example.de/tokenlore/data/index.html` **nicht** mehr erreichbar ist (die Datei soll ein
-404 oder 403 liefern).
+If you are not familiar with this, ask your host or use option A. Afterwards check on the setup page or in your browser
+that `https://example.com/tokenlore/data/index.html` is **no longer** reachable (it should return 404 or 403).
 
-### Passwortschutz für die Webseite (freiwillig)
+### Password protection for the website (optional)
 
-Wer die Adresse kennt, sieht die Anmeldeseite von tokenlore. Willst du, dass Fremde gar nichts sehen, schalte davor den
-Passwortschutz deines Webservers (Basic-Auth): Der Browser fragt dann zuerst nach einem zweiten Benutzernamen und
-Passwort. Die Webseite funktioniert dahinter ganz normal.
+Anyone who knows the address sees tokenlore's sign-in page. If you want strangers to see nothing at all, put your web
+server's password protection (basic auth) in front: the browser then first asks for a second username and password.
+The website works normally behind it.
 
-**Vier Adressen müssen frei bleiben:** `…/api/plugin/pair`, `…/api/plugin/ingest`, `…/api/plugin/ca` und `…/api/plugin/info`. Über sie
-liefern die Plugins. Sie schicken ihren Geräteschlüssel im selben Header, den der Passwortschutz braucht, und können
-kein zweites Passwort mitsenden. Die eingebaute Funktion „Passwortgeschützte Verzeichnisse“ von Plesk kann solche
-Ausnahmen nicht. Nimm deshalb eine der Regeln unten. Sie lassen außerdem `/.well-known/acme-challenge/` frei, damit
-die automatische Verlängerung deines Zertifikats (Let's Encrypt) weiter klappt.
+**Four addresses must stay open:** `…/api/plugin/pair`, `…/api/plugin/ingest`, `…/api/plugin/ca` and
+`…/api/plugin/info`. The plugins send through them. They send their device key in the same header that the password
+protection needs, and cannot send a second password. Plesk's built-in "Password-Protected Directories" cannot make
+such exceptions, so use one of the rules below. They also leave `/.well-known/acme-challenge/` open, so the automatic
+renewal of your certificate (Let's Encrypt) keeps working.
 
-**Erst nach der Einrichtung einschalten.** Die Einrichtungsseite ruft für ihre Prüfungen den eigenen Server ab, ohne
-Passwort. Mit Passwortschutz meldet sie dann falsche Ergebnisse (etwa „Umschreibregeln wirken nicht“).
+**Turn it on only after setup.** For its checks the setup page fetches pages from its own server, without a password.
+With password protection it then reports wrong results (such as "Umschreibregeln wirken nicht", rewrite rules don't
+work).
 
-**Schritt 1: Passwortdatei anlegen.** Die Datei heißt meist `.htpasswd` und enthält je Person eine Zeile
-`name:verschlüsseltes-passwort`. Lege sie **außerhalb** des Web-Ordners ab, bei Plesk z. B. in
-`/var/www/vhosts/example.de/tokenlore-passwort/.htpasswd`.
+**Step 1: Create the password file.** The file is usually called `.htpasswd` and contains one line per person,
+`name:encrypted-password`. Store it **outside** the web folder, in Plesk e.g. in
+`/var/www/vhosts/example.com/tokenlore-password/.htpasswd`.
 
-Die Zeile erzeugst du auf deinem Rechner mit `openssl`. Unter Windows öffnest du dazu die „Git Bash“ (sie kommt mit
-Git für Windows, das Claude Code unter Windows ohnehin braucht), unter macOS und Linux das Terminal:
+You create the line on your computer with `openssl`. On Windows, open "Git Bash" for this (it comes with Git for
+Windows, which Claude Code needs on Windows anyway); on macOS and Linux, open the Terminal:
 
 ```
 openssl passwd -apr1
 ```
 
-Der Befehl fragt zweimal nach dem Passwort (es erscheint dabei nicht auf dem Bildschirm) und gibt eine Zeile wie
-`$apr1$…` aus. Die Zeile in der Passwortdatei ist dann `betreiber:` und direkt dahinter diese Ausgabe, also
-`betreiber:$apr1$…`. Apache und nginx verstehen dieses Format beide.
+The command asks for the password twice (it does not appear on screen while you type) and prints a line like
+`$apr1$…`. The line in the password file is then `operator:` followed directly by this output, i.e.
+`operator:$apr1$…`. Apache and nginx both understand this format.
 
-**Schritt 2: Regel eintragen (Apache, der Normalfall auch bei Plesk).** Die Regel darf **nicht** in die `.htaccess`
-von tokenlore: Die ersetzt jedes Update. Je nach Ort der Installation:
+**Step 2: Enter the rule (Apache, the usual case, also with Plesk).** The rule must **not** go into tokenlore's
+`.htaccess`: every update replaces it. Depending on where tokenlore is installed:
 
-- **tokenlore liegt in einem Unterordner** (z. B. `httpdocs/tokenlore`): Lege die Regel in eine `.htaccess` im Ordner
-  **darüber** (`httpdocs/.htaccess`, an den Anfang, falls es die Datei schon gibt):
+- **tokenlore is in a subfolder** (e.g. `httpdocs/tokenlore`): put the rule into a `.htaccess` in the folder
+  **above** it (`httpdocs/.htaccess`, at the top if the file already exists):
 
   ```apache
   SetEnvIf Request_URI "^/tokenlore/(index\.php/)?api/plugin/(pair|ingest|ca|info)$" TL_FREI=1
   SetEnvIf Request_URI "^/\.well-known/acme-challenge/" TL_FREI=1
   AuthType Basic
   AuthName "tokenlore"
-  AuthUserFile /var/www/vhosts/example.de/tokenlore-passwort/.htpasswd
+  AuthUserFile /var/www/vhosts/example.com/tokenlore-password/.htpasswd
   <RequireAny>
       Require env TL_FREI REDIRECT_TL_FREI
       Require valid-user
   </RequireAny>
   ```
 
-  Ersetze `/tokenlore/` durch deinen Unterordner und den Pfad bei `AuthUserFile` durch deinen. Achtung: Die Regel
-  schützt dann auch alles andere in `httpdocs`.
+  Replace `/tokenlore/` with your subfolder and the path after `AuthUserFile` with yours. Careful: the rule then also
+  protects everything else in `httpdocs`.
 
-- **tokenlore liegt im Wurzelordner einer Domain**: Trag die Regel bei Plesk unter „Websites & Domains“, „Apache &
-  nginx-Einstellungen“ in **beide** Felder „Zusätzliche Apache-Anweisungen“ (HTTP und HTTPS) ein:
+- **tokenlore is in the root folder of a domain:** in Plesk, enter the rule under "Websites & Domains", "Apache &
+  nginx Settings" in **both** fields "Additional Apache directives" (HTTP and HTTPS):
 
   ```apache
-  <Directory "/var/www/vhosts/example.de/httpdocs">
+  <Directory "/var/www/vhosts/example.com/httpdocs">
       SetEnvIf Request_URI "^/(index\.php/)?api/plugin/(pair|ingest|ca|info)$" TL_FREI=1
       SetEnvIf Request_URI "^/\.well-known/acme-challenge/" TL_FREI=1
       AuthType Basic
       AuthName "tokenlore"
-      AuthUserFile /var/www/vhosts/example.de/tokenlore-passwort/.htpasswd
+      AuthUserFile /var/www/vhosts/example.com/tokenlore-password/.htpasswd
       <RequireAny>
           Require env TL_FREI REDIRECT_TL_FREI
           Require valid-user
@@ -295,20 +306,19 @@ von tokenlore: Die ersetzt jedes Update. Je nach Ort der Installation:
   </Directory>
   ```
 
-Warum zwei Namen (`TL_FREI` und `REDIRECT_TL_FREI`)? Apache leitet `…/api/plugin/ingest` intern an `index.php` weiter
-und prüft dabei ein zweites Mal; dann trägt die Markierung den Vorsatz `REDIRECT_`. Von außen lässt sie sich nicht
-setzen.
+Why two names (`TL_FREI` and `REDIRECT_TL_FREI`)? Apache passes `…/api/plugin/ingest` on to `index.php` internally and
+checks a second time; the marker then carries the prefix `REDIRECT_`. It cannot be set from outside.
 
-**Plesk mit nginx davor:** Bei Plesk steht oft ein nginx vor Apache, der Dateien wie Bilder, Schriften und Skripte
-selbst ausliefert, ohne Apache und damit ohne den Passwortschutz zu fragen. Diese Dateien sind die öffentlichen Teile
-der Webseite (dieselben wie im Repo auf GitHub), deine Zahlen gehören nicht dazu. Willst du auch sie schützen, schalte
-unter „Apache & nginx-Einstellungen“ „Statische Dateien direkt von nginx bereitstellen“ aus.
+**Plesk with nginx in front:** with Plesk, an nginx often sits in front of Apache and delivers files such as images,
+fonts and scripts itself, without asking Apache and thus without the password protection. These files are the public
+parts of the website (the same as in the repository on GitHub); your numbers are not among them. If you want to
+protect them too, turn off "Serve static files directly by nginx" under "Apache & nginx Settings".
 
-**Nur nginx (ohne Apache dahinter):** Die Regel kommt in die nginx-Konfiguration, in denselben `server { … }` wie die
-Sperren aus [Möglichkeit B](#nginx), die du dort ebenfalls brauchst. Das Beispiel gilt für den Unterordner
-`/tokenlore/` mit PHP-FPM; passe Pfade und `fastcgi_pass` an deine Konfiguration an. Im Wurzelordner entfällt überall
-das `/tokenlore` (aus `/tokenlore/index.php` wird `/index.php`, aus `location /tokenlore/` wird `location /`). Der
-Block mit `map` steht außerhalb von `server { … }`.
+**Only nginx (no Apache behind it):** the rule goes into the nginx configuration, into the same `server { … }` as the
+locks from [option B](#nginx), which you need there as well. The example is for the subfolder `/tokenlore/` with
+PHP-FPM; adjust paths and `fastcgi_pass` to your configuration. In the root folder, drop `/tokenlore` everywhere
+(`/tokenlore/index.php` becomes `/index.php`, `location /tokenlore/` becomes `location /`). The `map` block goes
+outside `server { … }`.
 
 ```nginx
 map $request_uri $tl_auth {
@@ -317,21 +327,21 @@ map $request_uri $tl_auth {
 }
 
 server {
-    # … deine übrigen Einstellungen und die Sperren aus Möglichkeit B …
+    # … your other settings and the locks from option B …
     location /tokenlore/ {
         auth_basic $tl_auth;
-        auth_basic_user_file /var/www/vhosts/example.de/tokenlore-passwort/.htpasswd;
+        auth_basic_user_file /var/www/vhosts/example.com/tokenlore-password/.htpasswd;
         index index.php;
         try_files $uri $uri/ /tokenlore/index.php$is_args$args;
 
-        # Versteckte Dateien (.htaccess, .gitattributes …) nie ausliefern.
+        # Never deliver hidden files (.htaccess, .gitattributes …).
         location ~ /\. { return 404; }
-        # index.html nur über index.php (sie setzt die Sicherheits-Header der Seite).
+        # index.html only via index.php (it sets the page's security headers).
         location = /tokenlore/index.html { rewrite ^ /tokenlore/index.php last; }
 
         location ~ ^/tokenlore/index\.php(/|$) {
             auth_basic $tl_auth;
-            auth_basic_user_file /var/www/vhosts/example.de/tokenlore-passwort/.htpasswd;
+            auth_basic_user_file /var/www/vhosts/example.com/tokenlore-password/.htpasswd;
             fastcgi_split_path_info ^(.+\.php)(/.*)$;
             include fastcgi_params;
             fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
@@ -343,450 +353,446 @@ server {
 }
 ```
 
-**Schritt 3: Prüfen.** Öffne in einem privaten Browserfenster:
+**Step 3: Check.** Open in a private browser window:
 
-- die Webseite: Erst kommt die Passwortabfrage, danach die Anmeldung von tokenlore;
-- `…/favicon.svg`: Auch hier kommt die Passwortabfrage (sonst siehe „Plesk mit nginx davor“);
-- `…/api/plugin/ca`: Diese Adresse antwortet **ohne** Passwortabfrage (ohne eigene CA mit der kurzen Meldung
-  `{"error":"Nicht gefunden"}`).
+- the website: first the password prompt appears, then tokenlore's sign-in;
+- `…/favicon.svg`: the password prompt appears here too (otherwise see "Plesk with nginx in front");
+- `…/api/plugin/ca`: this address answers **without** a password prompt (without your own CA, with the short message
+  `{"error":"Not found","code":"not_found"}`).
 
-Lass zum Schluss auf einem Gerät `/tokenlore:sync` laufen; unter „Einstellungen“ im Reiter
-„Geräte & Konten“ muss sich danach beim Gerät „Zuletzt gesehen“ aktualisieren. Prüfungen von außen wie `curl …/healthz` brauchen dann das Passwort (`curl -u name …`).
+Finally run `/tokenlore:sync` on one device; afterwards "Last seen" for that device must update under "Settings", tab
+"Devices & accounts". Checks from outside such as `curl …/healthz` then need the password (`curl -u name …`).
 
-### Sicherung von Hand
+### Manual backup
 
-Der Server legt vor jeder Änderung am Datenbankaufbau selbst eine Sicherung an ([Abschnitt 5](#5-updates)). Das ersetzt
-keine regelmäßige Kopie: Lade ab und zu **alle Dateien `tokenlore-*.sqlite*`** aus dem Datenordner herunter
-(Datenbank, `-wal` und `-shm` immer zusammen; sie gehören zusammen).
-
+The server makes a backup by itself before every change to the database structure ([section 5](#5-updates)). That
+does not replace a regular copy: now and then download **all files `tokenlore-*.sqlite*`** from the data folder
+(database, `-wal` and `-shm` always together; they belong together).
 ---
 
-## 4. Geräte koppeln
+## 4. Pairing devices
 
-Ein „Gerät“ ist ein Rechner, auf dem Claude Code läuft. Dort schickt das tokenlore-**Plugin** nur Zahlen und
-Metadaten an deinen Server, nie Inhalte. Was genau gesendet wird, zeigt die Seite „Datenschutz“. Jede Anfrage legt
-das Plugin zuerst unterschrieben in einem Archiv auf dem Rechner ab und liefert dann daraus, beim Start und nach dem
-Ende jeder Claude-Code-Sitzung. Nach dem Ende einer Sitzung höchstens alle 5 Minuten: Kam der letzte Abgleich vor
-weniger als 5 Minuten, kommt die letzte Anfrage der Sitzung mit dem ersten Abgleich, der mindestens 5 Minuten nach
-dieser Anfrage läuft; dabei geht nichts verloren, und nichts zählt doppelt. Ist dein Server mal nicht erreichbar, geht
-ebenfalls nichts verloren; dein Server nimmt nur Zeilen mit gültiger Unterschrift des Geräts an.
+A "device" is a computer on which Claude Code runs. There, the tokenlore **plugin** sends only numbers and metadata to
+your server, never content. The "Privacy" page shows exactly what is sent. The plugin first stores every request,
+signed, in an archive on the computer and sends from there, at the start and after the end of every Claude Code
+session. After the end of a session it sends at most every 5 minutes: if the last sync was less than 5 minutes ago,
+the session's last request follows with a later sync, at the latest with the first one that runs at least 5 minutes
+after that request. Nothing gets lost and nothing counts twice. If your server is unreachable for a while, nothing gets
+lost either; your server only accepts lines with a valid signature from the device.
 
-**Halte das Plugin auf dem neuesten Stand.** Es prüft das Zertifikat deines Servers wie ein Browser und versteht
-Adressen mit Pfad. Ein veraltetes Plugin koppelt und liefert nicht; aktualisiere es dann wie in Schritt 1. Hast du
-schon einen anderen tokenlore-Server, koppelst du jedes Gerät hier zusätzlich; die älteren Zahlen schickt das Plugin
-dabei auch an diesen Server ([siehe unten](#ein-rechner-bleibt-ein-gerät)).
+**Keep the plugin up to date.** It checks your server's certificate like a browser and understands addresses with a
+path. A server does not accept plugins that are too old: it neither pairs them nor accepts their data. Update the
+plugin as in step 1. If you already use another tokenlore server, pair each device with this
+one in addition; the plugin then also sends the older numbers to this server ([see below](#one-computer-stays-one-device)).
 
-**Schritt 1: Plugin installieren oder aktualisieren.** Auf dem Gerät in einer `claude`-Sitzung im Terminal:
+**Step 1: Install or update the plugin.** On the device, in a `claude` session in the terminal:
 
 ```
 /plugin marketplace add tokenlore/tokenlore
 /plugin install tokenlore@tokenlore
 ```
 
-Schon installiert? Dann aktualisieren (`claude plugin marketplace update tokenlore`, danach
-`claude plugin update tokenlore@tokenlore`, dann `/reload-plugins`).
+Already installed? Then update it: in a terminal run `claude plugin marketplace update tokenlore`, then
+`claude plugin update tokenlore@tokenlore`, and in Claude Code run `/reload-plugins`.
 
-**Schritt 2: Kopplungszeile holen.** Melde dich auf deiner Webseite an, öffne „Einstellungen“, den Reiter
-„Geräte & Konten“ und dort „Gerät hinzufügen“, dann „Code erzeugen“. Die Seite zeigt die fertige Zeile:
+**Step 2: Get the pairing line.** Sign in to your website, open "Settings", the tab "Devices & accounts", click "Add a
+device", then "Create code". The page shows the finished line:
 
 ```
-/tokenlore:connect https://example.de/tokenlore 123456
+/tokenlore:connect https://example.com/tokenlore 123456
 ```
 
-Der Code ist 6-stellig, gilt **10 Minuten** und **nur einmal**. Ein neuer Code macht den vorherigen von dir ungültig.
+The code has 6 digits and is valid for **10 minutes** and **only once**. A new code makes your previous one invalid.
 
-**Schritt 3: Zeile in Claude Code einfügen.** Füge die Zeile auf dem Gerät in Claude Code ein. Mit `--name "Mein Laptop"`
-am Ende vergibst du einen Gerätenamen (sonst nimmt das Plugin den Rechnernamen).
+**Step 3: Paste the line into Claude Code.** Paste the line into Claude Code on the device. With `--name "My laptop"`
+at the end you give the device a name (otherwise the plugin uses the computer's name).
 
-> Füge nur Zeilen ein, die **dein eigener Server** angezeigt hat. Eine fremde Zeile koppelt dein Gerät mit einem fremden
-> Server.
+> Only paste lines that **your own server** showed you. A stranger's line pairs your device with a stranger's server.
 
-**Zu `--ca`.** Die Adresse ist normalerweise alles, was das Plugin braucht, weil dein Server ein normales Zertifikat des
-Hosters hat. `--ca <Fingerabdruck>` steht nur dann in der Zeile, wenn du (als Admin) unter „Einstellungen“, „Server“ ein
-Zertifikat einer **eigenen CA** hinterlegt hast, etwa für einen Server im Heimnetz mit selbst ausgestelltem Zertifikat.
-Die Webseite fügt es dann selbst ein; du musst nichts tippen.
+**About `--ca`.** The address is normally all the plugin needs, because your server has an ordinary certificate from
+your host. `--ca <fingerprint>` only appears in the line if you (as admin) stored a certificate of **your own CA** under
+"Settings", tab "Server", "Certificate of your own CA", for example for a server in your home network with a
+self-issued certificate. The website then adds it itself; you don't need to type anything.
 
-**Zur Adresse.** Die Adresse in der Zeile ermittelt der Server selbst. Stimmt sie nicht (etwa hinter einem Proxy),
-korrigiere sie als Admin unter „Einstellungen“, „Server“, „Öffentliche Adresse“. Liegt der Server in einem Unterordner und die
-Umschreibregeln fehlen, enthält sie `/index.php`. Auch das ist richtig.
+**About the address.** The server works out the address in the line by itself. If it is wrong (for example behind a
+proxy), correct it as admin under "Settings", tab "Server", "Public address". If the server is in a subfolder and the
+rewrite rules don't work, it contains `/index.php`. That is correct too.
 
-**Zum Testen:** Das Plugin verbindet nur über HTTPS. Auf `http://localhost` lässt sich deshalb der Server selbst
-ausprobieren, aber nicht mit dem echten Plugin koppeln. Teste die Kopplung auf deinem echten Webspace: Nach dem
-Koppeln sollten unter „Einstellungen“ im Reiter „Geräte & Konten“ dein Gerät und nach kurzer Zeit die ersten Zahlen
-erscheinen.
+**For testing:** the plugin only connects via HTTPS. On `http://localhost` you can therefore try out the server itself,
+but not pair it with the real plugin. Test pairing on your real web hosting: after pairing, your device and, shortly
+after, the first numbers should appear under "Settings", tab "Devices & accounts".
 
-### Ein Rechner bleibt ein Gerät
+### One computer stays one device
 
-Ein Rechner bleibt auf deinem Server immer **ein** Gerät, egal ob du es sperrst, neu koppelst oder das Plugin neu
-installierst. Das Plugin legt dafür beim ersten Koppeln eine kleine Datei `tokenlore-id` in den Claude-Ordner des
-Rechners (meist `~/.claude`) und löscht sie nie. Daran erkennt der Server den Rechner wieder. Ein zweiter Rechner hat
-seine eigene Datei und wird ein eigenes Gerät; seine Zahlen kommen zu denen des ersten hinzu.
+On your server a computer always stays **one** device, whether you revoke it, pair it again or reinstall the plugin.
+For this, the plugin puts a small file `tokenlore-id` into the computer's Claude folder (usually `~/.claude`) at the
+first pairing and never deletes it. That is how the server recognises the computer. A second computer has its own file
+and becomes a device of its own; its numbers add to those of the first.
 
-**Neu koppeln.** Koppelst du einen Rechner, den der Server schon kennt, mit einem neuen Code, landet er beim selben
-Gerät. Seine Zahlen bleiben, der alte Schlüssel wird gesperrt, und eine Sperre des Geräts ist aufgehoben. Claude Code
-meldet dann „Bestehendes Gerät neu gekoppelt“. So holst du auch ein gesperrtes Gerät zurück. Der Name des Geräts
-bleibt dabei, etwa einer, den du in den Einstellungen vergeben hast. Nur mit `--name` bekommt es den neuen Namen.
+**Pairing again.** If you pair a computer the server already knows with a new code, it lands on the same device. Its
+numbers stay, the old key is revoked, and a revocation of the device is lifted. Claude Code then reports that an
+existing device was paired again. This is also how you get a revoked device back. The device keeps its name, e.g. one
+you gave it in the settings. Only with `--name` does it get the new name.
 
-**Code für ein bestimmtes Gerät.** Erkennt der Server den Rechner nicht wieder (etwa weil die Datei `tokenlore-id`
-gelöscht wurde), klicke unter „Einstellungen“ im Reiter „Geräte & Konten“ beim Gerät auf „Neu koppeln“. Die Kopplungsseite zeigt dann, für welches Gerät der Code gilt. Mit diesem Code koppelt genau dieses Gerät neu,
-statt dass ein neues entsteht. Gehört der Rechner schon zu einem anderen deiner Geräte, lehnt der Server den Code ab,
-und es ändert sich nichts.
+**Code for a specific device.** If the server does not recognise the computer (for example because the file
+`tokenlore-id` was deleted), click "Pair again" at the device under "Settings", tab "Devices & accounts". The pairing
+page then shows which device the code is for. With this code exactly this device is paired again, instead of a new
+one being created. If the computer already belongs to another of your devices, the server rejects the code and nothing
+changes.
 
-**Ältere Zahlen (Altbestand).** Claude Code führt auf jedem Rechner eine Tagesübersicht, auch aus der Zeit vor
-tokenlore. Das Plugin übernimmt sie einmal in sein Archiv und schickt sie nach jedem Koppeln an den Server, auf jedem
-Server, mit dem du koppelst. Der Server behält für jeden Tag die zuerst angekommene Angabe und ändert sie nie. Deshalb
-kommt der Altbestand überall an und zählt nie doppelt, auch wenn du dasselbe Gerät mehrmals koppelst. Einen Tag, den
-ein anderes Gerät schon mit genau denselben Werten hat, zählt nur dieses.
+**Older numbers (legacy data).** Claude Code keeps a daily summary on every computer, including from the time before
+tokenlore. The plugin takes it over into its archive once and sends it after every pairing, to every server you pair
+with. For each day the server keeps the figures that arrived first and never changes them. So the legacy data arrives
+everywhere and never counts twice, even if you pair the same device several times. A day that another device already
+has with exactly the same values counts only there.
 
-**Zusammenlegen.** Zeigen zwei deiner Geräte dieselben abgeschlossenen Tage, ist es wahrscheinlich derselbe Rechner
-(etwa nachdem die Datei `tokenlore-id` verloren ging). Der Reiter „Geräte & Konten“ der Einstellungen zeigt dann oben unter
-„Zu klären“ „… hat dieselben Tage wie … Zusammenlegen?“. Erst wenn du auf „Zusammenlegen …“ klickst und bestätigst, wird aus beiden ein Gerät: Zahlen,
-Schlüssel und Kennungen gehen auf das verbleibende Gerät über, nichts zählt doppelt, und das Plugin sendet ohne neue
-Kopplung weiter. Das lässt sich nicht rückgängig machen. Ohne deine Bestätigung legt der Server nie Geräte zusammen.
-Hast du bei der Frage nach dem Vorgänger (siehe unten) „Nein“ gewählt, schlägt die Seite diese beiden Geräte nie zum
-Zusammenlegen vor.
+**Merging.** If two of your devices show the same completed days, it is probably the same computer (for example after
+the file `tokenlore-id` got lost). As soon as they share three such days, the tab "Devices & accounts" in the settings
+shows at the top under "Needs your attention": "… has the same days as … Merge?". Only when you click "Merge …" and
+confirm do both become one device: numbers, keys and identifiers move to the remaining device, nothing counts twice,
+and the plugin keeps sending without pairing again. This cannot be undone. The server never merges devices without
+your confirmation. If you answered "No" to the question about the predecessor (see below), the page never suggests
+these two devices for merging.
 
-**Claude-Ordner kopiert oder aus einer Sicherung geholt.** Hast du einen Rechner neu aufgesetzt und `~/.claude` aus
-einer Sicherung zurückgeholt, oder den Ordner von einem anderen Rechner kopiert, liefert das Plugin dort nichts, bis
-du neu koppelst. Gehört der ursprüngliche Rechner auf deinem Server zu deinen Geräten, fragt `/tokenlore:connect` in
-Claude Code in einem Auswahlfenster, ob dieser Rechner das alte Gerät ist. Die Frage nennt das alte Gerät und seine
-letzte Lieferung, jede Antwort sagt kurz, was danach passiert, und die empfohlene steht zuerst:
+**Claude folder copied or restored from a backup.** If you set up a computer again and restored `~/.claude` from a
+backup, or copied the folder from another computer, the plugin sends nothing there until you pair again. If the
+original computer is one of your devices on your server, `/tokenlore:connect` asks in Claude Code, in a choice dialog,
+whether this computer is the old device. The question names the old device and its last delivery, each answer says
+briefly what happens next, and the recommended one comes first:
 
-- Hat das alte Gerät in den letzten 24 Stunden geliefert, scheint es in Gebrauch zu sein. Die Frage warnt davor und
-  empfiehlt „Nein“.
-- Sonst empfiehlt sie „Ja“, etwa nach einem neu aufgesetzten Rechner.
+- If the old device sent data in the last 24 hours, it seems to be in use. The question warns about that and
+  recommends "No".
+- Otherwise it recommends "Yes", for example after a computer was set up again.
 
-Entscheiden musst du; der Server entscheidet nie allein. Was nach jeder Antwort passiert:
+You have to decide; the server never decides on its own. What happens after each answer:
 
-- **„Ja: dieser Rechner wird „…““:** Der Rechner macht als das alte Gerät weiter, mit allen Zahlen. Die älteren Tage
-  aus dem zurückgeholten Ordner zählen nicht zusätzlich zu Tagen, an denen das alte Gerät schon einzelne Anfragen
-  geliefert hat. Liefert ein anderer Rechner als dieses Gerät, liefert er danach nichts, bis du ihn neu koppelst.
-- **„Nein: eigenes Gerät …“:** Der Rechner wird ein eigenes Gerät, das alte liefert unverändert weiter. Alte Tage, die
-  beide aus demselben Ordner haben, können doppelt zählen. Für diese beiden Geräte kommt die Frage nie wieder, weder
-  in Claude Code noch auf der Webseite.
-- **„Später: eigenes Gerät, auf der Webseite entscheiden“:** Der Rechner wird ein eigenes Gerät und liefert. Der Reiter
-  „Geräte & Konten“ der Einstellungen zeigt oben unter „Zu klären“ die Frage mit denselben Angaben, derselben Empfehlung und den Folgen je Antwort, dazu die Zahl gleicher Tage
-  beider Geräte. „Ja, derselbe Rechner“ legt beide Geräte sofort zusammen und wirkt wie „Ja“ in Claude Code; das lässt
-  sich nicht rückgängig machen. „Nein, ein anderer Rechner“ wirkt wie „Nein“ in Claude Code.
+- **"Yes":** this computer carries on as the old device, with all its numbers. The older days from the restored folder
+  don't count on top of days for which the old device already sent individual requests. If another computer was
+  sending as this device, it sends nothing afterwards until you pair it again.
+- **"No":** this computer becomes a device of its own, the old one keeps sending as before. Old days that both have
+  from the same folder can count twice. For these two devices the question never comes again, neither in Claude Code
+  nor on the website.
+- **"Later":** this computer becomes a device of its own and sends. The tab "Devices & accounts" in the settings shows
+  the question at the top under "Needs your attention", with the same details, the same recommendation and the
+  consequences of each answer, plus the number of days both devices have in common. "Yes, the same computer" merges
+  both devices right away and acts like "Yes" in Claude Code; this cannot be undone. "No, a different computer" acts
+  like "No" in Claude Code.
 
-Schließt du das Fenster ohne Antwort, wird nichts gekoppelt; der Code bleibt bis zu seinem Ablauf gültig, und Claude
-Code zeigt die drei fertigen Befehle zum Antworten. Die Antwort lässt sich auch gleich beim Koppeln mitgeben, etwa
-`/tokenlore:connect … --vorgaenger gleich` (Ja), `--vorgaenger neu` (Nein) oder `--vorgaenger spaeter` (Später).
+If you close the dialog without answering, nothing is paired; the code stays valid until it expires, and Claude Code
+shows the three ready-made commands for answering. You can also give the answer right away when pairing, e.g.
+`/tokenlore:connect … --vorgaenger gleich` (yes), `--vorgaenger neu` (no) or `--vorgaenger spaeter` (later).
 
-Keine Frage kommt, wenn der ursprüngliche Rechner auf deinem Server nicht zu deinen Geräten gehört, wenn du einen Code
-für ein bestimmtes Gerät benutzt oder wenn der Server den Rechner schon kennt. Dann wird gekoppelt wie oben
-beschrieben; Anfragen, die schon der ursprüngliche Rechner geliefert hat, zählen nicht doppelt. Ziehst du ganz auf
-einen neuen Rechner um, ohne den Ordner mitzunehmen, sperre das alte Gerät unter „Einstellungen“ im Reiter
-„Geräte & Konten“.
+No question comes if the original computer is not one of your devices on your server, if you use a code for a specific
+device, or if the server already knows the computer. Pairing then works as described above; requests the original
+computer already sent don't count twice. If you move completely to a new computer without taking the folder along,
+revoke the old device under "Settings", tab "Devices & accounts".
 
-**Hinweis „lag schon bei einem anderen Benutzer oder Gerät“.** Jede Anfrage und jede Sitzung zählt auf dem Server nur
-einmal, bei dem Benutzer, der sie zuerst geliefert hat. Liefert ein anderer Benutzer dieselbe Anfrage oder arbeitet er
-in derselben Sitzung weiter, zählt das nur beim ersten. Ebenso zählt ein Tag aus dem Altbestand, den ein anderes Gerät
-schon mit genau denselben Werten hat, nur dort, etwa bei einem kopierten Claude-Ordner. Der Reiter „Geräte & Konten“ der
-Einstellungen zeigt dann unter „Zu klären“, wie viele Anfragen und Tage das bei welchem Gerät betrifft. Das ist kein Fehler: Die Kopplung gilt, und alles andere zählt
-normal.
+**Note "already stored under another user or device".** Every request and every session counts only once on the
+server, for the user who sent it first. If another user sends the same request or continues working in the same
+session, it counts only for the first one. Likewise, a legacy day that another device already has with exactly the same
+values counts only there, for example with a copied Claude folder. The tab "Devices & accounts" in the settings then
+shows under "Needs your attention" how many requests and days this affects for which device. This is not an error: the
+pairing is valid, and everything else counts normally.
 
 ---
 
 ## 5. Updates
 
-Es gibt **kein automatisches Update**. Das ist Absicht, denn ein Server, der sich selbst Programme holt, wäre ein
-Sicherheitsrisiko. Ein Update ist: neue Version einspielen, per ZIP und FTP oder per Git beim Hoster. Was sich je
-Version ändert, steht in `CHANGELOG.md`.
+There is **no automatic update**. That is on purpose, because a server that fetches programs by itself would be a
+security risk. An update means: install the new version, via ZIP and FTP or via Git at your host. What changes in each
+version is listed in `CHANGELOG.md`.
 
-**Per Git beim Hoster** (wenn du so installiert hast, [siehe Abschnitt 2](#installation-und-update-per-git-beim-hoster)):
+**Via Git at your host** (if you installed that way, [see section 2](#installing-and-updating-via-git-at-your-host)):
 
-1. **Kopiere zuerst deinen Datenordner auf deinen Rechner** (wie in Schritt 2 unten).
-2. Klicke bei Plesk unter „Git“ auf „Abrufen“ und dann auf „Bereitstellen“.
-3. Rufe die Seite einmal im Browser auf (wie in Schritt 5 unten). Die Datei `VERSION` im Installationsordner zeigt
-   danach die neue Version.
+1. **First copy your data folder to your computer** (as in step 2 of the ZIP way below).
+2. In Plesk, under "Git", click "Pull Updates" and then "Deploy".
+3. Open the website once in your browser (as in step 5 below). The file `VERSION` in the installation folder then
+   shows the new version.
 
-**Per ZIP und FTP:**
+**Via ZIP and FTP:**
 
-1. Lade die neue Version als ZIP herunter ([Abschnitt 2](#2-installation), Schritt 1) und entpacke sie auf deinem
-   Rechner.
-2. **Kopiere zuerst deinen Datenordner auf deinen Rechner. Das ist Pflicht.** Gemeint ist `data/` im
-   Installationsordner, oder der Ordner, der in deiner `config.local.php` steht (siehe „Sicherung von Hand“ in
-   [Abschnitt 3](#3-datenordner-und-sicherheit)). Benutze die Seite währenddessen nicht.
-3. Lösche auf dem Server den Ordner `app/` (er enthält nur Programmcode, keine Daten), damit keine veralteten Dateien
-   übrig bleiben.
+1. Download the new version as a ZIP ([section 2](#2-installation), step 1) and unpack it on your computer.
+2. **First copy your data folder to your computer. This is mandatory.** This means `data/` in the installation folder,
+   or the folder named in your `config.local.php` (see ["Manual backup"](#manual-backup) in section 3). Don't use the
+   website meanwhile.
+3. On the server, delete the folder `app/` (it contains only program code, no data), so no outdated files are left
+   behind.
 
-   > **Lösche nur `app/`, niemals `data/`.** Die Namen sehen sich ähnlich, und daneben liegt noch `_app/` (Dateien der
-   > Webseite). In `data/` liegen deine Datenbank und die Sicherungen. Was dort gelöscht ist, ist weg.
+   > **Delete only `app/`, never `data/`.** The names look alike, and `_app/` (files of the website) sits next to
+   > them. `data/` holds your database and the backups. What you delete there is gone.
 
-4. Lade den Inhalt des Ordners `tokenlore-server-…` per FTP in denselben Ordner wie bei der Installation und
-   überschreibe die vorhandenen Dateien. **Lade den Ordner `data/` dabei nicht mit hoch** (im FTP-Programm abwählen
-   oder beim Nachfragen „Überspringen“ wählen). Er enthält ohnehin nur die zwei Sperrdateien `data/.htaccess` und
-   `data/index.html`. Lädt dein FTP-Programm ihn doch mit, werden genau diese zwei Dateien ersetzt, **deine Daten
-   nie**: Die ZIP enthält keine Datenbank, keine Sicherung und keine `config.local.php`.
-5. Rufe die Seite einmal im Browser auf. Der Server bringt die Datenbank beim ersten Aufruf **selbst** auf den neuen
-   Stand.
+4. Upload the contents of the folder `tokenlore-server-…` via FTP into the same folder as during installation and
+   overwrite the existing files. **Don't upload the folder `data/` with it** (deselect it in the FTP program or choose
+   "Skip" when asked). It only contains the two lock files `data/.htaccess` and `data/index.html` anyway. If your FTP
+   program does upload it, exactly these two files get replaced, **never your data**: the ZIP contains no database, no
+   backup and no `config.local.php`.
+5. Open the website once in your browser. On this first visit the server brings the database up to date **by itself**.
 
-**Sicherungen entstehen automatisch.** Muss der Aufbau der Datenbank geändert werden, legt der Server **vorher** im
-Datenordner eine Kopie an: `backup-<alter Stand>-<Zeitpunkt>-<Zufallszeichen>.sqlite`. Die fünf neuesten bleiben
-liegen, ältere werden gelöscht. Geht bei der Umstellung etwas schief, bleibt die Datenbank unverändert.
+**Backups happen automatically.** If the database structure has to change, the server first puts a copy into the data
+folder: `backup-<old version>-<time>-<random characters>.sqlite`. The five newest stay, older ones are deleted. If
+something goes wrong during the change, the database stays unchanged.
 
-**Summen für die schnelle Auswertung.** Damit Seiten auch mit vielen Daten schnell laden, rechnet der Server Summen
-vor. Braucht ein Update neue Summen, baut der Server sie nach und nach auf, jedes Mal ein kleines Stück, wenn jemand die
-Seite aufruft oder ein Plugin Daten liefert. Du musst dafür nichts tun. Bis die Summen fertig sind, stimmen alle Zahlen,
-die Seiten laden nur langsamer. Wie weit es ist, siehst du als Admin unter „Einstellungen“, „Server“, „Schnelle
-Auswertung“. Die Summen machen die Datenbank etwa 8 % größer.
+**Totals for fast statistics.** So that pages load quickly even with lots of data, the server pre-computes totals. If
+an update needs new totals, the server builds them up bit by bit, a small piece each time someone opens the website or
+a plugin sends data. You don't need to do anything. Until the totals are complete, all numbers are correct; the pages
+just load more slowly. As admin you can see the progress under "Settings", tab "Server", "Fast statistics". The totals
+make the database about 8 % larger.
 
-**Manche Datenbanken lassen sich nicht umstellen.** Stammt deine Datenbank von einer Version, die die Zahlen
-anders gespeichert hat, ändert der Server an ihr nichts. Die Webseite zeigt dann „Die Datenbank stammt von einer
-älteren Version“ mit den Schritten: Datenordner sichern, die Datenbank löschen, tokenlore neu einrichten und die
-Rechner neu koppeln. Die Plugins schicken danach alles aus ihrem Archiv erneut, auch die älteren Zahlen.
+**Some databases cannot be converted.** If your database comes from a version that stored the numbers differently,
+the server changes nothing in it. The website then shows the page "The database is from an older version" with the
+steps: back up the data folder,
+delete the database, set up tokenlore again and pair the computers again. The plugins then send everything from their
+archive again, including the older numbers. See [Troubleshooting](#9-troubleshooting).
 
-Die laufende Version steht in der Datei `VERSION` im Installationsordner.
+The running version is in the file `VERSION` in the installation folder.
 
-**Eine Sicherung zurückspielen:** Lade die aktuelle Datenbank (`tokenlore-*.sqlite` samt `-wal` und `-shm`) aus dem
-Datenordner herunter und lösche sie dort. Benenne dann die gewünschte Sicherung um in `tokenlore-<beliebige
-Zeichen>.sqlite`. Im Datenordner darf immer nur **eine** Datenbank `tokenlore-*.sqlite` liegen.
+**Restoring a backup:** don't use the website meanwhile. Download the current database (`tokenlore-*.sqlite` together
+with `-wal` and `-shm`) from the data folder and delete it there. Then rename the backup you want to
+`tokenlore-<any characters>.sqlite`. There must only ever be **one** database `tokenlore-*.sqlite` in the data folder.
+On the next visit the server brings the restored database up to date by itself.
 
 ---
 
 ## 6. Team
 
-Eine Installation funktioniert wie ein Team-Konto bei Claude: Es gibt mehrere Konten, und der Admin sieht die
-Nutzungsdaten des Teams. Für dich allein reicht das erste Konto, das du bei der Einrichtung angelegt hast.
+An installation works like a team account at Claude: there are several accounts, and the admin sees the team's usage
+data. If you use tokenlore alone, the first account you created during setup is enough.
 
-**Rollen**
+**Roles**
 
-- **Admin:** Es gibt genau einen. Er sieht alle Zahlen des Teams, lädt Mitglieder ein, erzeugt Links zum Zurücksetzen
-  des Passworts, sperrt Konten und ändert die Server-Einstellungen (Adresse, Zertifikat, Proxy). Das erste Konto ist
-  der Admin. Den Admin kann niemand sperren, und niemand setzt sein Passwort zurück: Er ändert es selbst oder nutzt den
-  [Notfall-Zugang](#7-notfall-zugang).
-- **Mitglied:** Sieht nur die eigenen Zahlen und koppelt die eigenen Geräte.
+- **Admin:** there is exactly one. The admin sees all of the team's numbers, invites members, creates password reset
+  links, blocks accounts and changes the server settings (address, certificate, proxy). The first account is the admin.
+  Nobody can block the admin, and nobody resets the admin's password: the admin changes it themselves or uses
+  [emergency access](#7-emergency-access).
+- **Member:** sees only their own numbers and pairs their own devices.
 
-**Wo?** Als Admin findest du den Bereich „Team“ in der Navigation. „Übersicht“ zeigt die Statistik jedes Mitglieds und
-die Summe über das Team. Unter „Mitglieder“ lädst du neue Mitglieder ein und verwaltest die bestehenden.
+**Where?** As admin you find the group "Team" in the menu. "Overview" shows each member's statistics and the total for
+the team. Under "Members" you invite new members and manage the existing ones.
 
-**Jemanden einladen.** Klicke unter „Mitglieder“ auf **„Einladen“**. Eine Notiz ist freiwillig und nur für dich,
-etwa „Anna“, damit du die Einladung wiedererkennst. Benutzernamen und Passwort wählt die eingeladene Person selbst. Die
-Seite zeigt dann einen **Link** und einen **Code** mit 6 Ziffern, beide nur dieses eine Mal. Gib sie auf zwei
-verschiedenen Wegen weiter, etwa den Link per Mail und den Code per Telefon oder Messenger: Wer nur den Link hat, kommt
-nicht weiter. Die eingeladene Person öffnet den Link, gibt den Code ein, wählt Benutzernamen und Passwort (mindestens 12
-Zeichen) und ist danach als Mitglied angemeldet.
+**Inviting someone.** Under "Members", click **"Invite"**. A note is optional and only for you, e.g. "Anna", so you
+recognise the invitation. The invited person chooses their own username and password. Click "Create link"; the page
+then shows a **link** and a **code** with 6 digits, both only this once. Pass them on by two different routes, for
+example the link by email and the code by phone or messenger: someone who has only the link gets nowhere. The invited
+person opens the link, enters the code, chooses a username and password (at least 12 characters) and is then signed in
+as a member.
 
-- Eine Einladung gilt **7 Tage** und ist nach 5 falschen Codes verbraucht.
-- Bis sie eingelöst ist, steht sie unter „Eingeladen“ mit Notiz und Ablaufdatum. „Neuen Link erzeugen“ macht den alten
-  Link ungültig und gibt dir einen neuen mit voller Frist; „Zurückziehen“ macht ihn ungültig.
-- Eine abgelaufene, durch falsche Codes verbrauchte oder zurückgezogene Einladung steht dort noch 7 Tage mit dem Grund,
-  danach ist sie weg. Nach dem Einlösen steht nur noch das neue Konto in der Liste.
+- An invitation is valid for **7 days** and is used up after 5 wrong codes.
+- Until it is redeemed, it is listed under "Invited" with its note and expiry date. "Create new link" makes the old
+  link invalid and gives you a new one with the full validity period; "Withdraw" makes it invalid.
+- An invitation that expired, was used up by wrong codes or was withdrawn stays listed there for 7 more days with the
+  reason, then it disappears. Once redeemed, only the new account appears in the list.
 
-**Passwort vergessen?** Ein Mitglied bittet dich um einen Link. Klicke in seiner Zeile auf **„Passwort
-zurücksetzen“**. Du bekommst wieder Link und Code, gibst beide auf zwei Wegen weiter, und das Mitglied wählt damit selbst
-ein neues Passwort. Ein Passwort siehst oder wählst du dabei nie. Danach ist das Mitglied überall abgemeldet und im
-Browser mit dem Link neu angemeldet; seine gekoppelten Geräte liefern weiter.
+**Forgotten password?** A member asks you for a link. In their row, click **"Reset password"**. You again get a link
+and a code, pass both on by two routes, and the member uses them to choose a new password. You never see or choose a
+password in this process. Afterwards the member is signed out everywhere and signed in again in the browser with the
+link; their paired devices keep sending.
 
-- Ein Link zum Zurücksetzen gilt **24 Stunden** und ist nach 5 falschen Codes verbraucht. Ein neuer Link für dasselbe Konto
-  ersetzt den alten.
-- Solange ein Link offen ist, zeigt die Zeile ihn mit „Neuen Link erzeugen“ und „Zurückziehen“. Außerdem steht dort, wann
-  das Mitglied zuletzt ein Passwort zurückgesetzt hat.
-- Für gesperrte Konten gibt es keinen Link. Sperren macht offene Links ungültig.
+- A reset link is valid for **24 hours** and is used up after 5 wrong codes. A new link for the same account replaces
+  the old one.
+- While a link is open, the row shows it with "Create new link" and "Withdraw". The row also shows when the member
+  last reset a password.
+- Blocked accounts get no link. Blocking makes open links invalid.
 
-Öffnet jemand einen ungültigen Link, zeigt die Seite: „Dieser Link gilt nicht mehr. Bitte den Admin um einen <!-- doku-ok: Wortlaut der Meldung -->
-neuen.“
+If someone opens an invalid link, the page says: "This link is no longer valid. Please ask the admin for a new one."
 
-**Admin-Rolle übergeben.** In der Zeile eines Mitglieds steht „Admin-Rolle übergeben …“. Zur Bestätigung tippst du
-seinen Benutzernamen ein. Danach ist es der Admin, und du bist Mitglied. Zurück geht es nur, wenn es die Rolle wieder an
-dich übergibt oder du den [Notfall-Zugang](#7-notfall-zugang) nutzt (dafür brauchst du Zugriff auf den Datenordner per
-FTP).
+**Handing over the admin role.** A member's row has "Hand over admin role …". To confirm, you type their username.
+After that they are the admin, and you are a member. You only get the role back if they hand it back to you or you use
+[emergency access](#7-emergency-access) (which needs access to the data folder via FTP).
 
-**Sperren.** „Sperren …“ meldet das Mitglied überall ab; seine Geräte können nicht liefern. „Entsperren“ hebt das auf.
+**Blocking.** "Block …" signs the member out everywhere; their devices cannot send. "Unblock" lifts this.
 
-**Benutzername ändern.** Jedes Konto ändert seinen eigenen Benutzernamen unter „Einstellungen“, „Allgemein“, mit dem
-Passwort des Kontos. Danach gilt beim Anmelden nur der neue Name; Zahlen, Geräte und Anmeldungen bleiben. Fremde
-Benutzernamen ändert niemand. Sein Passwort ändert jedes Konto unter „Einstellungen“, „Sicherheit“.
+**Changing the username.** Every account changes its own username under "Settings", tab "General", with the account's
+password. After that only the new name works for signing in; numbers, devices and sign-ins stay. Nobody changes
+someone else's username. Every account changes its own password under "Settings", tab "Security".
 
-Die Server-Einstellungen findest du unter „Einstellungen“ im Reiter „Server“, den nur der Admin sieht. Er zeigt oben, ob
-die PHP-Erweiterung `sodium` angeschaltet ist; fehlt sie, steht dort, wo du sie anschaltest. Ganz unten zeigt „Schnelle
-Auswertung“, ob die Summen für die Auswertung fertig sind ([Abschnitt 5](#5-updates)); dort kannst du sie neu berechnen lassen.
+You find the server settings under "Settings" in the tab "Server", which only the admin sees. At the top it shows under
+"Plugin signatures" whether the PHP extension `sodium` is turned on; if it is missing, it says where to turn it on. At
+the very bottom, "Fast statistics" shows whether the totals for the statistics are complete ([section 5](#5-updates));
+there you can have them recalculated.
 
-**Hinweis an Mitglieder.** Sag jedem Mitglied **vorher**, dass der Admin seine Nutzungsdaten einsehen kann. Gesehen wird
-nur, was das Plugin ohnehin sendet: Zahlen und Metadaten wie Zeiten, Modelle, Werkzeugnamen und Geräte, nie Inhalte (je
-nach gewählter E-Mail-Stufe des Geräts auch die E-Mail-Adresse des Claude-Kontos). Mitglieder sehen in ihrem Konto
-selbst einen deutlichen Hinweis darauf: „Der Admin dieser Installation kann deine Nutzungsdaten einsehen.“
+**Tell members.** Tell every member **beforehand** that the admin can see their usage data. Visible is only what the
+plugin sends anyway: numbers and metadata such as times, models, tool names and devices, never content (depending on
+the email level chosen for the device, also the email address of the Claude account). Members see a clear notice about
+this in their own account: "The admin of this installation can see your usage data."
 
 ---
 
-## 7. Notfall-Zugang
+## 7. Emergency access
 
-Hat der Admin keinen Zugang mehr (Passwort vergessen), kommst du mit Zugriff auf den Datenordner per FTP wieder hinein. Ohne
-diesen Zugriff geht es bewusst nicht.
+If the admin can no longer get in (forgotten password), you get back in with access to the data folder via FTP.
+Without this access it deliberately doesn't work.
 
-1. Öffne die Anmeldeseite und klicke auf **„Kein Admin-Zugang mehr?“**. Du landest auf der Seite „Notfall-Zugang“.
-2. Klicke auf **„Code anzeigen“**. Die Seite zeigt einen Code und den Dateinamen `reset-admin.txt`. Der Code steht nur
-   auf dieser Seite. Lädst du sie neu, brauchst du einen neuen.
-3. Lege auf deinem Rechner eine **frische** Textdatei mit dem Namen `reset-admin.txt` an, die nur den Code enthält
-   (Leerraum am Rand stört nicht), und lade sie per FTP in den **Datenordner** hoch (`data/`, oder der Ordner aus deiner
+1. Open the sign-in page and click **"Locked out as admin?"**. You land on the page "Emergency access".
+2. Click **"Show code"**. The page shows a code and the file name `reset-admin.txt`. The code appears only on this
+   page. If you reload it, you need a new one.
+3. On your computer, create a **fresh** text file named `reset-admin.txt` that contains only the code (spaces at the
+   edges don't matter), and upload it via FTP into the **data folder** (`data/`, or the folder from your
    `config.local.php`).
-   - Die Datei muss **neu** sein: Ihr Änderungsdatum darf nicht älter als eine Stunde sein. Manche FTP-Programme
-     übernehmen das Datum von deinem Rechner. Speichere die Datei deshalb direkt vor dem Hochladen neu.
-   - Klappt es nicht, prüfe, ob die Uhr deines Rechners ungefähr stimmt.
-4. Klicke auf **„Die Datei liegt bereit“**. Trage dann den **Benutzernamen** des Kontos ein, das Admin werden soll
-   (den Namen, mit dem es sich anmeldet), und ein **neues Passwort** (mindestens 12 Zeichen), und klicke auf
-   „Zugang zurücksetzen“.
+   - The file must be **new**: its modification date must not be older than one hour. Some FTP programs keep the date
+     from your computer, so save the file again right before uploading.
+   - If it doesn't work, check that your computer's clock is roughly right.
+4. Click **"The file is in place"**. Then enter the **username** of the account that should become admin (the name it
+   signs in with) and a **new password** (at least 12 characters), and click "Reset access".
 
-Der Server ersetzt das Passwort, macht das Konto zum einzigen Admin, hebt eine Sperre auf, meldet es überall ab und löscht
-danach die Datei und den Code. Das Konto, das bis dahin Admin war, ist danach Mitglied. Offene Links zum Zurücksetzen
-des neuen Admins werden ungültig. Danach meldest du dich normal an.
+The server replaces the password, makes the account the only admin, lifts any block, signs it out everywhere and then
+deletes the file and the code. The account that was admin until then becomes a member. Open reset links of the new
+admin become invalid. Then you sign in as usual.
 
-**Sicherheit:** Code und Datei gelten höchstens **eine Stunde**, danach werden beide gelöscht. Ohne Schreibzugriff auf
-den Datenordner kann niemand die Datei anlegen. Ein Fremder kann den Ablauf deshalb nicht ausnutzen, auch nicht mit einer
-liegengebliebenen Datei, denn die gehört zu einem Code, den nur du gesehen hast.
+**Security:** code and file are valid for at most **one hour**, after which both are deleted. Without write access to
+the data folder nobody can create the file. So a stranger cannot abuse the process, not even with a leftover file,
+because it belongs to a code only you have seen.
 
-**Meldung „Die Notfall-Datei fehlt, ist älter als eine Stunde oder enthält einen anderen Code“:** Prüfe den Dateinamen (genau `reset-admin.txt`), den Ordner (der
-Datenordner, in dem auch die Datenbank liegt), den Inhalt (nur der Code, der **aktuell** angezeigt wird) und das Alter
-der Datei (unter einer Stunde).
-
----
-
-## 8. Bekannte Grenzen
-
-tokenlore ist für den privaten Gebrauch gedacht, also für dich und einen kleinen Kreis. Das ist bewusst so und wird
-hier offen gesagt:
-
-- **Fehlversuche beim Koppeln werden global gezählt.** Ein falscher Kopplungscode zählt gegen die aktuell offenen Codes
-  aller Konten (ein Code trägt keinen Benutzernamen). Fünf Fehlversuche machen sie ungültig. Ein Angreifer, der die
-  Adresse kennt, kann die Kopplung damit **zeitweise stören**: Dann hole einfach einen neuen Code. Er kann dadurch
-  **keine Geräte übernehmen** und sieht keine Daten.
-- **PHP-Warnungen bei `display_errors=On`.** In seltenen Fällen kann PHP dann Dateipfade in einer Antwort zeigen.
-  Bitte deinen Hoster, `display_errors` auszuschalten (oder stelle es im Panel selbst auf `Off`).
-- **Apache-Fehlerseiten haben keine Sicherheits-Header.** Seiten, die Apache selbst erzeugt (etwa die 403-Seite für
-  gesperrte Ordner), tragen nicht die Sicherheits-Header, die der Server sonst setzt. Sie enthalten keine Daten.
-- **Wer den Server betreibt, sieht alle Zahlen** (keine Inhalte, aber Zeiten, Modelle, Werkzeugnamen und je nach
-  E-Mail-Stufe die Adresse). Das gilt auch für den Admin ([Abschnitt 6](#6-team)). Auf gemietetem Webspace kann außerdem
-  dein Hoster die Datenbankdatei im Datenordner und die Logs lesen.
-- **Der Hinweis beim Gerät verrät etwas.** Zeigt ein Gerät, dass Anfragen oder Tage schon anderswo lagen, weiß sein
-  Benutzer: Genau diese Anfrage oder genau diese Tageswerte liegen schon bei jemandem auf diesem Server. Wer, sieht er
-  nicht.
-- **Kein Betrieb für große Teams.** Gedacht ist der Server für wenige Personen und Geräte. Es gibt keine
-  Echtheitsprüfung der Nutzungsdaten und keine Rangliste.
-- **Kein automatisches Update und keine Übernahme alter Daten** aus dem früheren Go-Server ([Abschnitt 5](#5-updates)).
-- **Neu eingerichteter Server heißt neue Geräte.** Das Plugin erkennt einen Rechner an der Kennung des Servers, die
-  bei der Einrichtung entsteht und in der Datenbank steht. Ziehst du mit deinem Datenordner auf eine andere Adresse um,
-  bleibt jeder Rechner nach dem Neukoppeln sein bisheriges Gerät. Richtest du den Server neu ein, erscheint jeder
-  Rechner als neues Gerät.
+**Message "The emergency file is missing, older than an hour, or contains a different code":** check the file name
+(exactly `reset-admin.txt`), the folder (the data folder, where the database also is), the content (only the code
+the page **shows**) and the age of the file (under one hour).
 
 ---
 
-## 9. Fehlersuche
+## 8. Known limits
 
-**Die Einrichtungsseite meldet einen Fehler bei den Voraussetzungen.** Stelle im Panel deines Hosters PHP 8.2 oder neuer
-ein und aktiviere die genannte Erweiterung (`pdo_sqlite`, `json`, `openssl`, `mbstring`, `ctype`, `sodium`). Für `sodium`
-heißt das: im Hoster-Menü unter „PHP-Einstellungen“ die Erweiterung `sodium` anschalten (in Plesk im Bereich
-„Erweiterungen“). Fehlt Argon2id, ist
-SQLite älter als 3.27 oder fehlen ihm die JSON-Funktionen, wähle eine andere PHP-Version oder frag deinen Hoster. Ist der Datenordner nicht beschreibbar, setze im FTP-Programm die Rechte für
-`data/` auf 755 oder 775 (je nach Hoster; im Zweifel in dessen Hilfe nachsehen).
+tokenlore is meant for private use, i.e. for you and a small circle. That is deliberate and stated openly here:
 
-**Die Einrichtungsseite lädt sehr langsam (mehrere Sekunden).** Die Seite ruft für ihre Prüfungen den eigenen Server
-ab. Hat dein Webspace nur sehr wenige PHP-Prozesse frei, wartet dieser Abruf, bis die Seite selbst fertig ist, und
-läuft erst nach einigen Sekunden ab. Dann steht bei den Prüfungen „Bitte von Hand prüfen“ bzw. „nicht geprüft“. Das
-ist harmlos: Prüfe den Datenordner wie dort beschrieben selbst im Browser. Nach der Einrichtung passiert das nicht mehr.
+- **Failed pairing attempts are counted globally.** A wrong pairing code counts against the open codes of all
+  accounts (a code carries no username). Five failed attempts make them invalid. An attacker who knows the address can
+  thereby **temporarily disrupt** pairing: then simply get a new code. They **cannot take over devices** this way and
+  see no data.
+- **PHP warnings with `display_errors=On`.** In rare cases PHP may then show file paths in a response. Ask your host to
+  turn `display_errors` off (or set it to `Off` in the control panel yourself).
+- **Apache error pages have no security headers.** Pages that Apache creates itself (such as the 403 page for locked
+  folders) don't carry the security headers the server otherwise sets. They contain no data.
+- **Whoever runs the server sees all numbers** (no content, but times, models, tool names and, depending on the email
+  level, the address). This also applies to the admin ([section 6](#6-team)). On rented web hosting, your host can also
+  read the database file in the data folder and the logs.
+- **The note at a device gives something away.** If a device shows that requests or days were already stored
+  elsewhere, its user knows: exactly this request or exactly these daily values are already stored with someone on
+  this server. Who, they don't see.
+- **Not built for large teams.** The server is meant for a few people and devices. There is no check that usage data
+  is genuine and no leaderboard.
+- **No automatic update** ([section 5](#5-updates)).
+- **A newly set up server means new devices.** The plugin recognises a server by its identifier, which is created
+  once when the server is set up and is stored in the database. If you move to another address with your data folder,
+  every computer stays its previous device after pairing again. If you set the server up from scratch, every computer
+  appears as a new device.
 
-**„Datei noch nicht gefunden“ bei der Einrichtung, obwohl `setup-code.txt` hochgeladen ist.** Prüfe der Reihe nach:
-- Der Name ist genau `setup-code.txt` (nicht `setup-code.txt.txt`), und die Datei liegt im Datenordner (`data`),
-  nicht im Installationsordner daneben.
-- Sie enthält nur den Code, den die Seite **in diesem Browser** gerade zeigt. Hast du die Seite in einem anderen
-  Browser geöffnet oder länger als zwei Stunden nicht neu geladen, gibt es einen neuen Code. Wechselt der Code bei
-  jedem Neuladen, nimmt der Browser keine Cookies an (etwa in einem privaten Fenster): Erlaube sie für diese Seite.
-- Sie ist als einfacher Text gespeichert (ASCII oder UTF-8), etwa mit dem Windows-Editor. Ein Textprogramm wie Word
-  oder die Windows-PowerShell mit `>` speichern in einem anderen Format.
-- Das Änderungsdatum der Datei liegt nicht mehr als fünf Minuten in der Zukunft und nicht mehr als einen Tag zurück.
-  Weicht die Uhr deines Rechners stark ab, lege die Datei im Dateimanager des Hosters an.
+---
 
-**Ich sehe eine weiße Seite oder „Internal Server Error“.** Sieh in das Fehlerprotokoll deines Hosters (im Panel unter
-„Logs“ oder „Fehlerprotokoll“). Häufige Ursachen: PHP-Version zu alt, `.htaccess` nur halb hochgeladen oder Dateien
-unvollständig übertragen. Lade die Dateien noch einmal hoch.
+## 9. Troubleshooting
 
-**Die Einrichtungsseite warnt, dass die Datenbank von außen erreichbar ist.** Nimm
-[Möglichkeit A oder B aus Abschnitt 3](#3-datenordner-und-sicherheit) und lege das Konto erst danach an.
+**The setup page reports an error in the requirements.** In your host's control panel, set PHP 8.2 or newer and turn
+on the extension named (`pdo_sqlite`, `json`, `openssl`, `mbstring`, `ctype`, `sodium`). For `sodium` that means:
+turn on the extension `sodium` in the PHP settings (in Plesk in the area "Extensions"). If Argon2id is missing, or
+SQLite is older than 3.27 or lacks the JSON functions, choose a different PHP version or ask your host. If the data
+folder is not writable, set the permissions for `data/` to 755 or 775 in your FTP program (depends on the host; if in
+doubt, check its help pages).
 
-**Nach der Anmeldung lande ich sofort wieder auf der Anmeldeseite.** Die Anmeldung braucht HTTPS. Rufe die Seite mit
-`https://` auf. Steht vor deinem Server ein eigener Proxy, den du selbst betreibst, schalte als Admin unter
-„Einstellungen“, „Server“ den Schalter „Hinter einem Proxy“ ein. Nur dann, denn sonst kann jeder die Angaben des Proxys fälschen. Bei
-Plesk mit nginx vor Apache schlägt die Einrichtungsseite den Schalter vor.
+**The setup page loads very slowly (several seconds).** For its checks the page fetches pages from its own server. If
+your web hosting has very few PHP processes free, this fetch waits until the page itself is finished and only times
+out after a few seconds. The checks then say "please check by hand" or "Unclear".
+That is harmless: check the data folder yourself in the browser as described there. After setup these checks do not
+run.
 
-**Der Kopplungsbefehl zeigt eine falsche Adresse.** Korrigiere sie als Admin unter „Einstellungen“, „Server“, „Öffentliche
-Adresse“.
+**"File not found yet" during setup, although `setup-code.txt` is uploaded.** Check in
+this order:
+- The name is exactly `setup-code.txt` (not `setup-code.txt.txt`), and the file is in the data folder (`data`, or the
+  folder from your `config.local.php`), not in the installation folder next to it.
+- It contains only the code the page shows **in this browser**. If you opened the page in another browser
+  or did not reload it for more than two hours, there is a new code. If the code changes with every reload, the
+  browser does not accept cookies (for example in a private window): allow them for this site.
+- It is saved as plain text (ASCII or UTF-8), e.g. with Windows Notepad. A word processor like Word, or Windows
+  PowerShell with `>`, saves in a different format.
+- The file's modification date is no more than five minutes in the future and no more than one day in the past. If
+  your computer's clock is far off, create the file in your host's file manager.
 
-**`/tokenlore:connect` meldet, der Code sei falsch oder abgelaufen.** Hole einen neuen Code. Er gilt 10 Minuten und nur
-einmal. Gib die Zeile genau so ein, wie die Seite sie zeigt. Beim Kopieren aus manchen Programmen schleichen sich
-Zeilenumbrüche ein.
+**I see a white page or "Internal Server Error".** Look into your host's error log (in the control panel under "Logs"
+or similar). Common causes: PHP version too old, `.htaccess` only half uploaded, or files transferred incompletely.
+Upload the files again.
 
-**Das Plugin meldet einen Zertifikatsfehler.** Stimmt das Zertifikat deines Hosters (Gültigkeit, Domain)? Prüfe es im
-Browser. Hast du ein eigenes Zertifikat, hinterlege die CA unter „Einstellungen“, „Server“ und koppele mit der Zeile, die die
-Webseite danach anzeigt (mit `--ca`).
+**The setup page warns that the database can be reached from outside.** Use
+[option A or B from section 3](#3-data-folder-and-security) and only create the account afterwards.
 
-**„Zu viele Versuche“ (Fehler 429).** Warte ein paar Sekunden bis Minuten und versuche es erneut. Anmeldung, Kopplung,
-Links zum Einladen und Zurücksetzen und Notfall-Zugang haben eine Bremse gegen Raten.
+**After signing in I land right back on the sign-in page.** Signing in needs HTTPS. Open the website with `https://`.
+If a proxy of your own sits in front of your server, turn on the switch "Behind a proxy" as admin under "Settings", tab
+"Server". Only then, because otherwise anyone could fake the proxy's information. With Plesk and nginx in front of
+Apache, the setup page suggests the switch.
 
-**Ein Konto ist nach zu vielen Fehlversuchen gesperrt.** Zehn falsche Passwörter sperren ein Konto für 15 Minuten.
-Warte, oder bitte den Admin um einen Link zum Zurücksetzen („Team“, „Mitglieder“, „Passwort zurücksetzen“). Ein
-neues Passwort über den Link hebt die Sperre auf. Ist der Admin selbst gesperrt, hilft auch der
-[Notfall-Zugang](#7-notfall-zugang).
+**The pairing command shows a wrong address.** Correct it as admin under "Settings", tab "Server", "Public address".
 
-**Die Seite zeigt „Interner Fehler“, und im Fehlerprotokoll steht „Im Datenordner liegt mehr als eine Datenbank“.** Es
-darf nur **eine** Datei `tokenlore-*.sqlite` im Datenordner liegen. Verschiebe die andere (und deren `-wal`/`-shm`) aus
-dem Ordner heraus.
+**`/tokenlore:connect` says the code is wrong or expired.** Get a new code. It is valid for 10 minutes and only once.
+Enter the line exactly as the page shows it. When copying from some programs, line breaks sneak in.
 
-**Nach einem Update laden die Seiten eine Weile langsam.** Der Server baut die Summen für die schnelle Auswertung auf
-([Abschnitt 5](#5-updates)). Das geht von selbst weiter, während die Seite benutzt wird und die Plugins liefern. Den
-Stand siehst du als Admin unter „Einstellungen“, „Server“, „Schnelle Auswertung“.
+**The plugin reports a certificate error.** Is your host's certificate correct (validity, domain)? Check it in the
+browser. If you have your own certificate, store the CA under "Settings", tab "Server", "Certificate of your own CA",
+and pair with the line the website shows afterwards (with `--ca`).
 
-**Zahlen kommen mir falsch vor.** Klicke als Admin unter „Einstellungen“, „Server“ auf „Summen neu berechnen“. Der
-Server baut die Summen dann neu aus allen gespeicherten Anfragen auf; bis er fertig ist, rechnet er direkt aus den
-Anfragen.
+**"Too many attempts" (error 429).** Wait a few seconds to minutes and try again. Sign-in, pairing, invitation and
+reset links, and emergency access have a brake against guessing.
 
-**Nach einem Update zeigt die Seite „Interner Fehler“, und im Fehlerprotokoll steht „Datenbank ist neuer als diese
-tokenlore-Version“.** Du hast eine ältere Version über eine neuere Installation gelegt. Spiel die neueste Version ein;
-die Daten sind unversehrt.
+**An account is locked after too many failed attempts.** Ten wrong passwords lock an account for 15 minutes. Wait, or
+ask the admin for a reset link ("Team", "Members", "Reset password"). A new password via the link lifts the lock. If the
+admin is locked out, [emergency access](#7-emergency-access) also helps.
 
-**Die Webseite zeigt „Die Datenbank stammt von einer älteren Version“, und Claude Code meldet beim Koppeln oder
-Liefern „Die Datenbank des Servers stammt von einer älteren Version“.** Folge den Schritten auf der Webseite: Lade den
-Datenordner per FTP auf deinen Rechner, lösche auf dem Server die Datei `tokenlore-….sqlite` (samt `-wal` und `-shm`,
-falls vorhanden), lade die Seite neu und richte tokenlore neu ein. Koppel danach jeden Rechner neu; das Plugin schickt
-dann alles aus seinem Archiv erneut.
+**The website shows "Internal error" ("Interner Fehler" if your browser prefers German), and the error log says
+"More than one database in the data folder".** There must be only **one** file `tokenlore-*.sqlite` in the
+data folder. Move the other one (and its `-wal`/`-shm`) out of the folder.
 
-**Es kommen keine Zahlen von einem Gerät an.** Prüfe auf dem Gerät mit `/tokenlore:status`, ob es gekoppelt ist. Mit
-`/tokenlore:sync` stößt du den Abgleich sofort an. Zeigt der Reiter „Geräte & Konten“ der Einstellungen beim Gerät „Plugin veraltet“, nimmt dein
-Server von dieser Plugin-Version nichts an; Claude Code meldet dann „Bitte tokenlore auf mindestens … aktualisieren“.
-Aktualisiere das Plugin wie in [Abschnitt 4](#4-geräte-koppeln), Schritt 1. Die Zahlen warten so lange im Archiv des
-Rechners und kommen danach an.
+**After an update, pages load slowly for a while.** The server is building the totals for fast statistics
+([section 5](#5-updates)). This carries on by itself while the website is used and the plugins send data. As admin you
+see the progress under "Settings", tab "Server", "Fast statistics".
 
-**Claude Code meldet „Signaturschlüssel fehlt, bitte neu koppeln“.** Das Plugin unterschreibt jede Zeile mit einem
-Schlüssel, der auf dem Rechner liegt. Fehlt er, liefert es nichts. Koppele das Gerät neu; es bleibt dasselbe Gerät, und
-ältere Zeilen prüft der Server weiter mit dem Schlüssel, mit dem sie unterschrieben sind.
+**Numbers look wrong to me.** As admin, click "Recalculate totals" under "Settings", tab "Server", "Fast statistics".
+The server then rebuilds the totals from all stored requests; until it is done, it calculates directly from the
+requests.
 
-**Claude Code meldet „Der Server kennt den Signaturschlüssel dieses Geräts nicht mehr“.** Ein anderes Gerät hat beim <!-- doku-ok: Wortlaut der Meldung -->
-Koppeln denselben Signaturschlüssel gemeldet und ihn damit übernommen, meist weil der Datenordner des Plugins samt
-Schlüssel auf einen anderen Rechner kopiert wurde. Bis zum Neukoppeln liefert dieses Gerät nichts; nichts geht verloren.
-Koppele es neu, dann holt es den Schlüssel zurück.
+**After an update the website shows "Internal error" ("Interner Fehler" if your browser prefers German), and the
+error log says "Database is newer than this tokenlore version".** You installed an older version over a
+newer installation. Install the newest version; the data is intact.
 
-**Claude Code meldet „… ältere Archivzeilen gehen nicht an den Server …“.** Ein anderes Gerät hat einen früheren <!-- doku-ok: Fachbegriff früherer Signaturschlüssel -->
-Signaturschlüssel dieses Rechners übernommen, und auf dem Rechner selbst fehlt dieser Schlüssel. Neue Zahlen
-liefert das Gerät weiter. Die älteren Zeilen mit diesem Schlüssel hält das Plugin zurück; was davon nie geliefert
-wurde, fehlt auf deinem Server. Ist das andere Gerät derselbe Rechner, lege beide unter „Einstellungen“ im Reiter
-„Geräte & Konten“ zusammen ([Abschnitt 4](#ein-rechner-bleibt-ein-gerät)) und koppele das Gerät danach neu. Dann schickt das Plugin die älteren
-Zeilen mit, und nichts zählt doppelt. Nur neu koppeln, ohne zusammenzulegen, reicht dafür nicht.
+**The website shows "The database is from an older version", and
+Claude Code reports when pairing or sending that the server's database comes from an older version.** Follow the steps
+on that page: download the data folder via FTP to your computer, delete the file `tokenlore-….sqlite` on the server
+(with `-wal` and `-shm`, if present), reload the page and set up tokenlore again. Then pair every computer again; the
+plugin then sends everything from its archive again.
 
-**Claude Code meldet „Dieses Gerät wurde anderswo neu gekoppelt“.** Dasselbe Gerät wurde auf einem anderen Rechner
-oder mit einem neueren Code gekoppelt, der Schlüssel auf diesem Rechner ist deshalb gesperrt. Soll dieser Rechner weiter
-liefern, hol auf der Webseite einen Code und koppele ihn neu.
+**No numbers arrive from a device.** On the device, check with `/tokenlore:status` whether it is paired. With
+`/tokenlore:sync` you start the sync right away. If the tab "Devices & accounts" in the settings shows "plugin
+outdated" at the device, your server accepts nothing from this plugin version; Claude Code then asks you to update
+tokenlore to at least a certain version. Update the plugin as in [section 4](#4-pairing-devices), step 1. The numbers
+wait in the computer's archive until then and arrive afterwards.
 
-**Claude Code meldet „Dieses Gerät ist auf dem Server gesperrt“.** Du hast das Gerät auf der Webseite gesperrt. Soll es
-wieder liefern, koppele es mit einem neuen Code neu; es bleibt dasselbe Gerät mit seinen Zahlen.
+**Claude Code reports that the signing key is missing and asks you to pair again.** The plugin signs every line with
+a key stored on the computer. If it is missing, it sends nothing. Pair the device again; it stays the same device, and
+the server keeps checking older lines with the key they were signed with.
 
-**Claude Code meldet „Dieser Ordner stammt von einem anderen Rechner oder einer anderen Kopplung“.** Die Datei
-`tokenlore-id` im Claude-Ordner passt nicht zur Kopplung, etwa weil sie ersetzt oder der Ordner kopiert wurde. Bis zum
-Neukoppeln geht nichts an den Server; nichts geht verloren. Koppele das Gerät neu; mit einem „Code für dieses Gerät“
-landet es sicher beim richtigen Gerät.
+**Claude Code reports that the server no longer knows this device's signing key.** Another device reported the same
+signing key when pairing and thereby took it over, usually because the plugin's data folder including the key was
+copied to another computer. Until you pair again, this device sends nothing; nothing gets lost. Pair it again, and it
+takes the key back.
 
-**`/tokenlore:connect` meldet „Kopplung abgelehnt: Dieser Rechner ist auf dem Server schon ein anderes Gerät“.** Du hast einen „Code für dieses Gerät“
-benutzt, aber der Rechner gehört schon zu einem anderen deiner Geräte. Es hat sich nichts geändert. Hol einen normalen
-Code unter „Gerät hinzufügen“, dann landet der Rechner bei seinem eigenen Gerät; sind beide Geräte derselbe Rechner,
-lege sie unter „Einstellungen“ im Reiter „Geräte & Konten“ zusammen.
+**Claude Code reports that older archive lines are not going to the server.** Another device took over an earlier
+signing key of this computer, and the computer itself no longer has this key. The device keeps sending new numbers.
+The plugin holds back the older lines with this key; whatever of them was never sent is missing on your server. If the
+other device is the same computer, merge both under "Settings", tab "Devices & accounts"
+([section 4](#one-computer-stays-one-device)), and pair the device again afterwards. Then the plugin sends the older
+lines along, and nothing counts twice. Pairing again without merging is not enough for this.
 
-**Ein Rechner steht zweimal unter den Geräten.** Wahrscheinlich ging die Datei `tokenlore-id` verloren. Sobald beide Geräte drei gleiche abgeschlossene Tage haben, schlägt der Reiter
-„Geräte & Konten“ der Einstellungen „Zusammenlegen?“ vor ([Abschnitt 4](#ein-rechner-bleibt-ein-gerät)).
+**Claude Code reports that this device was paired again elsewhere.** The same device was paired on another computer
+or with a newer code, so the key on this computer is revoked. If this computer should keep sending, get a code on the
+website and pair it again.
+
+**Claude Code reports that this device was revoked on the server.** You revoked the device on the website (or the
+admin blocked its user). If it should send again, pair it with a new code; it stays the same device with its numbers.
+If the admin blocked the user, the admin unblocks them first ("Unblock" under "Members").
+
+**Claude Code reports that this folder comes from another computer or another pairing.** The file `tokenlore-id` in
+the Claude folder does not match the pairing, for example because it was replaced or the folder was copied. Until you
+pair again, nothing goes to the server; nothing gets lost. Pair the device again; with a code for this specific device
+("Pair again" at the device) it reliably lands on the right device.
+
+**`/tokenlore:connect` reports that pairing was refused because this computer is already another device on the
+server.** You used a code for a specific device, but the computer already belongs to another of your devices. Nothing
+has changed. Get a normal code under "Add a device"; then the computer lands on its own device. If both devices are the
+same computer, merge them under "Settings", tab "Devices & accounts".
+
+**A computer is listed twice among the devices.** Probably the file `tokenlore-id` got lost. As soon as both devices
+have three identical completed days, the tab "Devices & accounts" in the settings suggests "Merge?"
+([section 4](#one-computer-stays-one-device)).

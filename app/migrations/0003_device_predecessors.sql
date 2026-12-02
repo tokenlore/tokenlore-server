@@ -1,4 +1,4 @@
--- Vorgänger beim Koppeln (protocol/doc.md, „Koppeln“, „Vorgänger“). Ein Paar je Benutzer: Gerät device_id (B, der
+-- Vorgänger beim Koppeln (protocol/doc.md, „Pairing“, „Predecessor“). Ein Paar je Benutzer: Gerät device_id (B, der
 -- gekoppelte Rechner) stammt nach predecessor_source von Gerät predecessor_id (A). Devices\Pairing::redeem legt den
 -- Eintrag bei der Antwort `new` (state 'rejected': nie wieder fragen, auch nicht zum Zusammenlegen vorschlagen) oder
 -- `later` (state 'open': die Webseite fragt) an. Die Antwort `same` legt kein B an und braucht keinen Eintrag.

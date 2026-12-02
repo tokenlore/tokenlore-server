@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Tokenlore\Devices;
 
-// Frage nach dem Vorgänger beim Koppeln (protocol/doc.md, „Vorgänger“): Der Rechner ist neu, sein Konfigurationsordner
+// Frage nach dem Vorgänger beim Koppeln (protocol/doc.md, „Predecessor“): Der Rechner ist neu, sein Konfigurationsordner
 // stammt aber von Gerät A desselben Benutzers, und für das Paar gibt es noch keine Antwort. Antwort 409
 // {"error":"predecessor_question","predecessor":{…},"recommended":…}; nichts wird geändert, der Code bleibt gültig.
 final class PredecessorQuestion extends \RuntimeException

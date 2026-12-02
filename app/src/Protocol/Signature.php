@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Tokenlore\Protocol;
 
-// Signatur einer Zeile im Archiv des Plugins (Abschnitt „Hülle“ in protocol/doc.md): Ed25519 über
+// Signatur einer Zeile im Archiv des Plugins (Abschnitt „Envelope“ in protocol/doc.md): Ed25519 über
 // "tokenlore-archiv-v1\n" + die Bytes der Inhaltszeile z, getrennt, 64 Byte, als Base64 übertragen.
 // Geprüft wird über genau den gelieferten Text z; es gibt keine nachgebaute Byte-Form.
 final class Signature

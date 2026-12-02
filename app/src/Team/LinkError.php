@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Tokenlore\Team;
 
+use Tokenlore\Http\ErrorCode;
+use Tokenlore\Http\Response;
+
 // Ein Link zum Einladen oder Zurücksetzen lässt sich nicht anlegen, prüfen, einlösen, neu erzeugen oder zurückziehen.
 // Handler: GONE 404 (öffentlich immer dieselbe Meldung, auch für unbekannte Links), WRONG_CODE 403 mit attempts_left,
 // UNKNOWN 404, NOT_OPEN/FOR_ADMIN/FOR_DISABLED 409, NOTE_INVALID 400 mit path note.
@@ -24,14 +27,15 @@ final class LinkError extends \RuntimeException
     /** Notiz zu lang oder mit Steuerzeichen. */
     public const NOTE_INVALID = 'note_invalid';
 
-    private const MESSAGES = [
-        self::GONE => 'Dieser Link gilt nicht mehr. Bitte den Admin um einen neuen.',
-        self::WRONG_CODE => 'Der Code stimmt nicht',
-        self::UNKNOWN => 'Link nicht gefunden',
-        self::NOT_OPEN => 'Der Link gilt schon nicht mehr',
-        self::FOR_ADMIN => 'Für den Admin gibt es keinen Link zum Zurücksetzen',
-        self::FOR_DISABLED => 'Für ein gesperrtes Konto gibt es keinen Link zum Zurücksetzen',
-        self::NOTE_INVALID => 'Die Notiz darf höchstens ' . Links::NOTE_MAX . ' Zeichen lang sein und keine Zeilenumbrüche enthalten',
+    /** Grund => Code der API-Antwort (Http\ErrorCode). */
+    private const CODES = [
+        self::GONE => 'link_gone',
+        self::WRONG_CODE => 'wrong_code',
+        self::UNKNOWN => 'link_not_found',
+        self::NOT_OPEN => 'link_not_open',
+        self::FOR_ADMIN => 'link_for_admin',
+        self::FOR_DISABLED => 'link_for_disabled',
+        self::NOTE_INVALID => 'note_invalid',
     ];
 
     /**
@@ -40,6 +44,22 @@ final class LinkError extends \RuntimeException
      */
     public function __construct(public readonly string $reason, public readonly int $attemptsLeft = 0, public readonly ?int $linkId = null)
     {
-        parent::__construct(self::MESSAGES[$reason]);
+        parent::__construct(ErrorCode::message(self::CODES[$reason], $this->params()));
+    }
+
+    /**
+     * Fehlerantwort der API zu diesem Fehler.
+     *
+     * @param array<string, mixed> $extra weitere Felder, etwa path oder attempts_left
+     */
+    public function response(int $status, array $extra = []): Response
+    {
+        return ErrorCode::response($status, self::CODES[$this->reason], $extra + $this->params());
+    }
+
+    /** @return array<string, int> Platzhalter der Meldung */
+    private function params(): array
+    {
+        return $this->reason === self::NOTE_INVALID ? ['max' => Links::NOTE_MAX] : [];
     }
 }

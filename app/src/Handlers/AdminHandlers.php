@@ -13,6 +13,7 @@ use Tokenlore\Config\ServerSettings;
 use Tokenlore\Config\SettingError;
 use Tokenlore\Db\Database;
 use Tokenlore\Http\Middleware;
+use Tokenlore\Http\ErrorCode;
 use Tokenlore\Http\Request;
 use Tokenlore\Http\Response;
 use Tokenlore\Http\Router;
@@ -122,7 +123,7 @@ final class AdminHandlers
         } catch (LinkError $e) {
             return self::linkError($e);
         }
-        $this->audited($r, 'admin_eingeladen', null, ['link' => $link['id']]);
+        $this->audited($r, 'admin_invited', null, ['link' => $link['id']]);
         return self::issued(201, $link);
     }
 
@@ -140,7 +141,7 @@ final class AdminHandlers
         } catch (LinkError $e) {
             return self::linkError($e);
         }
-        $this->audited($r, 'admin_link_zuruecksetzen', $id, ['link' => $link['id']]);
+        $this->audited($r, 'admin_reset_link_created', $id, ['link' => $link['id']]);
         return self::issued(201, $link);
     }
 
@@ -163,7 +164,7 @@ final class AdminHandlers
         } catch (LinkError $e) {
             return self::linkError($e);
         }
-        $this->audited($r, 'admin_link_neu', null, ['link' => $link['id']]);
+        $this->audited($r, 'admin_link_renewed', null, ['link' => $link['id']]);
         return self::issued(200, $link);
     }
 
@@ -178,7 +179,7 @@ final class AdminHandlers
         } catch (LinkError $e) {
             return self::linkError($e);
         }
-        $this->audited($r, 'admin_link_zurueckgezogen', null, ['link' => $id]);
+        $this->audited($r, 'admin_link_revoked', null, ['link' => $id]);
         return Response::empty();
     }
 
@@ -196,7 +197,7 @@ final class AdminHandlers
      */
     private function audited(Request $r, string $event, ?int $account, array $fields = []): void
     {
-        $this->audit->request($r, $event, (int) $r->attr('uid'), $fields + ($account === null ? [] : ['konto' => $account]));
+        $this->audit->request($r, $event, (int) $r->attr('uid'), $fields + ($account === null ? [] : ['account' => $account]));
     }
 
     /**
@@ -220,7 +221,7 @@ final class AdminHandlers
         } catch (AdminRuleError $e) {
             return self::ruleError($e);
         }
-        $this->audited($r, 'admin_uebergeben', $id);
+        $this->audited($r, 'admin_transferred', $id);
         return Response::empty();
     }
 
@@ -237,7 +238,7 @@ final class AdminHandlers
         } catch (AdminRuleError $e) {
             return self::ruleError($e);
         }
-        $this->audited($r, 'admin_gesperrt', $id);
+        $this->audited($r, 'admin_blocked', $id);
         return Response::empty();
     }
 
@@ -252,7 +253,7 @@ final class AdminHandlers
         } catch (AuthError $e) {
             return self::authError($e);
         }
-        $this->audited($r, 'admin_entsperrt', $id);
+        $this->audited($r, 'admin_unblocked', $id);
         return Response::empty();
     }
 
@@ -291,10 +292,10 @@ final class AdminHandlers
         try {
             $this->settings->save($changes);
         } catch (SettingError $e) {
-            return self::invalid($e->getMessage(), $e->field);
+            return ErrorCode::response(400, $e->errorCode, ['path' => $e->field]);
         }
         // Ohne die Werte: Adresse und Zertifikat gehören nicht ins Protokoll.
-        $this->audited($r, 'server_einstellungen', null);
+        $this->audited($r, 'server_settings_changed', null);
         return Response::empty();
     }
 
@@ -313,7 +314,7 @@ final class AdminHandlers
             }
             $uids = [(int) $user];
         } else {
-            return self::invalid('user muss all oder eine Nutzer-ID sein', 'user');
+            return ErrorCode::response(400, 'invalid_user_param', ['path' => 'user']);
         }
         $query = $r->query;
         unset($query['user']);
@@ -343,7 +344,7 @@ final class AdminHandlers
     private function rebuildSummaries(Request $r): Response
     {
         (new Summaries($this->db))->reset();
-        $this->audited($r, 'admin_summen_neu', null);
+        $this->audited($r, 'admin_totals_recalculated', null);
         return Response::empty();
     }
 
@@ -365,30 +366,25 @@ final class AdminHandlers
     private static function linkError(LinkError $e): Response
     {
         return match ($e->reason) {
-            LinkError::UNKNOWN => Response::error(404, $e->getMessage()),
-            LinkError::NOTE_INVALID => self::invalid($e->getMessage(), 'note'),
-            LinkError::NOT_OPEN, LinkError::FOR_ADMIN, LinkError::FOR_DISABLED => Response::error(409, $e->getMessage()),
+            LinkError::UNKNOWN => $e->response(404),
+            LinkError::NOTE_INVALID => $e->response(400, ['path' => 'note']),
+            LinkError::NOT_OPEN, LinkError::FOR_ADMIN, LinkError::FOR_DISABLED => $e->response(409),
             default => throw $e,
         };
     }
 
     private static function ruleError(AdminRuleError $e): Response
     {
-        return $e->reason === AdminRuleError::NAME_MISMATCH ? self::invalid($e->getMessage(), 'username') : Response::error(409, $e->getMessage());
-    }
-
-    private static function invalid(string $msg, string $path): Response
-    {
-        return Response::json(400, ['error' => $msg, 'path' => $path]);
+        return $e->reason === AdminRuleError::NAME_MISMATCH ? $e->response(400, ['path' => 'username']) : $e->response(409);
     }
 
     private static function badRequest(): Response
     {
-        return Response::error(400, 'Ungültige Anfrage');
+        return ErrorCode::response(400, 'bad_request');
     }
 
     private static function unknownUser(): Response
     {
-        return Response::error(404, AuthError::of(AuthError::UNKNOWN_USER)->getMessage());
+        return AuthError::of(AuthError::UNKNOWN_USER)->response(404);
     }
 }

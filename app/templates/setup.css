@@ -73,6 +73,30 @@ h3 {
     margin: 1.25rem 0 0.5rem;
 }
 
+.lang-switch {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.25rem;
+    font-size: 0.9rem;
+    font-weight: 600;
+}
+
+.lang-switch a,
+.lang-switch span {
+    padding: 0.3rem 0.6rem;
+    border: 1px solid var(--line);
+    border-radius: 0.4rem;
+}
+
+.lang-switch a {
+    color: var(--accent);
+    text-decoration: none;
+}
+
+.lang-switch span {
+    background: var(--surface);
+}
+
 .lead {
     font-size: 1.1rem;
 }

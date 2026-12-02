@@ -10,6 +10,8 @@ use Tokenlore\Auth\Users;
 use Tokenlore\Config\BaseUrl;
 use Tokenlore\Config\Paths;
 use Tokenlore\Config\ServerSettings;
+use Tokenlore\Http\ErrorCode;
+use Tokenlore\Http\PageText;
 use Tokenlore\Http\Request;
 use Tokenlore\Http\Response;
 use Tokenlore\Http\Router;
@@ -27,6 +29,8 @@ use Tokenlore\Setup\SetupClosed;
 // (Doppel-Cookie: kurzlebiges Cookie tl_setup und gleiches Feld csrf), die Voraussetzungen, den Datenordner (von außen
 // abrufbar: kein Abschluss), die Nachweisdatei (Setup::PROOF_FILE mit dem Code zu diesem Token) und die Eingaben und ruft
 // Setup::run. Der Abschluss zeigt die Bestätigung und prüft den Datenordner noch einmal von außen (mit einer Wegwerf-Probedatei, nie mit dem Namen der Datenbank).
+//
+// Sprache: deutsch oder englisch nach Http\PageText::lang (?lang, Cookie tl_lang, Accept-Language); alle Texte stehen dort.
 final class SetupHandlers
 {
     private const COOKIE = 'tl_setup';
@@ -88,19 +92,19 @@ final class SetupHandlers
     private function api(Request $r): Response
     {
         if (!Setup::needed($this->paths)) {
-            return Response::error(404, 'Nicht gefunden');
+            return ErrorCode::response(404, 'not_found');
         }
         if ($r->path === '/api/healthz') {
             // Für den Selbstabruf (Setup::authorizationArrives): nur ob ein Authorization-Header ankam, nie sein Inhalt.
-            return Response::json(503, ['error' => Setup::NOT_READY, 'authorization' => $r->header('authorization') !== null]);
+            return Response::json(503, ['error' => Setup::NOT_READY, 'code' => 'setup_incomplete', 'authorization' => $r->header('authorization') !== null]);
         }
-        return Response::error(503, Setup::NOT_READY);
+        return ErrorCode::response(503, 'setup_incomplete');
     }
 
     private function page(Request $r): Response
     {
         if (!Setup::needed($this->paths)) {
-            return Response::text(404, 'Nicht gefunden');
+            return ErrorCode::text($r, 404, 'not_found');
         }
         if ($r->method === 'GET' || $r->method === 'HEAD') {
             if (($r->query['asset'] ?? null) === self::CSS_ASSET) {
@@ -108,14 +112,14 @@ final class SetupHandlers
             }
             if ($r->method === 'HEAD') {
                 // Kopfzeilen wie bei GET, aber ohne Prüfungen und Abrufe.
-                return (new Response(200))->withHeader('Content-Type', 'text/html; charset=utf-8')->withHeader('Cache-Control', 'no-store');
+                return self::finish($r, (new Response(200))->withHeader('Content-Type', 'text/html; charset=utf-8')->withHeader('Cache-Control', 'no-store'));
             }
             return $this->form($r, 200, [], '');
         }
         if ($r->method === 'POST') {
-            return $r->path === '/' ? $this->submit($r) : Response::text(404, 'Nicht gefunden');
+            return $r->path === '/' ? $this->submit($r) : ErrorCode::text($r, 404, 'not_found');
         }
-        return Response::text(405, 'Methode nicht erlaubt')->withHeader('Allow', 'GET, HEAD, POST');
+        return ErrorCode::text($r, 405, 'method_not_allowed')->withHeader('Allow', 'GET, HEAD, POST');
     }
 
     /** Das CSS der Einrichtungsseite (statisch und harmlos, deshalb auch nach der Einrichtung abrufbar). */
@@ -123,7 +127,7 @@ final class SetupHandlers
     {
         $css = file_get_contents(self::templateDir() . '/setup.css');
         if ($css === false) {
-            throw new \RuntimeException('setup.css fehlt in app/templates');
+            throw new \RuntimeException('setup.css missing in app/templates');
         }
         return (new Response(200, $css))
             ->withHeader('Content-Type', 'text/css; charset=utf-8')
@@ -134,19 +138,20 @@ final class SetupHandlers
     {
         $type = strtolower(trim(explode(';', $r->header('content-type') ?? '', 2)[0]));
         if ($type !== 'application/x-www-form-urlencoded') {
-            return Response::text(415, 'Unsupported Media Type');
+            return ErrorCode::text($r, 415, 'unsupported_media_type');
         }
         if (strlen($r->body) > self::MAX_BODY) {
-            return Response::text(413, 'Anfrage zu groß');
+            return ErrorCode::text($r, 413, 'request_too_large');
         }
         parse_str($r->body, $fields);
         $text = static fn(string $name): ?string => isset($fields[$name]) && is_string($fields[$name]) ? $fields[$name] : null;
 
+        $lang = PageText::lang($r);
+        $err = static fn(string $key, array $vars = []): array => [PageText::get($lang, $key, $vars)];
         $cookie = $r->cookie(self::cookieName($r));
         $sent = $text('csrf');
         if ($cookie === null || !self::validToken($cookie) || $sent === null || !hash_equals($cookie, $sent)) {
-            return $this->form($r, 403, ['Die Sicherheitsprüfung ist fehlgeschlagen (das Formular war zu lange offen oder Cookies sind '
-                . 'gesperrt). Bitte prüf die Eingaben und schick das Formular noch einmal ab.'], '');
+            return $this->form($r, 403, $err('error.csrf'), '');
         }
 
         $username = trim($text('username') ?? '');
@@ -155,24 +160,23 @@ final class SetupHandlers
 
         $ctx = $this->context($r);
         if (Requirements::blocking($ctx['checks'])) {
-            return $this->form($r, 400, ['Die Einrichtung ist erst möglich, wenn die als „Fehler“ markierten Punkte behoben sind.'], $username);
+            return $this->form($r, 400, $err('error.blocking'), $username);
         }
         $setup = $this->setupFor($r);
         // Ist der Datenordner von außen abrufbar, bleibt die Einrichtung zu: Dort lägen Datenbank und Notfall-Code offen.
         if ($setup->dataFolderExposure(self::cleanBase($r, $trust)) === Setup::EXPOSED) {
-            return $this->form($r, 400, ['Der Datenordner ist von außen abrufbar. Die Einrichtung ist erst möglich, wenn das behoben ist (Anleitung unten).'], $username);
+            return $this->form($r, 400, $err('error.exposed'), $username);
         }
         if (!$setup->proofPresent($cookie)) {
-            return $this->form($r, 400, ['Die Datei ' . Setup::PROOF_FILE . ' mit dem angezeigten Code liegt nicht im Datenordner. '
-                . 'Leg sie per FTP dorthin (Schritt 3) und schick das Formular dann noch einmal ab.'], $username);
+            return $this->form($r, 400, $err('error.proof', ['file' => Setup::PROOF_FILE]), $username);
         }
         if ($password !== ($text('password2') ?? '')) {
-            return $this->form($r, 400, ['Die beiden Passwörter stimmen nicht überein.'], $username);
+            return $this->form($r, 400, $err('error.passwordMismatch'), $username);
         }
         try {
             Users::checkLength($password);
         } catch (AuthError $e) {
-            return $this->form($r, 400, [$e->getMessage()], $username);
+            return $this->form($r, 400, [self::authMessage($lang, $e)], $username);
         }
 
         // Adresse für die Plugins: erkannt (mit der Proxy-Wahl des Formulars); wirken die Umschreibregeln nicht,
@@ -184,9 +188,9 @@ final class SetupHandlers
         try {
             $setup->run($username, $password, $store, $trust);
         } catch (SetupClosed) {
-            return Response::text(404, 'Nicht gefunden');
+            return ErrorCode::text($r, 404, 'not_found');
         } catch (AuthError $e) {
-            return $this->form($r, 400, [$e->getMessage()], $username);
+            return $this->form($r, 400, [self::authMessage($lang, $e)], $username);
         }
 
         $exposure = $setup->dataFolderExposure(self::cleanBase($r, $trust));
@@ -202,8 +206,9 @@ final class SetupHandlers
             // Ohne Umschreibregeln läuft die Seite nur über index.php (ihre API-Aufrufe hängen sich daran an).
             'next' => $rewrite === false ? $r->scriptBase . '/index.php' : self::actionUrl($r),
             'css' => self::cssUrl($r),
+            'lang' => $lang,
         ]);
-        return self::html(200, $html)->withCookie(self::cookieName($r), '', $this->cookieOptions($r, 0));
+        return self::finish($r, self::html(200, $html)->withCookie(self::cookieName($r), '', $this->cookieOptions($r, 0)));
     }
 
     /** Die Seite mit Voraussetzungen, Hinweisen und Formular (Status 200, bei Fehlern 400 oder 403). */
@@ -252,16 +257,17 @@ final class SetupHandlers
             'proofPresent' => $proofPresent,
             'errors' => $errors,
             'username' => $username,
+            'lang' => PageText::lang($r),
         ]);
-        return self::html($status, $html)->withCookie(self::cookieName($r), $token, $this->cookieOptions($r, self::COOKIE_TTL));
+        return self::finish($r, self::html($status, $html)->withCookie(self::cookieName($r), $token, $this->cookieOptions($r, self::COOKIE_TTL)));
     }
 
-    /** @return array{checks: list<array{name:string, ok:bool, hint:string}>, proxy: bool, https: bool} */
+    /** @return array{checks: list<array{name:string, label:string, ok:bool, hint:string}>, proxy: bool, https: bool} */
     private function context(Request $r): array
     {
         $proxy = Setup::proxySuggested($r);
         $https = $r->isHttps($proxy);
-        return ['checks' => Requirements::check($this->paths, $https, $this->env), 'proxy' => $proxy, 'https' => $https];
+        return ['checks' => Requirements::check($this->paths, $https, $this->env, PageText::lang($r)), 'proxy' => $proxy, 'https' => $https];
     }
 
     /** @return array{path:string,maxAge:int,secure:bool,httpOnly:bool,sameSite:string} */
@@ -280,6 +286,21 @@ final class SetupHandlers
         ];
     }
 
+    // Sprache: Vary und bei ?lang das Cookie der Wahl (PageText::finish); Secure wie beim Formular-Cookie.
+    private static function finish(Request $r, Response $response): Response
+    {
+        return PageText::finish($r, $response, $r->isHttps(Setup::proxySuggested($r)));
+    }
+
+    /** Text zu einem AuthError in der Sprache der Seite (error.auth.<reason>, sonst ein allgemeiner). */
+    private static function authMessage(string $lang, AuthError $e): string
+    {
+        $key = 'error.auth.' . $e->reason;
+        return PageText::has($lang, $key)
+            ? PageText::get($lang, $key, ['min' => Users::MIN_PASSWORD_LEN])
+            : PageText::get($lang, 'error.auth.other');
+    }
+
     private static function cookieName(Request $r): string
     {
         return $r->isHttps(Setup::proxySuggested($r)) ? self::HOST_COOKIE : self::COOKIE;
@@ -295,7 +316,10 @@ final class SetupHandlers
     /** Startadresse, an die das Formular geht: dieselbe, über die die Seite kam (index.php nur, wenn es nötig war). */
     private static function actionUrl(Request $r): string
     {
-        return $r->scriptBase . ($r->viaIndexPhp ? '/index.php' : '/');
+        $lang = $r->query['lang'] ?? null;
+        // Gewählte Sprache mitgeben, damit die Antwort auf das Formular sie auch ohne Cookie behält.
+        $query = $lang === 'de' || $lang === 'en' ? '?lang=' . $lang : '';
+        return $r->scriptBase . ($r->viaIndexPhp ? '/index.php' : '/') . $query;
     }
 
     // Immer über index.php?…: die Abfrage funktioniert auf jedem Server, ohne Umschreiben und ohne PATH_INFO.

@@ -18,7 +18,7 @@ final class Router
     public function add(string $method, string $pattern, callable $handler): void
     {
         if ($method !== strtoupper($method) || $pattern === '' || $pattern[0] !== '/') {
-            throw new \InvalidArgumentException('Ungültige Route');
+            throw new \InvalidArgumentException('Invalid route');
         }
         // Segmentweise wie der Mux des Go-Servers: Ein {name} ist ein ganzes Segment. Verglichen wird mit den einzeln
         // dekodierten Segmenten der Anfrage (Request::segments()), damit %2F in einem Segment bleibt und nicht zum
@@ -28,7 +28,7 @@ final class Router
             if (preg_match('/^\{([A-Za-z_][A-Za-z0-9_]*)\}\z/', $part, $m) === 1) {
                 $segments[] = [$m[1]];
             } elseif (str_contains($part, '{')) {
-                throw new \InvalidArgumentException('Ungültige Route');
+                throw new \InvalidArgumentException('Invalid route');
             } else {
                 $segments[] = $part;
             }
@@ -90,8 +90,7 @@ final class Router
         }
         $api = str_starts_with($request->path, '/api/');
         if ($allowed !== []) {
-            $msg = 'Methode nicht erlaubt';
-            $r = $api ? Response::error(405, $msg) : Response::text(405, $msg);
+            $r = $api ? ErrorCode::response(405, 'method_not_allowed') : ErrorCode::text($request, 405, 'method_not_allowed');
             return $r->withHeader('Allow', implode(', ', array_keys($allowed)));
         }
         if (!$api && $this->fallback !== null) {
@@ -100,6 +99,6 @@ final class Router
         if ($api && $this->apiFallback !== null) {
             return ($this->apiFallback)($request, []);
         }
-        return $api ? Response::error(404, 'Nicht gefunden') : Response::text(404, 'Nicht gefunden');
+        return $api ? ErrorCode::response(404, 'not_found') : ErrorCode::text($request, 404, 'not_found');
     }
 }

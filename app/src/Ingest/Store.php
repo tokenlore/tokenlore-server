@@ -16,7 +16,7 @@ use Tokenlore\Util\GoJson;
 // Vorgeschichte lesen über alle Benutzer.
 // Anfragen, Fehlerzeilen und Vorgeschichte-Tage kommen als signierte Zeilen (z, s); gespeichert wird je Zeile z und s
 // unverändert samt der daraus gelesenen Werte. Eine gespeicherte Zeile wird nie ersetzt: Kommt sie erneut, bleibt die erste samt
-// Signatur, ein Maximum über zwei Zeilen gäbe es zu keiner Signatur (Abschnitt „Wiederholte Lieferung“).
+// Signatur, ein Maximum über zwei Zeilen gäbe es zu keiner Signatur (Abschnitt „Repeated delivery“).
 // Jede Anfrage und jede Sitzung liegt genau einmal auf dem Server, über alle Benutzer: wer zuerst liefert, besitzt
 // sie. Eine Fehlerzeile (requests mit kind error, Tabelle request_errors) behandelt der Store wie eine Anfrage derselben
 // Sitzung: eigener Schlüssel unter den Fehlerzeilen, sonst dieselben Regeln, und sie zählt in der Antwort als Anfrage. Was einem anderen Benutzer gehört, wird übergangen und nur gezählt (elsewhere_hits); ebenso Vorgeschichte-Tage,
@@ -423,7 +423,7 @@ final class Store
     }
 
     /**
-     * Speichert die Vorgeschichte-Tage (Abschnitt „Vorgeschichte auf dem Server“). Je Tag die erste Zeile des Pakets;
+     * Speichert die Vorgeschichte-Tage (Abschnitt „History on the server“). Je Tag die erste Zeile des Pakets;
      * hat das Gerät für den Tag schon eine Zeile, bleibt diese als Ganzes und nur complete kann von 0 auf 1 gehen
      * (complete_before der gespeicherten Zeile gegen den heutigen Tag). Sonst kommt die Zeile in legacy_day_lines,
      * ihre Modelle in legacy_model_days und ihre Aktivität in legacy_activity_days.

@@ -139,7 +139,7 @@ final class IngestHandlers
         return fn(callable $next): Closure => function (Request $r, array $p) use ($next): Response {
             if (!$this->limiter->allow('ingest:dev:' . $r->attr('device'), RateLimits::INGEST_PER_KEY, RateLimits::INGEST_PER_KEY_BURST)) {
                 $retry = RateLimits::retryAfter(RateLimits::INGEST_PER_KEY);
-                return Response::error(429, 'Zu viele Anfragen')->withHeader('Retry-After', (string) $retry);
+                return Response::error(429, 'Too many requests')->withHeader('Retry-After', (string) $retry);
             }
             return $next($r, $p);
         };
@@ -166,7 +166,7 @@ final class IngestHandlers
             $st->bindValue(':now', $now, \PDO::PARAM_INT);
             $st->execute();
             if ($st->rowCount() !== 1) {
-                return Response::error(429, 'Zu viele gleichzeitige Lieferungen')->withHeader('Retry-After', '5');
+                return Response::error(429, 'Too many concurrent deliveries')->withHeader('Retry-After', '5');
             }
             try {
                 return $next($r, $p);
@@ -198,8 +198,8 @@ final class IngestHandlers
             return Response::json(426, ['error' => 'plugin_outdated', 'min_plugin_version' => Limits::MIN_PLUGIN_VERSION]);
         } catch (IngestError $e) {
             // Nur Pfad und feste Meldung, nie Inhalte aus dem Paket (auch nicht im Protokoll).
-            $this->audit->request($r, 'lieferung_abgelehnt', (int) $r->attr('uid'), [
-                'geraet' => (int) $r->attr('device'), 'pfad' => $e->path, 'meldung' => $e->msg,
+            $this->audit->request($r, 'batch_rejected', (int) $r->attr('uid'), [
+                'device' => (int) $r->attr('device'), 'path' => $e->path, 'message' => $e->msg,
             ]);
             $body = ['error' => $e->msg, 'path' => $e->path];
             if ($e->reason !== '') {

@@ -20,11 +20,11 @@ final class AccountError extends RuntimeException
 
     public static function notFound(): self
     {
-        return new self(self::NOT_FOUND, 'nicht gefunden');
+        return new self(self::NOT_FOUND, 'not found');
     }
 
     public static function invalid(): self
     {
-        return new self(self::INVALID, 'ungültige Eingabe');
+        return new self(self::INVALID, 'invalid input');
     }
 }

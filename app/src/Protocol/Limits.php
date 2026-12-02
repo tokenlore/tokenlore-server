@@ -27,7 +27,7 @@ final class Limits
     /** Protokollversion jedes Lieferpakets (Feld v). */
     public const PROTOCOL_VERSION = 2;
 
-    // Signierte Zeile (Abschnitt „Hülle“ und „Inhaltszeile“ in protocol/doc.md).
+    // Signierte Zeile (Abschnitt „Envelope“ und „Content line“ in protocol/doc.md).
     /** Höchstlänge der Inhaltszeile z in Byte (UTF-8, dekodierter Wert). */
     public const MAX_LINE_BYTES = 8192;
     /** utc_offset_min: höchstens ±14 h in Minuten. */

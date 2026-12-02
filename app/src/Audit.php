@@ -9,7 +9,7 @@ use LogicException;
 use Tokenlore\Http\Request;
 
 // Sicherheitsereignisse ins Protokoll (wie internal/audit im Go-Server): je Ereignis eine Zeile
-// „sicherheit {JSON}“ mit Ereignisname, Nutzer-ID (0: unbekannt), IP und Objekt-IDs. Nie Passwörter,
+// „security {JSON}“ mit Ereignisname, Nutzer-ID (0: unbekannt), IP und Objekt-IDs. Nie Passwörter,
 // Codes, Schlüssel, Token, Namen oder rohe Eingaben; Felder mit verräterischem Namen werden abgewiesen.
 final class Audit
 {
@@ -30,11 +30,11 @@ final class Audit
     {
         foreach (array_keys($fields) as $key) {
             if (preg_match(self::SECRET_FIELD, (string) $key) === 1) {
-                throw new LogicException('Feld gehört nicht ins Sicherheitsprotokoll: ' . $key);
+                throw new LogicException('Field not allowed in the security log: ' . $key);
             }
         }
         // JSON maskiert Zeilenumbrüche: ein Ereignis bleibt eine Zeile.
-        ($this->log)('sicherheit ' . json_encode(['ereignis' => $name, 'nutzer' => $uid ?? 0] + $fields,
+        ($this->log)('security ' . json_encode(['event' => $name, 'user' => $uid ?? 0] + $fields,
             JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR));
     }
 

@@ -60,8 +60,8 @@ final class Kernel
             // Nach außen keine Einzelheiten (Pfade, SQL); die Ursache steht im Fehlerprotokoll.
             ($this->log)(sprintf('%s: %s in %s:%d', $e::class, $e->getMessage(), $e->getFile(), $e->getLine()));
             $response = str_starts_with($request->path, '/api/')
-                ? Response::error(500, 'Interner Fehler')
-                : Response::text(500, 'Interner Fehler');
+                ? ErrorCode::response(500, 'internal_error')
+                : ErrorCode::text($request, 500, 'internal_error');
         }
         return $this->withSecurityHeaders($request, $response);
     }

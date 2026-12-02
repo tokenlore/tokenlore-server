@@ -25,7 +25,7 @@ use Tokenlore\Protocol\Validator;
 final class PluginHandlers
 {
     /**
-     * Merkmale in GET /api/plugin/info (protocol/doc.md, „Server-Kennung“). predecessor: Koppeln nimmt
+     * Merkmale in GET /api/plugin/info (protocol/doc.md, „Server ID“). predecessor: Koppeln nimmt
      * predecessor_source und predecessor_answer an und fragt nach dem Vorgänger. request_details: die Datenannahme
      * nimmt die neuen Felder der Anfragezeile und Fehlerzeilen (kind error) an.
      */
@@ -73,7 +73,7 @@ final class PluginHandlers
     }
 
     /**
-     * Koppeln laut Abschnitt „Koppeln“ in protocol/doc.md. Prüfreihenfolge: Form des Rumpfs (400), Plugin-Version
+     * Koppeln laut Abschnitt „Pairing“ in protocol/doc.md. Prüfreihenfolge: Form des Rumpfs (400), Plugin-Version
      * (400, zu alt 426 vor jeder weiteren Prüfung, der Code bleibt gültig), dann die übrigen Felder (400), darunter der
      * Besitznachweis sign_public_key_proof direkt nach dem Signaturschlüssel und vor dem Einlösen des Codes. Jeder
      * Feldfehler nennt das Feld in path, nie einen Wert aus dem Rumpf.
@@ -88,63 +88,63 @@ final class PluginHandlers
                 'predecessor_source' => 'string', 'predecessor_answer' => 'string']);
         $bad = static fn(string $msg, string $path): Response => Response::json(400, ['error' => $msg, 'path' => $path]);
         if ($v === null) {
-            return $field === '' ? Response::error(400, 'Ungültige Anfrage') : $bad('Ungültige Anfrage', $field);
+            return $field === '' ? Response::error(400, 'Invalid request') : $bad('Invalid request', $field);
         }
         $req = array_merge(array_fill_keys($text, ''), $v);
         // Fehlt das Feld (älteres Plugin), gilt der Name als nicht ausdrücklich gewählt.
         $explicit = ($v['device_name_explicit'] ?? false) === true;
         if (preg_match(Limits::VERSION_PATTERN, $req['plugin_version']) !== 1) {
-            return $bad('Plugin-Version ungültig', 'plugin_version');
+            return $bad('Invalid plugin version', 'plugin_version');
         }
         if (Validator::pluginOutdated($req['plugin_version'])) {
             return Response::json(426, ['error' => 'plugin_outdated', 'min_plugin_version' => Limits::MIN_PLUGIN_VERSION]);
         }
         if (preg_match('/^[0-9]{6}\z/', $req['code']) !== 1) {
-            return $bad('Code muss aus 6 Ziffern bestehen', 'code');
+            return $bad('Code must be 6 digits', 'code');
         }
         if (!Validator::deviceName($req['device_name'])) {
-            return $bad(sprintf('Gerätename ungültig (1 bis %d Zeichen, keine Steuer- oder Formatzeichen)', Limits::MAX_DEVICE_NAME), 'device_name');
+            return $bad(sprintf('Invalid device name (1 to %d characters, no control or format characters)', Limits::MAX_DEVICE_NAME), 'device_name');
         }
         if (!in_array($req['os'], ['windows', 'linux', 'darwin'], true)) {
-            return $bad('Betriebssystem ungültig', 'os');
+            return $bad('Invalid operating system', 'os');
         }
         if (!in_array($req['arch'], ['amd64', 'arm64'], true)) {
-            return $bad('Architektur ungültig', 'arch');
+            return $bad('Invalid architecture', 'arch');
         }
         if (!Validator::deviceSource($req['device_source'])) {
-            return $bad('Gerätekennung ungültig (64 Hex-Zeichen, klein)', 'device_source');
+            return $bad('Invalid device ID (64 lowercase hex characters)', 'device_source');
         }
         $signKey = Validator::signKey($req['sign_public_key']);
         if ($signKey === null) {
-            return $bad('Signaturschlüssel ungültig (Base64, 32 Byte)', 'sign_public_key');
+            return $bad('Invalid signing key (Base64, 32 bytes)', 'sign_public_key');
         }
         // Besitznachweis vor jeder Verwendung des Schlüssels: Wer einen fremden öffentlichen Schlüssel nur kennt,
         // kann ihn nicht als seinen melden und so das echte Gerät aussperren. Die server_id im Nachweis verhindert, dass
         // ein auf einem anderen Server mitgelesener Nachweis hier gilt. Gegen einen falschen Server, der diese server_id
         // meldet, schützt sie nicht; dagegen gewinnt der neueste gültige Nachweis (Pairing::redeem).
         if (!Signature::verifyPairProof($this->settings->serverId(), $req['code'], $req['sign_public_key_proof'], $signKey)) {
-            return $bad('Besitznachweis des Signaturschlüssels fehlt oder passt nicht', 'sign_public_key_proof');
+            return $bad('Proof of possession for the signing key is missing or does not match', 'sign_public_key_proof');
         }
         $previous = $v['sign_public_keys_previous'] ?? [];
         if (count($previous) > Limits::MAX_SIGN_KEYS_PREVIOUS) {
-            return $bad(sprintf('Zu viele frühere Signaturschlüssel (höchstens %d)', Limits::MAX_SIGN_KEYS_PREVIOUS), 'sign_public_keys_previous');
+            return $bad(sprintf('Too many previous signing keys (at most %d)', Limits::MAX_SIGN_KEYS_PREVIOUS), 'sign_public_keys_previous');
         }
         $previousRaw = [];
         foreach ($previous as $i => $p) {
             $raw = Validator::signKey($p);
             if ($raw === null) {
-                return $bad('Signaturschlüssel ungültig (Base64, 32 Byte)', "sign_public_keys_previous[$i]");
+                return $bad('Invalid signing key (Base64, 32 bytes)', "sign_public_keys_previous[$i]");
             }
             $previousRaw[] = $raw;
         }
         // Vorgänger (optional): ein vorhandener Wert muss gültig sein, auch wenn keine Frage ansteht.
         $predSource = $v['predecessor_source'] ?? null;
         if ($predSource !== null && !Validator::deviceSource($predSource)) {
-            return $bad('Kennung des Vorgängers ungültig (64 Hex-Zeichen, klein)', 'predecessor_source');
+            return $bad('Invalid predecessor ID (64 lowercase hex characters)', 'predecessor_source');
         }
         $predAnswer = $v['predecessor_answer'] ?? null;
         if ($predAnswer !== null && !in_array($predAnswer, self::PREDECESSOR_ANSWERS, true)) {
-            return $bad('Antwort zum Vorgänger ungültig (same, new oder later)', 'predecessor_answer');
+            return $bad('Invalid predecessor answer (same, new or later)', 'predecessor_answer');
         }
         try {
             $paired = $this->pairing->redeem(
@@ -152,21 +152,21 @@ final class PluginHandlers
                 $signKey, $previousRaw, $req['plugin_version'], $predSource, $predAnswer,
             );
         } catch (BadCodeException $e) {
-            $this->audit->request($r, 'kopplung_fehlgeschlagen', null);
+            $this->audit->request($r, 'pairing_failed', null);
             return Response::error(401, $e->getMessage());
         } catch (SourceTaken $e) {
-            $this->audit->request($r, 'kopplung_abgelehnt', $e->userId);
+            $this->audit->request($r, 'pairing_rejected', $e->userId);
             return Response::error(409, $e->getMessage());
         } catch (PredecessorQuestion $e) {
             // Nur Angaben und Empfehlung; Fragetext und Folgen formuliert das Plugin. Code und Nachweis bleiben gültig.
-            $this->audit->request($r, 'kopplung_frage_vorgaenger', $e->userId, ['geraet' => $e->predecessor['device_id']]);
+            $this->audit->request($r, 'pairing_predecessor_asked', $e->userId, ['device' => $e->predecessor['device_id']]);
             return Response::json(409, ['error' => 'predecessor_question', 'predecessor' => $e->predecessor, 'recommended' => $e->recommended]);
         } catch (ProofReused $e) {
             // Ein Nachweis gilt nur einmal (Entscheidung Z9 a); der Code bleibt gültig.
-            $this->audit->request($r, 'kopplung_abgelehnt', $e->userId);
+            $this->audit->request($r, 'pairing_rejected', $e->userId);
             return $bad($e->getMessage(), 'sign_public_key_proof');
         }
-        $this->audit->request($r, $paired['repaired'] ? 'geraet_neu_gekoppelt' : 'geraet_gekoppelt', $paired['user_id'], ['geraet' => $paired['device_id']]);
+        $this->audit->request($r, $paired['repaired'] ? 'device_paired_again' : 'device_paired', $paired['user_id'], ['device' => $paired['device_id']]);
         return Response::json(200, [
             'device_id' => $paired['device_id'],
             'device_key' => $paired['key'],
@@ -188,7 +188,7 @@ final class PluginHandlers
     {
         $pem = $this->settings->caPem();
         if ($pem === null) {
-            return Response::error(404, 'Nicht gefunden');
+            return Response::error(404, 'Not found');
         }
         return (new Response(200, $pem))->withHeader('Content-Type', 'application/x-pem-file');
     }

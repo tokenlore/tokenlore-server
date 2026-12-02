@@ -11,6 +11,7 @@ use Tokenlore\Config\ServerSettings;
 use Tokenlore\Devices\Devices;
 use Tokenlore\Devices\Pairing;
 use Tokenlore\Http\Middleware;
+use Tokenlore\Http\ErrorCode;
 use Tokenlore\Http\Request;
 use Tokenlore\Http\Response;
 use Tokenlore\Http\Router;
@@ -24,7 +25,6 @@ use Tokenlore\Util\Time;
 // Frage nach dem Vorgänger beantworten. Alle Routen verlangen Sitzung und CSRF-Token (bei GET entfällt es).
 final class DeviceHandlers
 {
-    private const NOT_FOUND = 'Gerät nicht gefunden';
 
     private function __construct(
         private readonly Pairing $pairing,
@@ -105,24 +105,24 @@ final class DeviceHandlers
         $deviceId = null;
         if (trim($r->body) !== '') {
             if (MediaType::parse($r->header('content-type') ?? '') !== 'application/json') {
-                return Response::error(415, 'Content-Type muss application/json sein');
+                return ErrorCode::response(415, 'unsupported_media_type');
             }
             [$body] = StrictJson::decode($r->body, ['device_id' => 'int']);
             if ($body === null) {
-                return Response::error(400, 'Ungültige Anfrage');
+                return ErrorCode::response(400, 'bad_request');
             }
             if (isset($body['device_id'])) {
                 $deviceId = $body['device_id'];
                 if ($deviceId < 1) {
-                    return Response::error(404, self::NOT_FOUND);
+                    return ErrorCode::response(404, 'device_not_found');
                 }
             }
         }
         $c = $this->pairing->newCode((int) $r->attr('uid'), ($this->clock)(), $deviceId);
         if ($c === null) {
-            return Response::error(404, self::NOT_FOUND);
+            return ErrorCode::response(404, 'device_not_found');
         }
-        $this->audit->request($r, 'kopplungscode', (int) $r->attr('uid'), $deviceId === null ? [] : ['geraet' => $deviceId]);
+        $this->audit->request($r, 'pair_code_created', (int) $r->attr('uid'), $deviceId === null ? [] : ['device' => $deviceId]);
         $fingerprint = $this->settings->caFingerprint();
         // Gleicher Wortlaut wie „admin pair-code“; --ca nur mit hinterlegtem Zertifikat.
         $command = '/tokenlore:connect ' . BaseUrl::effective($r, $this->settings->publicUrl(), $this->settings->trustProxy())
@@ -148,8 +148,8 @@ final class DeviceHandlers
     {
         $uid = (int) $r->attr('uid');
         $devices = $this->devices->list($uid);
-        $hints = $this->hints('Hinweise zum Zusammenlegen', fn(): array => $this->devices->mergeCandidates($uid));
-        $pred = $this->hints('Fragen nach dem Vorgänger', fn(): array => $this->devices->predecessorHints($uid, ($this->clock)()));
+        $hints = $this->hints('Merge hints', fn(): array => $this->devices->mergeCandidates($uid));
+        $pred = $this->hints('Predecessor questions', fn(): array => $this->devices->predecessorHints($uid, ($this->clock)()));
         return Response::json(200, ['devices' => $devices, 'merge_hints' => $hints, 'predecessor_hints' => $pred]);
     }
 
@@ -190,15 +190,15 @@ final class DeviceHandlers
     {
         $body = StrictJson::strings($r->body, ['answer']);
         if ($body === null || !in_array($body['answer'], ['same', 'new'], true)) {
-            return Response::error(400, 'Ungültige Anfrage');
+            return ErrorCode::response(400, 'bad_request');
         }
         $id = self::deviceId($params['id'] ?? '');
         $uid = (int) $r->attr('uid');
         $a = $id === null ? null : $this->devices->answerPredecessor($uid, $id, $body['answer'], ($this->clock)());
         if ($a === null) {
-            return Response::error(404, self::NOT_FOUND);
+            return ErrorCode::response(404, 'device_not_found');
         }
-        $this->audit->request($r, 'vorgaenger_beantwortet', $uid, ['geraet' => $id, 'vorgaenger' => $a, 'antwort' => $body['answer']]);
+        $this->audit->request($r, 'predecessor_answered', $uid, ['device' => $id, 'predecessor' => $a, 'answer' => $body['answer']]);
         return Response::empty();
     }
 
@@ -212,21 +212,21 @@ final class DeviceHandlers
     {
         [$body] = StrictJson::decode($r->body, ['from' => 'int']);
         if ($body === null || !isset($body['from'])) {
-            return Response::error(400, 'Ungültige Anfrage');
+            return ErrorCode::response(400, 'bad_request');
         }
         $into = self::deviceId($params['id'] ?? '');
         $from = $body['from'];
         if ($into === null || $from < 1) {
-            return Response::error(404, self::NOT_FOUND);
+            return ErrorCode::response(404, 'device_not_found');
         }
         if ($into === $from) {
-            return Response::error(400, 'Ein Gerät lässt sich nicht mit sich selbst zusammenlegen');
+            return ErrorCode::response(400, 'merge_with_itself');
         }
         $uid = (int) $r->attr('uid');
         if (!$this->devices->merge($uid, $into, $from)) {
-            return Response::error(404, self::NOT_FOUND);
+            return ErrorCode::response(404, 'device_not_found');
         }
-        $this->audit->request($r, 'geraete_zusammengelegt', $uid, ['geraet' => $into, 'von' => $from]);
+        $this->audit->request($r, 'devices_merged', $uid, ['device' => $into, 'from' => $from]);
         return Response::empty();
     }
 
@@ -235,9 +235,9 @@ final class DeviceHandlers
     {
         $id = self::deviceId($params['id'] ?? '');
         if ($id === null || !$this->devices->revoke((int) $r->attr('uid'), $id, ($this->clock)())) {
-            return Response::error(404, self::NOT_FOUND);
+            return ErrorCode::response(404, 'device_not_found');
         }
-        $this->audit->request($r, 'geraet_gesperrt', (int) $r->attr('uid'), ['geraet' => $id]);
+        $this->audit->request($r, 'device_revoked', (int) $r->attr('uid'), ['device' => $id]);
         return Response::empty();
     }
 
@@ -246,16 +246,16 @@ final class DeviceHandlers
     {
         $body = StrictJson::strings($r->body, ['name']);
         if ($body === null) {
-            return Response::error(400, 'Ungültige Anfrage');
+            return ErrorCode::response(400, 'bad_request');
         }
         if (Names::clean($body['name']) === null) {
-            return Response::error(400, sprintf('Gerätename ungültig (1 bis %d Zeichen, keine Steuer- oder Formatzeichen)', Limits::MAX_DEVICE_NAME));
+            return ErrorCode::response(400, 'invalid_device_name', ['max' => Limits::MAX_DEVICE_NAME]);
         }
         $id = self::deviceId($params['id'] ?? '');
         if ($id === null || !$this->devices->rename((int) $r->attr('uid'), $id, $body['name'])) {
-            return Response::error(404, self::NOT_FOUND);
+            return ErrorCode::response(404, 'device_not_found');
         }
-        $this->audit->request($r, 'geraet_umbenannt', (int) $r->attr('uid'), ['geraet' => $id]);
+        $this->audit->request($r, 'device_renamed', (int) $r->attr('uid'), ['device' => $id]);
         return Response::empty();
     }
 

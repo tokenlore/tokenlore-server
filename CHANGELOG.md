@@ -1,8 +1,22 @@
 # Changelog
 
-Was sich für dich als Betreiber ändert, je Version. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [Semantic Versioning](https://semver.org/lang/de/). Wie du ein Update einspielst: [docs/betrieb.md](docs/betrieb.md#5-updates). <!-- doku-ok: Ziel liegt im veröffentlichten Stand -->
+What changes for you as an operator, per version. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [Semantic Versioning](https://semver.org/). How to install an update: [docs/betrieb.md](docs/betrieb.md#5-updates). Entries up to 0.6.1 are in German. <!-- doku-ok: Ziel liegt im veröffentlichten Stand -->
 
-## Unveröffentlicht
+## Unreleased
+
+## 0.7.0 – 2026-12-02
+
+### Changed
+
+- The website shows error messages in your chosen language. Short error pages outside the website (such as "Not found") are German if your browser prefers German, otherwise English.
+- The setup page and the old-database page follow your language, with a DE/EN switch: German if your browser prefers German, otherwise English, and your choice with the switch wins (a cookie remembers it).
+- Error messages Claude Code shows when pairing or sending are in English, and so are the error-log messages for more than one database in the data folder and for a database newer than your tokenlore version.
+- All messages tokenlore writes to your host's error log are in English. The security log uses English keys and event names, for example `security {"event":"pairing_failed","user":0,"ip":"…"}`. If you set up log filters or alerts for these lines, adjust them.
+
+### Docs
+
+- The README, the security notes and the operations guide (`docs/betrieb.md`) are in English, and so are new entries in this changelog. Buttons and pages of the website are named as they appear when you switch it to English.
+- The link to the data format in the README points to the right file in the plugin repo.
 
 ## 0.6.1 – 2026-12-01
 

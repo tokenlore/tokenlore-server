@@ -49,7 +49,7 @@ final class SpaPage
         $file = $dir . '/index.html';
         $html = is_file($file) ? file_get_contents($file) : false;
         if ($html === false) {
-            throw new \RuntimeException('Webseite prüfen: index.html fehlt in ' . $dir);
+            throw new \RuntimeException('Check the website: index.html missing in ' . $dir);
         }
         $hashes = self::scriptHashes($html);
         $csp = Kernel::CSP;
@@ -177,7 +177,7 @@ final class SpaPage
                     }
                 }
                 if ($attr === 'style') {
-                    throw new \RuntimeException('style-Attribut im HTML nicht erlaubt (CSP ohne unsafe-inline)');
+                    throw new \RuntimeException('style attribute not allowed in the HTML (CSP without unsafe-inline)');
                 }
                 if ($attr === 'src') {
                     $hasSrc = $hasSrc || $tag === 'script';
@@ -187,12 +187,12 @@ final class SpaPage
             }
             $j = min($j + 1, $n); // '>'
             if ($tag === 'style') {
-                throw new \RuntimeException('<style> im HTML nicht erlaubt (CSP ohne unsafe-inline)');
+                throw new \RuntimeException('<style> not allowed in the HTML (CSP without unsafe-inline)');
             }
             if ($tag === 'script') {
                 $end = stripos($b, '</script', $j);
                 if ($end === false) {
-                    throw new \RuntimeException('<script> ohne schließendes Tag');
+                    throw new \RuntimeException('<script> without closing tag');
                 }
                 if (!$hasSrc && self::executable($type)) {
                     $set['sha256-' . base64_encode(hash('sha256', substr($b, $j, $end - $j), true))] = true;

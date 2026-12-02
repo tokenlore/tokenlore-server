@@ -7,6 +7,7 @@ namespace Tokenlore\Handlers;
 use Tokenlore\Audit;
 use Tokenlore\Auth\AuthError;
 use Tokenlore\Http\Middleware;
+use Tokenlore\Http\ErrorCode;
 use Tokenlore\Http\Request;
 use Tokenlore\Http\Response;
 use Tokenlore\Http\Router;
@@ -44,9 +45,9 @@ final class RecoveryHandlers
             // Alle Plätze belegt, keiner alt genug: der Code eines Berechtigten wird nicht verdrängt. Bewusst nicht im
             // Sicherheitsprotokoll: Ein verteilter Angreifer (der Fall hier) bestimmte sonst die Zahl der Zeilen, und die
             // Ratengrenze je IP begrenzt nur die einzelne Adresse. Die 429-Antwort selbst zeigt den Zustand.
-            return Response::error(429, $e->getMessage())->withHeader('Retry-After', (string) $e->retryAfter);
+            return ErrorCode::response(429, 'recovery_busy')->withHeader('Retry-After', (string) $e->retryAfter);
         }
-        $this->audit->request($r, 'notfall_start', null);
+        $this->audit->request($r, 'recovery_started', null);
         return Response::json(200, ['code' => $s['code'], 'file' => Recovery::FILE, 'expires_at' => Members::iso($s['expires_at'])]);
     }
 
@@ -54,24 +55,24 @@ final class RecoveryHandlers
     {
         $req = StrictJson::strings($r->body, ['code', 'username', 'password']);
         if ($req === null) {
-            return Response::error(400, 'Ungültige Anfrage');
+            return ErrorCode::response(400, 'bad_request');
         }
         if (trim($req['username']) === '') {
-            return Response::json(400, ['error' => 'Benutzername fehlt', 'path' => 'username']);
+            return ErrorCode::response(400, 'username_missing', ['path' => 'username']);
         }
         try {
             $id = $this->recovery->finish($req['code'], $req['username'], $req['password']);
         } catch (RecoveryDenied $e) {
-            $this->audit->request($r, 'notfall_abgelehnt', null);
-            return Response::error(403, $e->getMessage());
+            $this->audit->request($r, 'recovery_rejected', null);
+            return ErrorCode::response(403, 'recovery_denied');
         } catch (AuthError $e) {
             return match ($e->reason) {
-                AuthError::PASSWORD_TOO_SHORT => Response::json(400, ['error' => $e->getMessage(), 'path' => 'password']),
-                AuthError::UNKNOWN_USER => Response::json(400, ['error' => $e->getMessage(), 'path' => 'username']),
+                AuthError::PASSWORD_TOO_SHORT => $e->response(400, ['path' => 'password']),
+                AuthError::UNKNOWN_USER => $e->response(400, ['path' => 'username']),
                 default => throw $e,
             };
         }
-        $this->audit->request($r, 'notfall_abgeschlossen', null, ['konto' => $id]);
+        $this->audit->request($r, 'recovery_completed', null, ['account' => $id]);
         return Response::empty();
     }
 }

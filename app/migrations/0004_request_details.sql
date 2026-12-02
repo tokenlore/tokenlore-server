@@ -1,4 +1,4 @@
--- Merkmal request_details (protocol/doc.md, „Inhaltszeile: Anfrage“, „Inhaltszeile: Fehler“, „Server-Kennung“).
+-- Merkmal request_details (protocol/doc.md, „Content line: request“, „Content line: error“, „Server ID“).
 -- Neue Werte einer Anfrage, gelesen aus ihrer Zeile z; NULL, wenn die Zeile das Feld nicht hat (auch bei allen
 -- Anfragen von vor dieser Umstellung).
 alter table requests add column prompt_cache_requested text;

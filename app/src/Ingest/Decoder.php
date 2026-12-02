@@ -10,7 +10,7 @@ use Tokenlore\Protocol\Signature;
 use Tokenlore\Protocol\Validator;
 
 // Liest und prüft Lieferpakete (Protokoll Version 2, protocol/doc.md im Plugin-Repo) in der Reihenfolge der
-// „Prüfregeln des Servers“: Mindestversion (426), Paketform und Grenzen, Signatur je Zeile, Inhaltszeile (je 400 mit
+// „Server validation rules“: Mindestversion (426), Paketform und Grenzen, Signatur je Zeile, Inhaltszeile (je 400 mit
 // Pfad). Fehler nennen nur den Feldpfad und was daran falsch ist, nie den Wert.
 //
 // JSON wird mit Objekten statt assoziativen Arrays dekodiert. Nur so bleiben {} und [] unterscheidbar, und ein
@@ -70,15 +70,15 @@ final class Decoder
     {
         $end = self::firstValueEnd($body);
         if ($end === null) {
-            throw new IngestError('', 'kein gültiges JSON');
+            throw new IngestError('', 'not valid JSON');
         }
         try {
             $top = json_decode(substr($body, 0, $end), false, self::MAX_DEPTH, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE);
         } catch (\JsonException) {
-            throw new IngestError('', 'kein gültiges JSON');
+            throw new IngestError('', 'not valid JSON');
         }
         if ($top === null) {
-            throw new IngestError('', 'Paket ist kein JSON-Objekt');
+            throw new IngestError('', 'batch is not a JSON object');
         }
         if (!$top instanceof stdClass) {
             throw new IngestError('', self::TYPE_ERROR);
@@ -114,7 +114,7 @@ final class Decoder
                 $raw[$name] = $value ?? [];
             } else {
                 // Den Namen aus der Eingabe nie wiederholen.
-                $saved ??= new IngestError('', 'unbekanntes Feld');
+                $saved ??= new IngestError('', 'unknown field');
             }
         }
         unset($top);
@@ -123,11 +123,11 @@ final class Decoder
         }
         // Nach dem Objekt darf nur Leerraum folgen.
         if (strspn($body, self::WS, $end) !== strlen($body) - $end) {
-            throw new IngestError('', 'Text nach dem JSON-Objekt');
+            throw new IngestError('', 'text after the JSON object');
         }
         foreach (self::LIST_LIMITS as $name => $max) {
             if (count($raw[$name] ?? []) > $max) {
-                throw new IngestError($name, "mehr als $max Einträge");
+                throw new IngestError($name, "more than $max entries");
             }
         }
 
@@ -160,7 +160,7 @@ final class Decoder
     }
 
     /**
-     * Prüft ein dekodiertes Paket und liest die signierten Zeilen. Reihenfolge laut „Prüfregeln des Servers“: erst
+     * Prüft ein dekodiertes Paket und liest die signierten Zeilen. Reihenfolge laut „Server validation rules“: erst
      * Paketform und Grenzen (Version, Gerät, Konten, Sitzungen, Hüllen), dann die Signatur jeder Zeile gegen $signKeys,
      * dann jede Inhaltszeile. Der erste Fehler bricht ab.
      *
@@ -177,7 +177,7 @@ final class Decoder
     public static function validate(array $b, int $nowMs, array $signKeys): array
     {
         if ($b['v'] !== self::VERSION) {
-            throw new IngestError('v', 'Protokollversion nicht unterstützt');
+            throw new IngestError('v', 'protocol version not supported');
         }
         $err = Validator::device($b['device']);
         if ($err !== null) {
@@ -199,10 +199,10 @@ final class Decoder
         foreach (['requests', 'legacy_days'] as $list) {
             foreach ($b[$list] as $i => $e) {
                 if (strlen($e['z']) > Limits::MAX_LINE_BYTES) {
-                    throw new IngestError("{$list}[$i].z", 'länger als ' . Limits::MAX_LINE_BYTES . ' Byte');
+                    throw new IngestError("{$list}[$i].z", 'longer than ' . Limits::MAX_LINE_BYTES . ' bytes');
                 }
                 if (!mb_check_encoding($e['z'], 'UTF-8')) {
-                    throw new IngestError("{$list}[$i].z", 'kein gültiges UTF-8');
+                    throw new IngestError("{$list}[$i].z", 'not valid UTF-8');
                 }
             }
         }
@@ -213,15 +213,15 @@ final class Decoder
             foreach ($b[$list] as $i => $e) {
                 $path = "{$list}[$i].s";
                 if ($e['s'] === null) {
-                    throw new IngestError($path, 'Signatur fehlt');
+                    throw new IngestError($path, 'signature missing');
                 }
                 $sig = Signature::decode($e['s']);
                 if ($sig === null) {
-                    throw new IngestError($path, 'Signatur ungültig');
+                    throw new IngestError($path, 'invalid signature');
                 }
                 $hit = Signature::matchingKey($e['z'], $sig, $order);
                 if ($hit === null) {
-                    throw new IngestError($path, 'Signatur passt zu keinem Schlüssel des Geräts', 400, IngestError::REASON_SIGN_KEY_UNKNOWN);
+                    throw new IngestError($path, 'signature matches none of the device\'s signing keys', 400, IngestError::REASON_SIGN_KEY_UNKNOWN);
                 }
                 if ($hit !== 0) {
                     $key = $order[$hit];
@@ -238,7 +238,7 @@ final class Decoder
                 try {
                     $line = json_decode($e['z'], false, 64, JSON_THROW_ON_ERROR);
                 } catch (\JsonException) {
-                    throw new IngestError($path, 'kein gültiges JSON');
+                    throw new IngestError($path, 'not valid JSON');
                 }
                 $err = self::lineForm($e['z']);
                 if ($err !== null) {
@@ -303,11 +303,11 @@ final class Decoder
         $v = get_object_vars($el);
         foreach ($v as $k => $_) {
             if ($k !== 'z' && $k !== 's') {
-                throw new IngestError($path, 'unbekanntes Feld');
+                throw new IngestError($path, 'unknown field');
             }
         }
         if (!isset($v['z'])) {
-            throw new IngestError("$path.z", 'fehlt');
+            throw new IngestError("$path.z", 'missing');
         }
         if (!is_string($v['z'])) {
             throw new IngestError("$path.z", self::TYPE_ERROR);
@@ -332,7 +332,7 @@ final class Decoder
         foreach (get_object_vars($o) as $key => $v) {
             $field = strtolower((string) $key);
             if (!isset($spec[$field])) {
-                $saved ??= new IngestError($path, 'unbekanntes Feld');
+                $saved ??= new IngestError($path, 'unknown field');
                 continue;
             }
             if ($v === null) {
@@ -404,7 +404,7 @@ final class Decoder
                 break;
             }
             if ($z[$j] !== '"') {
-                return ['', 'nicht kompakt (Leerraum außerhalb von Texten)'];
+                return ['', 'not compact (whitespace outside strings)'];
             }
             $i = self::stringEnd($z, $j) ?? $n;
         }
@@ -441,7 +441,7 @@ final class Decoder
                 $end = (int) self::stringEnd($z, $i);
                 $key = (string) json_decode(substr($z, $i, $end - $i));
                 if (isset($seen[$key])) {
-                    return [$path, 'doppelter Schlüssel'];
+                    return [$path, 'duplicate key'];
                 }
                 $seen[$key] = true;
                 $i = $end + 1; // hinter dem Doppelpunkt

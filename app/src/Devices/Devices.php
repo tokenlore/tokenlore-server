@@ -220,7 +220,7 @@ final class Devices
      */
     public function rename(int $uid, int $deviceId, string $name): bool
     {
-        $clean = Names::clean($name) ?? throw new InvalidArgumentException('Gerätename ungültig');
+        $clean = Names::clean($name) ?? throw new InvalidArgumentException('Invalid device name');
         $st = $this->db->pdo()->prepare('update devices set name = ? where id = ? and user_id = ?');
         $st->execute([$clean, $deviceId, $uid]);
         return $st->rowCount() > 0;
@@ -380,7 +380,7 @@ final class Devices
         SQL;
 
     /**
-     * Offene Vorgänger-Paare des Nutzers als Frage für die Webseite (protocol/doc.md, „Vorgänger“, Antwort later),
+     * Offene Vorgänger-Paare des Nutzers als Frage für die Webseite (protocol/doc.md, „Predecessor“, Antwort later),
      * je neuem Gerät B höchstens eines (das älteste offene; nach einem Zusammenlegen kann B mehrere haben, die
      * Antwort gilt dann diesem, das nächste folgt danach). predecessor: Angaben zu A wie beim Koppeln
      * (Pairing::predecessorInfo, mit den Signaturschlüsseln von B; sign_key_match gilt auch, wenn B beim Koppeln einen
@@ -443,7 +443,7 @@ final class Devices
             $pdo->prepare("update device_keys set revoked_at = ?, revoked_reason = 'repaired' where device_id = ? and revoked_at is null")
                 ->execute([$now, $a]);
             if (!self::mergeIn($pdo, $uid, $a, $deviceId)) {
-                throw new \LogicException('Vorgänger-Paar ohne beide Geräte des Nutzers');
+                throw new \LogicException('Predecessor pair without both of the user\'s devices');
             }
             return $a;
         });

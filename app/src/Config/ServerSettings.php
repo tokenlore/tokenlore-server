@@ -47,7 +47,7 @@ final class ServerSettings
     {
         $id = $this->values['server_id'] ?? '';
         if (preg_match('/^[0-9a-f]{64}\z/', $id) !== 1) {
-            throw new \RuntimeException('server_id fehlt oder ist ungültig');
+            throw new \RuntimeException('server_id missing or invalid');
         }
         return $id;
     }
@@ -78,7 +78,7 @@ final class ServerSettings
     /**
      * Speichert die genannten Einstellungen (alles oder nichts). Schlüssel:
      * public_url (string; leer oder null entfernt), trust_proxy (bool), ca_pem (string; leer oder null entfernt).
-     * Ungültige Werte werfen einen SettingError (deutscher Text und Feldname), ohne etwas zu ändern.
+     * Ungültige Werte werfen einen SettingError (Code und Feldname), ohne etwas zu ändern.
      *
      * @param array<string,mixed> $changes
      */
@@ -95,14 +95,14 @@ final class ServerSettings
                     if ($url === null) {
                         $remove[] = $key;
                     } elseif (!self::validPublicUrl($url)) {
-                        throw new SettingError('Adresse ungültig (erwartet: https://host[:port][/pfad], ohne Abfrage)', $key);
+                        throw new SettingError('invalid_public_url', $key);
                     } else {
                         $set[$key] = rtrim($url, '/');
                     }
                     break;
                 case 'trust_proxy':
                     if (!is_bool($value)) {
-                        throw new SettingError('Einstellung ungültig: trust_proxy', $key);
+                        throw new SettingError('invalid_setting', $key);
                     }
                     $set[$key] = $value ? '1' : '0';
                     break;
@@ -113,13 +113,13 @@ final class ServerSettings
                     } else {
                         $ca = self::parseCa($pem);
                         if ($ca === null) {
-                            throw new SettingError('Zertifikat ungültig (erwartet: PEM mit einem X.509-Zertifikat, höchstens 64 KiB)', $key);
+                            throw new SettingError('invalid_certificate', $key);
                         }
                         $set[$key] = $ca['pem'];
                     }
                     break;
                 default:
-                    throw new SettingError('Unbekannte Einstellung: ' . $key, (string) $key);
+                    throw new SettingError('unknown_setting', (string) $key);
             }
         }
         $this->db->tx(static function (PDO $pdo) use ($set, $remove): void {
@@ -168,7 +168,7 @@ final class ServerSettings
             return null;
         }
         if (!is_string($value)) {
-            throw new SettingError('Einstellung ungültig: ' . $key, $key);
+            throw new SettingError('invalid_setting', $key);
         }
         $value = trim($value);
         return $value === '' ? null : $value;

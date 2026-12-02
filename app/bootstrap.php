@@ -21,7 +21,7 @@ set_error_handler(static function (int $severity, string $message, string $file,
         return false;
     }
     if (($severity & (E_DEPRECATED | E_USER_DEPRECATED)) !== 0) {
-        error_log(sprintf('Veraltet: %s in %s:%d', $message, $file, $line));
+        error_log(sprintf('Deprecated: %s in %s:%d', $message, $file, $line));
         return true;
     }
     throw new ErrorException($message, 0, $severity, $file, $line);

@@ -68,7 +68,7 @@ final class IpKey
     {
         $text = inet_ntop($packed);
         if ($text === false) {
-            throw new \LogicException('inet_ntop scheitert an einer gültigen Adresse.');
+            throw new \LogicException('inet_ntop failed on a valid address.');
         }
         return $text;
     }

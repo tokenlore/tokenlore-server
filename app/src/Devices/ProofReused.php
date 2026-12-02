@@ -11,6 +11,6 @@ final class ProofReused extends \RuntimeException
     /** @param int $userId Benutzer des Codes (für das Sicherheitsprotokoll) */
     public function __construct(public readonly int $userId)
     {
-        parent::__construct('Besitznachweis wurde schon verwendet; bitte einen neuen Code anfordern');
+        parent::__construct('Proof of possession already used; please request a new code');
     }
 }

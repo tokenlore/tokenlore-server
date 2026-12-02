@@ -26,11 +26,11 @@ final class Paths
         if (is_file($local)) {
             $config = require $local;
             if (!is_array($config)) {
-                throw new RuntimeException('config.local.php muss ein Array zurückgeben.');
+                throw new RuntimeException('config.local.php must return an array.');
             }
             if (array_key_exists('data_dir', $config)) {
                 if (!is_string($config['data_dir']) || trim($config['data_dir']) === '') {
-                    throw new RuntimeException('data_dir in config.local.php muss ein nichtleerer Pfad sein.');
+                    throw new RuntimeException('data_dir in config.local.php must be a non-empty path.');
                 }
                 $dir = self::trimSeparator($config['data_dir']);
                 // Relative Angaben gelten ab dem Installationsordner, nicht ab dem Arbeitsordner des Prozesses.
@@ -65,7 +65,7 @@ final class Paths
         }
         if (count($found) > 1) {
             throw new RuntimeException(
-                'Im Datenordner liegt mehr als eine Datenbank (' . implode(', ', $found) . '). Es darf nur eine geben.'
+                'More than one database in the data folder (' . implode(', ', $found) . '). There must be only one.'
             );
         }
         return $found === [] ? null : $this->dataDir . '/' . $found[0];

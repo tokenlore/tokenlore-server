@@ -46,7 +46,7 @@ final class Middleware
     {
         return static fn(callable $next): Closure => static function (Request $r, array $p) use ($next): Response {
             if (MediaType::parse($r->header('content-type') ?? '') !== 'application/json') {
-                return Response::error(415, 'Content-Type muss application/json sein');
+                return ErrorCode::response(415, 'unsupported_media_type');
             }
             return $next($r, $p);
         };
@@ -57,7 +57,7 @@ final class Middleware
     {
         return static fn(callable $next): Closure => static function (Request $r, array $p) use ($next, $bytes): Response {
             if (strlen($r->body) > $bytes) {
-                return Response::error(413, 'Anfrage zu groß');
+                return ErrorCode::response(413, 'request_too_large');
             }
             return $next($r, $p);
         };
@@ -71,7 +71,7 @@ final class Middleware
     public function limitIp(string $bucket): Closure
     {
         if (!isset(Limits::PER_IP[$bucket])) {
-            throw new \InvalidArgumentException('Unbekannte Ratengrenze: ' . $bucket);
+            throw new \InvalidArgumentException('Unknown rate limit: ' . $bucket);
         }
         return fn(callable $next): Closure => function (Request $r, array $p) use ($next, $bucket): Response {
             return $this->ipAllowed($r, $bucket) ? $next($this->withIp($r), $p) : $this->tooMany($bucket);
@@ -91,11 +91,11 @@ final class Middleware
             }
             $token = SessionCookie::token($r);
             if ($token === null || !self::validSessionToken($token)) {
-                return Response::error(401, 'Nicht angemeldet');
+                return ErrorCode::response(401, 'not_logged_in');
             }
             $user = $this->sessions->user($token, ($this->clock)());
             if ($user === null) {
-                return Response::error(401, 'Nicht angemeldet');
+                return ErrorCode::response(401, 'not_logged_in');
             }
             return $next($this->withIp($r)->withAttr('uid', $user['uid'])->withAttr('csrf', $user['csrf'])->withAttr('role', $user['role']), $p);
         };
@@ -114,7 +114,7 @@ final class Middleware
             if (in_array($r->method, ['POST', 'PUT', 'PATCH', 'DELETE'], true)) {
                 $want = (string) $r->attr('csrf', '');
                 if ($want === '' || !hash_equals($want, $r->header('x-csrf-token') ?? '')) {
-                    return Response::error(403, 'CSRF-Prüfung fehlgeschlagen');
+                    return ErrorCode::response(403, 'csrf_failed');
                 }
             }
             return $next($r, $p);
@@ -126,7 +126,7 @@ final class Middleware
     {
         return static fn(callable $next): Closure => static function (Request $r, array $p) use ($next): Response {
             if ($r->attr('role') !== 'admin') {
-                return Response::error(403, 'Keine Berechtigung');
+                return ErrorCode::response(403, 'forbidden');
             }
             return $next($r, $p);
         };
@@ -164,6 +164,6 @@ final class Middleware
     private function tooMany(string $bucket): Response
     {
         $retry = Limits::retryAfter(Limits::PER_IP[$bucket][0]);
-        return Response::error(429, 'Zu viele Anfragen')->withHeader('Retry-After', (string) $retry);
+        return ErrorCode::response(429, 'too_many_requests')->withHeader('Retry-After', (string) $retry);
     }
 }

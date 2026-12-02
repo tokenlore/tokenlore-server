@@ -1,55 +1,55 @@
-# Sicherheit
+# Security
 
-## Unterstützte Versionen
+## Supported versions
 
-Sicherheitskorrekturen gibt es nur für die jeweils neueste Version (der neueste Tag bzw. der Zweig `main`). Halte deine
-Installation deshalb aktuell; wie, steht in [docs/betrieb.md](docs/betrieb.md#5-updates). <!-- doku-ok: Ziel liegt im veröffentlichten Stand -->
+Security fixes are made only for the latest version (the newest tag or the branch `main`). So keep your
+installation up to date; how to do that is in [docs/betrieb.md](docs/betrieb.md#5-updates). <!-- doku-ok: Ziel liegt im veröffentlichten Stand -->
 
-## Eine Lücke melden
+## Reporting a vulnerability
 
-Bitte melde Sicherheitslücken **nicht** in einem öffentlichen Issue, sondern vertraulich über GitHub: Reiter
-„Security“ dieses Repos, „Report a vulnerability“. Nur die Betreuer des Projekts sehen die Meldung.
+Please do **not** report security holes in a public issue, but privately via GitHub: tab "Security" of this
+repo, "Report a vulnerability". Only the project's maintainers see the report.
 
-Hilfreich sind:
+Helpful details:
 
-- betroffene Version (Datei `VERSION`) und PHP-Version,
-- Webserver (Apache, nginx, Hoster),
-- die Schritte, mit denen sich die Lücke nachstellen lässt, und was ein Angreifer damit erreicht.
+- affected version (file `VERSION`) and PHP version,
+- web server (Apache, nginx, hosting provider),
+- the steps to reproduce the hole, and what an attacker can achieve with it.
 
-Du bekommst eine Rückmeldung, sobald die Meldung gesichtet ist. Ist die Lücke bestätigt, erscheint die Korrektur als
-neue Version; im [CHANGELOG](CHANGELOG.md) steht dann, was zu tun ist.
+You get a reply as soon as the report has been reviewed. If the hole is confirmed, the fix comes out as a new
+version; the [CHANGELOG](CHANGELOG.md) then says what you need to do.
 
-## Was in den Bereich fällt
+## What is in scope
 
-- der Server in diesem Repo: PHP-Code, `.htaccess`, die mitgelieferte Webseite,
-- die Annahme der Daten vom Plugin (`/api/plugin/…`) und die Betriebsanleitung, soweit sie zu unsicheren Einstellungen
-  rät.
+- the server in this repo: PHP code, `.htaccess`, the bundled website,
+- the data intake from the plugin (`/api/plugin/…`) and the operations guide, insofar as it advises insecure
+  settings.
 
-Lücken im Plugin selbst meldest du im Repo [tokenlore/tokenlore](https://github.com/tokenlore/tokenlore). Fehler in
-PHP, im Webserver oder beim Hoster gehören zu deren Betreibern.
+Report holes in the plugin itself in the repo [tokenlore/tokenlore](https://github.com/tokenlore/tokenlore). Bugs in
+PHP, in the web server or at your hosting provider belong to their maintainers.
 
-## Was über Anmeldungen gespeichert wird
+## What is stored about sign-ins
 
-Je Anmeldung auf der Webseite speichert der Server den Namen von Browser und System (etwa „Firefox“ und „Linux“) und
-wann sie zuletzt aktiv war, damit du sie unter Einstellungen → Sicherheit wiedererkennst; dort keine IP-Adresse und
-nicht den vollständigen User-Agent. Das Sicherheitsprotokoll im Fehlerprotokoll des Servers vermerkt die IP-Adresse
-und die Nummer des Kontos bei Anmeldung, Abmeldung, Passwort- und Namenswechsel, Koppeln, abgewiesenen Lieferungen,
-Aktionen an Geräten, jeder Admin-Aktion (auch Einladen, Links zum Zurücksetzen, Übergabe der Admin-Rolle) und beim
-Einlösen eines Links oder einem falschen Code dazu; Benutzernamen, Notizen, Links und Codes stehen dort nie. Für die
-Ratengrenze merkt sich der Server die IP-Adresse (bei IPv6 nur den vorderen Teil) für einige Minuten.
+For each sign-in on the website the server stores the name of browser and system (such as "Firefox" and "Linux") and
+when it was last active, so you can recognise it under Settings → Security; it does not store an IP address or the
+full user agent there. The security log in the server's error log records the IP address and the account number on
+sign-in, sign-out, password and name changes, pairing, rejected deliveries, actions on devices, every admin action
+(including invitations, reset links, handing over the admin role) and on redeeming a link or entering a wrong code
+for it; user names, notes, links and codes never appear there. Each entry is one line such as `security {"event":"login_failed","user":3,"ip":"192.0.2.7"}`. For rate limiting the server remembers the IP address
+(for IPv6 only the front part) for a few minutes.
 
-## Was zu Links gespeichert wird
+## What is stored about links
 
-Links zum Einladen und Zurücksetzen bestehen aus einem langen Zufallswert im Link und einem Code mit 6 Ziffern. Der
-Server speichert davon nur Prüfwerte, nie Link oder Code selbst: den Link als SHA-256, den Code als HMAC-SHA256 mit dem
-Link als Schlüssel. Link und Code stehen nur einmal in der Antwort an den Admin. Dazu speichert er Art, Ablauf, Zahl der
-falschen Codes, wer den Link angelegt hat, bei einer Einladung die freiwillige Notiz des Admins und beim Zurücksetzen
-das Konto. Der Link steht im Teil der Adresse hinter `#` und geht nur im Rumpf einer Anfrage an den Server, damit er
-nicht in den Protokollen des Webservers landet. Ein eingelöster Link wird sofort gelöscht, samt Notiz; ein abgelaufener,
-verbrauchter oder zurückgezogener 7 Tage nach dem Ungültigwerden. Am Konto bleibt nur der Zeitpunkt, wann zuletzt ein
-Passwort zurückgesetzt wurde.
+Invite and reset links consist of a long random value in the link and a 6-digit code. The server stores only check
+values of these, never the link or the code itself: the link as SHA-256, the code as HMAC-SHA256 with the link as
+key. Link and code appear only once, in the response to the admin. In addition the server stores type, expiry,
+number of wrong codes, who created the link, for an invitation the admin's optional note and for a reset the
+account. The link sits in the part of the address after `#` and reaches the server only in the body of a request, so
+that it does not end up in the web server's logs. A redeemed link is deleted at once, including its note; an
+expired, used up or withdrawn one 7 days after it became invalid. The account keeps only the time of its last
+password reset.
 
-## Was tokenlore bewusst nicht leistet
+## What tokenlore deliberately does not do
 
-Die [Bekannten Grenzen](docs/betrieb.md#8-bekannte-grenzen) in der Betriebsanleitung (etwa: wer den Server betreibt, <!-- doku-ok: Ziel liegt im veröffentlichten Stand -->
-sieht alle Zahlen) sind keine Lücken, sondern beschriebene Eigenschaften.
+The [known limits](docs/betrieb.md#8-known-limits) in the operations guide (for example: whoever runs the server <!-- doku-ok: Ziel liegt im veröffentlichten Stand -->
+sees all numbers) are not vulnerabilities but documented properties.
