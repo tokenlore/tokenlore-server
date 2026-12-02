@@ -4,6 +4,13 @@ What changes for you as an operator, per version. Format follows [Keep a Changel
 
 ## Unreleased
 
+## 0.7.3 – 2026-12-02
+
+### Changed
+
+- Sessions, "Session length": sessions with just one request have no length, so the chart leaves them out and names their number below it. The "usually" value no longer shows 1 min just because of them.
+- Sessions: "very large" marks only sessions that really stand out. Many sessions with just one request made almost every session count as very large.
+
 ## 0.7.2 – 2026-12-02
 
 ### Changed

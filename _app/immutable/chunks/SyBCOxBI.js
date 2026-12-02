@@ -1,1 +1,0 @@
-import{r as e}from"./lHjf9eHc.js";import{p as t}from"./Dz45gMc4.js";async function n(n,r,i){let a=e(t(n));try{await r(a,{replace:!0})}catch{i(a)}}export{n as t};
