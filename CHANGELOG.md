@@ -4,6 +4,12 @@ What changes for you as an operator, per version. Format follows [Keep a Changel
 
 ## Unreleased
 
+## 0.7.1 – 2026-12-02
+
+### Changed
+
+- The small icon in the browser tab follows light and dark mode: white with a green frame in light mode, black in dark mode.
+
 ## 0.7.0 – 2026-12-02
 
 ### Changed

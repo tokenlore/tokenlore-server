@@ -21,4 +21,9 @@
 	}
 	root.dataset.theme = theme;
 	root.lang = lang;
+	// Symbol im Tab passend zum Modus (favicon.svg allein folgt nur der Systemeinstellung).
+	var icon = document.querySelector('link[rel="icon"]');
+	if (icon) {
+		icon.setAttribute('href', icon.getAttribute('href').replace(/favicon(-light|-dark)?\.svg$/, 'favicon-' + theme + '.svg'));
+	}
 })();

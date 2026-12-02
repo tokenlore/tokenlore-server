@@ -37,7 +37,7 @@ final class SpaPage
     ];
 
     // Dateien im Wurzelordner, die ausgeliefert werden dürfen (zusätzlich alles unter _app/).
-    private const ROOT_FILES = ['favicon.svg', 'theme-init.js'];
+    private const ROOT_FILES = ['favicon.svg', 'favicon-light.svg', 'favicon-dark.svg', 'theme-init.js'];
 
     /**
      * Die Startseite: $dir/index.html mit CSP (Grund-CSP des Kerns, script-src um die Hashes der Inline-Skripte
@@ -60,7 +60,7 @@ final class SpaPage
     }
 
     /**
-     * Eine erlaubte statische Datei oder null. Erlaubt sind nur favicon.svg, theme-init.js und Dateien unter
+     * Eine erlaubte statische Datei oder null. Erlaubt sind nur favicon.svg, favicon-light.svg, favicon-dark.svg, theme-init.js und Dateien unter
      * _app/ (Pfad relativ zum Installationsordner, ohne führenden Schrägstrich); versteckte Segmente (".…"),
      * "..", leere Segmente, Backslash, Doppelpunkt und Steuerzeichen werden abgelehnt, ebenso Symlinks, die aus
      * dem erlaubten Bereich hinausführen. Unter _app/immutable/ steht der Dateiname mit Hash, dort gilt ein
