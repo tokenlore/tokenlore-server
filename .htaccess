@@ -86,6 +86,19 @@ DirectoryIndex index.php
     </IfModule>
 </FilesMatch>
 
+# Lokale Einstellungen nie ausliefern: mail.local.php hält das SMTP-Passwort. Als PHP liefe die Datei nur und gäbe nichts
+# aus, eine Kopie mit anderer Endung (mail.local.php.bak, …~) gäbe Apache aber als Text heraus. Dasselbe für
+# config.local.php. Mit und ohne mod_rewrite.
+<FilesMatch "(?i)^(mail|config)\.local\.php">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order deny,allow
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
 <IfModule mod_headers.c>
     # Sicherheits-Header für Dateien, die Apache selbst ausliefert (alles außer *.php). Antworten von
     # index.php bekommen sie vom Kernel; hier noch einmal gesetzt, stünden sie doppelt in der Antwort

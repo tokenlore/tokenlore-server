@@ -27,10 +27,14 @@ final class Limits
     public const RECOVERY_PER_IP = 1.0 / 6.0;
     public const RECOVERY_BURST = 5;
 
-    // Links zum Einladen und Zurücksetzen (prüfen und einlösen, ohne Anmeldung): wie Login, eigener Topf. Zusätzlich
-    // gilt ein Link nach Team\Links::MAX_FAILURES falschen Codes nicht mehr.
+    // Einladungslinks (prüfen und einlösen, ohne Anmeldung): wie Login, eigener Topf.
     public const LINK_PER_IP = 1.0 / 6.0;
     public const LINK_BURST = 5;
+
+    // „Passwort vergessen?“ (Code anfordern und einlösen, ohne Anmeldung): wie Login, eigener Topf. Dazu die Grenzen je
+    // Konto und für den Server (RESET_CODE_*, CODE_MAILS_PER_HOUR) und Codes::MAX_FAILURES je Code.
+    public const FORGOT_PER_IP = 1.0 / 6.0;
+    public const FORGOT_BURST = 5;
 
     // Abruf des öffentlichen CA-Zertifikats (ohne Anmeldung): je IP 1 alle 2 s (30 je Minute), Burst 10.
     public const CA_PER_IP = 0.5;
@@ -44,6 +48,16 @@ final class Limits
     public const SESSION_PER_IP = 20.0;
     public const SESSION_BURST = 60;
 
+    // Code-Mails (Email\CodeQuota), in Sekunden und Anzahl; gezählt werden nur gelungene Versände, damit sich niemand
+    // mit falschen Mail-Angaben aussperrt. Codes zum Bestätigen einer Adresse und zum Zurücksetzen („Passwort
+    // vergessen?“, „Code neu senden“): je Konto und Zweck 1 je Minute, 5 am Tag; ein neuer Code ersetzt den alten. Für
+    // den ganzen Server höchstens 20 Code-Mails je Stunde, alle Arten zusammen.
+    public const CONFIRM_CODE_INTERVAL = 60;
+    public const CONFIRM_CODES_PER_DAY = 5;
+    public const RESET_CODE_INTERVAL = 60;
+    public const RESET_CODES_PER_DAY = 5;
+    public const CODE_MAILS_PER_HOUR = 20;
+
     // Rate und Burst der IPv6-/48-Sammelgrenze gegenüber der Grenze je /64 (ratelimit.AggregateFactor).
     public const AGGREGATE_FACTOR = 16;
 
@@ -53,6 +67,7 @@ final class Limits
         'pair' => [self::PAIR_PER_IP, self::PAIR_BURST],
         'recovery' => [self::RECOVERY_PER_IP, self::RECOVERY_BURST],
         'link' => [self::LINK_PER_IP, self::LINK_BURST],
+        'forgot' => [self::FORGOT_PER_IP, self::FORGOT_BURST],
         'ca' => [self::CA_PER_IP, self::CA_BURST],
         'info' => [self::INFO_PER_IP, self::INFO_BURST],
         'session' => [self::SESSION_PER_IP, self::SESSION_BURST],

@@ -91,7 +91,8 @@ final class Setup
      * Stand, speichert Proxy-Schalter und öffentliche Adresse und erstellt zuletzt das Admin-Konto (das ist die
      * Sperre: ab dann ist needed() false). Eine ungültige $publicUrl (etwa http) wird nicht gespeichert, die
      * Adresse wird dann bei jeder Anfrage erkannt. Alles läuft unter einer Dateisperre, zwei gleichzeitige
-     * Aufrufe richten also nie zwei Konten ein.
+     * Aufrufe richten also nie zwei Konten ein. Den Mailversand fasst die Einrichtung nicht an: Nach der ersten
+     * Anmeldung landet der Admin auf „Mailversand einrichten“ (Email\Duty).
      *
      * @throws SetupClosed wenn schon ein Konto existiert
      * @throws \Tokenlore\Auth\AuthError bei ungültigem Namen oder Passwort (die Einrichtung bleibt dann offen)

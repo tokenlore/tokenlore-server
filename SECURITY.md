@@ -33,21 +33,58 @@ PHP, in the web server or at your hosting provider belong to their maintainers.
 For each sign-in on the website the server stores the name of browser and system (such as "Firefox" and "Linux") and
 when it was last active, so you can recognise it under Settings → Security; it does not store an IP address or the
 full user agent there. The security log in the server's error log records the IP address and the account number on
-sign-in, sign-out, password and name changes, pairing, rejected deliveries, actions on devices, every admin action
-(including invitations, reset links, handing over the admin role) and on redeeming a link or entering a wrong code
-for it; user names, notes, links and codes never appear there. Each entry is one line such as `security {"event":"login_failed","user":3,"ip":"192.0.2.7"}`. For rate limiting the server remembers the IP address
+sign-in, sign-out, password and name changes, requesting and redeeming codes sent by mail (also wrong codes and failed
+sends), confirming an email address, pairing, rejected deliveries, actions on devices, every admin action (including
+invitations, setting a member's address, mail checks and test mails, handing over the admin role) and on redeeming an
+invitation; user names, email addresses, links and codes never appear there. Each entry is one line such as `security {"event":"login_failed","user":3,"ip":"192.0.2.7"}`. For rate limiting the server remembers the IP address
 (for IPv6 only the front part) for a few minutes.
 
-## What is stored about links
+You sign in with your username or your email address. The sign-in page gives the same answer and takes the same effort
+for an unknown name or address, a wrong password and an account locked after ten wrong passwords, so it does not show
+whether an address belongs to an account; only the security log tells these cases apart. Emergency access checks the
+file `reset-admin.txt` before it asks for an account, so without write access to the data folder it tells nothing
+about accounts either.
 
-Invite and reset links consist of a long random value in the link and a 6-digit code. The server stores only check
-values of these, never the link or the code itself: the link as SHA-256, the code as HMAC-SHA256 with the link as
-key. Link and code appear only once, in the response to the admin. In addition the server stores type, expiry,
-number of wrong codes, who created the link, for an invitation the admin's optional note and for a reset the
-account. The link sits in the part of the address after `#` and reaches the server only in the body of a request, so
-that it does not end up in the web server's logs. A redeemed link is deleted at once, including its note; an
-expired, used up or withdrawn one 7 days after it became invalid. The account keeps only the time of its last
-password reset.
+## Email addresses and sending mail
+
+Each account has one email address; the server stores it with a mark whether it is confirmed, and while a change is
+waiting for its code, the new address. The admin sees the addresses of all accounts. Addresses are not written to the
+security log.
+
+The details for sending mail, including the password of the mailbox, are only in the file `mail.local.php` in the
+installation folder, which you create yourself. They never go into the database and never reach the browser; the
+website shows method, server, port, encryption, sender and return address, never username or password. The password is
+in plain text in this file, because sending needs it. As a PHP file it is run when fetched, not delivered as text, and
+the `.htaccess` locks `mail.local.php` and copies such as `mail.local.php.bak` in addition; nginx needs a rule of
+its own ([guide](docs/betrieb.md#nginx)). The database holds only a check value of the last successfully checked details <!-- doku-ok: Ziel liegt im veröffentlichten Stand -->
+(PBKDF2-SHA256 with a random salt), so that a change shows, and the last failed send with its time, the kind of error
+and the answer of the mail server, from which username and password are removed. SMTP is always encrypted (STARTTLS or
+TLS, version 1.2 or newer) with a checked certificate and with sign-in. Mails are plain text; no input can add a header
+line.
+
+## What is stored about invitations and codes
+
+An invitation consists of a long random value in the link that goes only by mail to the invited address. The server
+stores only its check value (SHA-256), never the link itself; it does not appear in any response to the admin. In
+addition the server stores the invited address, the language of the mail, who created the invitation, expiry and, for
+an invitation that became invalid early, when and why. The link sits in the part of the address after `#` and reaches
+the server only in the body of a request, so that it does not end up in the web server's logs. A redeemed invitation is
+deleted at once; an expired or withdrawn one 7 days after it became invalid.
+
+Codes sent by mail (for "Forgot your password?" and for confirming an address) have 8 characters and are stored only
+as HMAC-SHA256 with a random salt per code, together with purpose, account, expiry and number of wrong attempts. A code
+is valid for 15 minutes and is used up after 5 wrong attempts; a redeemed code is deleted at once, changing the
+account's address or blocking the account deletes its open codes. For the limits the server notes when it sent a code
+mail (account and purpose, no address, no code); notes older than a day go with the next code mail. Limits: codes for "Forgot your
+password?" and codes for confirming an address each per account at most 1 a minute and 5 a day, all code mails of the server together at most 20 an hour, and per IP address like signing in.
+
+"Forgot your password?" gives the same answer whether an account with the address exists or not, and redeeming a code
+answers an unknown address the same way as a wrong code. So that the duration gives nothing away either, code mails go
+out after the answer. If PHP can finish the request before that (PHP-FPM or LiteSpeed), the request ends right away;
+otherwise the server sends the answer with `Content-Length` and `Connection: close`, stops an SMTP send after 4 seconds
+and lets the request end only 5 seconds after it started, so each such request keeps a PHP process busy for 5 seconds.
+These mails name your server's address only if it is stored as "Public address", never one taken from the request.
+The account keeps only the time of its last password reset.
 
 ## What tokenlore deliberately does not do
 

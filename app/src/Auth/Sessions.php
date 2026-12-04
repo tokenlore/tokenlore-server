@@ -46,16 +46,19 @@ final class Sessions implements SessionResolver
     }
 
     /**
-     * Prüft die Zugangsdaten und legt eine Sitzung an.
-     * Fehler: BAD_CREDENTIALS (unbekannt, falsch oder Konto gesperrt) oder LOCKED (zu viele Fehlversuche).
+     * Prüft die Zugangsdaten und legt eine Sitzung an. $user: Benutzername oder E-Mail-Adresse des Kontos
+     * (Users::loginMatch).
+     * Fehler: BAD_CREDENTIALS (unbekannt, falsch oder Konto gesperrt) oder LOCKED (zu viele Fehlversuche). Auch LOCKED
+     * kostet eine Passwortprüfung; nach außen antwortet die Anmeldung darauf wie auf BAD_CREDENTIALS (AuthHandlers).
      * $userAgent: Kopfzeile User-Agent; gespeichert werden nur Browser und System (UserAgent::describe).
      *
      * @return array{uid:int,token:string,csrf:string}
      */
     public function login(string $user, string $pw, int $now, ?string $userAgent = null): array
     {
-        $st = $this->db->pdo()->prepare('select id, pw_hash, locked_until, disabled_at from users where username = ?');
-        $st->execute([$user]);
+        [$where, $value] = Users::loginMatch($user);
+        $st = $this->db->pdo()->prepare('select id, pw_hash, locked_until, disabled_at from users where ' . $where);
+        $st->execute([$value]);
         $row = $st->fetch();
         if ($row === false) {
             // Rechenaufwand wie bei einem echten Konto gegen Zeit-Seitenkanäle.
@@ -69,8 +72,10 @@ final class Sessions implements SessionResolver
             Password::verify($hash, $pw);
             throw AuthError::of(AuthError::BAD_CREDENTIALS, $id);
         }
-        // Gesperrt nach Fehlversuchen: Passwort nicht prüfen und nicht zählen.
+        // Gesperrt nach Fehlversuchen: nicht zählen, aber den Hash rechnen wie bei einer Prüfung, damit die Dauer nicht
+        // verrät, dass es das Konto gibt (die Antwort gleicht der auf ein falsches Passwort). Das Ergebnis zählt nicht.
         if ($row['locked_until'] !== null && (int) $row['locked_until'] > $now) {
+            Password::verify($hash, $pw);
             throw AuthError::of(AuthError::LOCKED, $id);
         }
         $this->afterLockCheck();
@@ -272,6 +277,20 @@ final class Sessions implements SessionResolver
         });
         if ($refused !== null) {
             throw AuthError::of($refused);
+        }
+    }
+
+    /**
+     * Bestätigt eine Änderung mit dem aktuellen Passwort (Regeln wie changePassword: Fehlversuch zählt, während einer
+     * Sperre wird nicht geprüft; bei Erfolg ist der Fehlerzähler zurückgesetzt). Ändert sonst nichts; für Änderungen
+     * außerhalb dieser Klasse, etwa die eigene E-Mail-Adresse. Fehler: UNKNOWN_USER, LOCKED, BAD_CREDENTIALS.
+     */
+    public function confirmPassword(int $uid, string $current, int $now): void
+    {
+        $hash = $this->checkCurrent($uid, $current, $now);
+        $refused = $this->db->tx(static fn(PDO $pdo): ?string => self::resetFailures($pdo, $uid, $hash, $now));
+        if ($refused !== null) {
+            throw AuthError::of($refused, $uid);
         }
     }
 

@@ -35,6 +35,7 @@ Your web hosting needs:
 | Address | **HTTPS** (a valid certificate, with most hosts Let's Encrypt). Without HTTPS you cannot sign in. |
 | Write access | PHP must be allowed to create files in the folder `data/` |
 | Web server | Apache with `.htaccess` (the usual case, e.g. with Plesk). Only nginx? See [section 3](#nginx). |
+| Mailbox | An email address whose outgoing mail server (SMTP) tokenlore may use, usually included with your web hosting. Instead of SMTP, PHP's `mail()` also works if PHP runs with PHP-FPM or LiteSpeed. You set it up right after creating the admin account; until then the website shows only the page "Set up sending mail" ([sending mail](#sending-mail)). |
 
 **PHP limits.** The server expects your host to allow at least these values:
 
@@ -88,7 +89,7 @@ page "Set up tokenlore". It has four parts:
 
 1. **"Server check"**: PHP version, extensions (including `sodium`), SQLite, Argon2id, data folder, limits and HTTPS.
    Everything should say "OK". Next to "Warning" or "Error" it says what to do. As long as there is an error, the page
-   shows nothing further.
+   shows nothing further. Sending mail is not part of setup; you set it up after the first sign-in.
 2. **"Database and addresses"**:
    - **Data folder:** the page checks with a test file whether the data folder can be fetched from outside. If the
      serious warning "the database can be reached from outside" appears, work
@@ -125,9 +126,111 @@ setup page is locked for good.
 > **Do this step soon after uploading.** Without the file `setup-code.txt` nobody can create the first account, but
 > until then the setup page is visible to anyone.
 
-The confirmation page names the saved "Public address" (it appears in the pairing commands later) and checks the data
-folder once more. "Continue to sign in" takes you to the sign-in page; after signing in you can
-[pair devices](#4-pairing-devices).
+The confirmation page names the saved "Public address" (it appears in the pairing commands later), checks the data
+folder once more and lists the next steps. "Continue to sign in" takes you to the sign-in page. After signing in you
+see the page "Set up sending mail": create `mail.local.php` as described in [sending mail](#sending-mail) and click
+"Check again". Then the page "Your email address" follows: enter your address, click "Send code" and type in the code
+from the mail. This is the first real mail from your server. Then you can [pair devices](#4-pairing-devices).
+
+### Sending mail
+
+tokenlore sends invitations, codes for "Forgot your password?" and for confirming an address, and short notices (for
+example "Your tokenlore password was changed") by mail. Sending mail is required: until it works, the admin sees only
+the page "Set up sending mail" after signing in, right after setup as well as later.
+
+The details are in a file `mail.local.php` in the installation folder, next to `index.php`. You create it yourself,
+via FTP or with your host's file manager. The website never shows or stores the password, and it is not in the
+database. The file is **not** part of tokenlore, so an update (via ZIP or Git) never overwrites it.
+
+**Step 1: Choose a mailbox.** The easiest way is a mailbox just for this, such as `tokenlore@example.com`; you create
+it in your host's control panel (in Plesk under "Mail"). Note its password.
+
+**Step 2: Create the file.** On your computer, create a text file named `mail.local.php` with this content. The page
+"Set up sending mail" shows the same template, with comments in your language, in three steps: "Copy the template",
+"Enter your values", "Upload and check". "Copy template" below the template copies it; the button then shows "✓ Copied"
+until you reload the page, and you can click it again at any time. If copying doesn't work, the button goes back to
+"Copy template" and the template is selected, so you can copy it with Ctrl+C (Mac: ⌘C).
+
+```php
+<?php
+// Mail settings for tokenlore. Replace the example values right of => with your mailbox data.
+// <?php must stay in the first line, or a browser can show this file, password included.
+// Keep the quotes ' and the comma at the end of each line.
+return [
+    'transport'  => 'smtp',                          // keep it: sending through your mailbox
+    'host'       => 'mail.example.com',              // outgoing mail server (SMTP) of the host
+    'port'       => 587,                             // 587, else 465 – your host tells you
+    'encryption' => 'starttls',                      // 'starttls' for 587, 'tls' (SSL) for 465
+    'username'   => 'tokenlore@example.com',         // mailbox user name, often the address
+    'password'   => 'your-password',                 // password of the mailbox
+    'from'       => 'tokenlore-noreply@example.com', // sender; no real mailbox needed
+    'bounce_to'  => 'tokenlore@example.com',         // your mailbox, for undeliverable mails
+];
+```
+
+Replace the example values to the right of `=>` (green on the page) with your own. You find the details for server,
+port, username and password at your host, in the mail settings, often in the guide for setting up a mail program.
+Everything after `//` is only explanation and can stay. This is what the fields mean:
+
+| Field | What goes in |
+|---|---|
+| `transport` | `'smtp'`. Use `'mail'` only in the case described below. |
+| `host` | The name of the outgoing mail server, without `https://` and without a port. |
+| `port` | `587` (together with `'starttls'`) or `465` (together with `'tls'`). |
+| `encryption` | `'starttls'` or `'tls'` (hosts often call it "SSL"). tokenlore always sends encrypted and checks the mail server's certificate. |
+| `username` | The username of the mailbox, usually the whole email address. |
+| `password` | The password of the mailbox. |
+| `from` | The sender the recipients see ("From"). This may be an address that doesn't exist, such as `tokenlore-noreply@example.com`, see "A sender without replies" below. If your mail server refuses it, enter the address of the mailbox. |
+| `bounce_to` | The address of a real mailbox, usually the same as `username`. Reports about mails that couldn't be delivered (for example to a misspelled address) go there. Required, also with `'mail'`. |
+
+Keep the quotes and the comma at the end of each line. `<?php` must stand at the very beginning of the file, with
+nothing before it, not even an empty line. **Without `<?php` at the beginning, the web server can show the whole file
+to anyone who opens its address, including your mailbox password.** Save the file as plain text (for example with
+Windows Notepad).
+
+**Example for a mailbox at a Plesk host.** For the mailbox `tokenlore@example.com` on the domain `example.com`:
+`host` is the name of your domain (`example.com`) or the mail server name your host gives in its help pages, `port`
+`587` with `'starttls'` (or `465` with `'tls'`), `username` and `bounce_to` both `tokenlore@example.com`, `from`
+`tokenlore-noreply@example.com` (or `tokenlore@example.com` if your mail server refuses the other sender). Don't use
+`localhost` as `host`, even if the server runs on the same machine: the mail server's certificate is issued for your
+domain name, so tokenlore reports "certificate invalid" for `localhost`.
+
+**Step 3: Upload and check.** Upload the file via FTP or with your host's file manager into the installation folder,
+where `index.php` is, and click "Check again" on the page "Set up sending mail". The server then signs in to the mail
+server without sending a mail; the state of the file shows in step 3, next to the button. If something is wrong, the page names the field or the line in the file,
+or the reason in plain words: no connection (check `host` and `port`), sign-in refused (check `username` and
+`password`), certificate invalid, encryption didn't work (port and encryption swapped), mail server answers too slowly,
+or the answer of the mail server. It never shows the password.
+
+**Sending with `'mail'` instead of SMTP.** With `'transport' => 'mail'` the web server sends through PHP's function
+`mail()`; then `host`, `port`, `encryption`, `username` and `password` are not needed, only `from` and `bounce_to`. This
+works only if PHP on your web hosting runs with PHP-FPM or LiteSpeed; otherwise the page "Set up sending mail" says so and advises
+`'smtp'`. The check then only shows that `mail()` is available; whether mails arrive, only the first mail shows. With
+`'mail'`, invitations and test mails go out while you wait on the page; if your host's mail program is slow, the page
+waits without a time limit. With SMTP it gives up after at most 20 seconds. If in doubt, use SMTP.
+
+**A sender without replies.** `from` is only what the recipients see. It may be an address that doesn't exist, such
+as `tokenlore-noreply@example.com`, if your mail server allows a sender other than the mailbox. Then nobody fills your
+mailbox with replies: anyone who replies gets an error message back. Every mail is also marked as sent automatically, so
+out-of-office replies and similar automatic answers don't come. `bounce_to` must be a real mailbox: reports about mails
+that couldn't be delivered go there. Whether your mail server accepts the other sender, the first real mail shows (the
+code for confirming your address, or the test mail under "Settings", tab "Server"; the check with "Check again" sends
+no mail). If it refuses, that mail fails with the answer of the mail server. Then enter
+the address of the mailbox as `from`, upload the file again and click "Check again".
+
+**Changing the details later.** Change the file and upload it again. Until "Check again" has worked with the new
+details, the admin sees only the page "Set up sending mail", and members see a note that the admin is setting up
+sending mail. If you change only `bounce_to`, sending stays set up and no "Check again" is needed. Signing in, pairing
+and the plugins' deliveries keep working all the time.
+
+**As admin** you see under "Settings", tab "Server", "Sending mail" whether sending is set up, with method, server,
+port, encryption, sender and return address (`bounce_to`; never username or password), and "Send test mail" to your own
+address. If a mail fails, the notice "Sending mail is failing" with the reason and the time appears at the top of every
+page, until a mail goes out again. Mails that failed don't count against the [limits for codes](#limits-for-mails).
+
+**Protection of the file.** The `.htaccess` in the installation folder locks `mail.local.php` and copies of it such
+as `mail.local.php.bak` or `mail.local.php~`. With nginx without Apache, add the rule from
+[option B in section 3](#nginx). Still, don't leave copies of the file in the web folder.
 
 ### Installing and updating via Git at your host
 
@@ -150,7 +253,8 @@ your web server reads it.
 Automatic deployment of each new version would need a webhook in tokenlore's GitHub repository, which only its
 maintainers can set up. So fetch new versions yourself ([section 5](#5-updates)).
 
-The database, backups and `config.local.php` are not part of the repository, so deploying should leave them untouched.
+The database, backups, `config.local.php` and `mail.local.php` are not part of the repository, so deploying should
+leave them untouched.
 Still, back up the data folder before the first deployment and before every update ([section 5](#5-updates)),
 especially when you switch from a ZIP installation to Git.
 
@@ -231,11 +335,25 @@ the prefix):
 ```nginx
 location ^~ /tokenlore/data/ { return 404; }
 location ^~ /tokenlore/app/  { return 404; }
+location ^~ /tokenlore/mail.local.php   { return 404; }
+location ^~ /tokenlore/config.local.php { return 404; }
 location ~* \.(sqlite3?|db)(-wal|-shm|-journal)?$ { return 404; }
+location ~ /(mail|config)\.local\.php { return 404; }
 ```
 
+The lines with `mail.local.php` and `config.local.php` lock the file with the password of your mailbox
+([sending mail](#sending-mail)), `config.local.php` and copies of both next to `index.php`, such as
+`mail.local.php.bak`. Thanks to `^~` they work no matter where your nginx configuration has its rule for PHP files,
+above or below these lines. The last line also locks copies in other folders, but copies whose name ends in `.php`
+only if it stands above your PHP rule. So don't keep copies of these files in other folders.
+
 If you are not familiar with this, ask your host or use option A. Afterwards check on the setup page or in your browser
-that `https://example.com/tokenlore/data/index.html` is **no longer** reachable (it should return 404 or 403).
+that `https://example.com/tokenlore/data/index.html` and `https://example.com/tokenlore/mail.local.php` are **no
+longer** reachable (they should return 404 or 403).
+
+If `mail.local.php` shows anything other than 404 or 403, even an empty page, check that the line for it starts with
+`location ^~` and has your folder in it (`/tokenlore/` in the example, nothing in the root folder). **Without that
+line, nginx can show the whole file, including your mailbox password,** if `<?php` is missing at its beginning.
 
 ### Password protection for the website (optional)
 
@@ -420,7 +538,8 @@ rewrite rules don't work, it contains `/index.php`. That is correct too.
 
 **For testing:** the plugin only connects via HTTPS. On `http://localhost` you can therefore try out the server itself,
 but not pair it with the real plugin. Test pairing on your real web hosting: after pairing, your device and, shortly
-after, the first numbers should appear under "Settings", tab "Devices & accounts".
+after, the first numbers should appear under "Settings", tab "Devices & accounts". Until an account has its first
+numbers, its overview shows only a welcome sentence; the charts appear with the first delivery.
 
 ### One computer stays one device
 
@@ -525,8 +644,15 @@ version is listed in `CHANGELOG.md`.
    overwrite the existing files. **Don't upload the folder `data/` with it** (deselect it in the FTP program or choose
    "Skip" when asked). It only contains the two lock files `data/.htaccess` and `data/index.html` anyway. If your FTP
    program does upload it, exactly these two files get replaced, **never your data**: the ZIP contains no database, no
-   backup and no `config.local.php`.
+   backup, no `config.local.php` and no `mail.local.php`.
 5. Open the website once in your browser. On this first visit the server brings the database up to date **by itself**.
+
+**Sending mail after an update.** If the installation folder has no valid `mail.local.php` after an update, first create
+the file for sending mail: as admin you see only the page "Set up sending mail" with a template and "Check again"
+([sending mail](#sending-mail)). After that, every account confirms its email address once on the page "Your email
+address", the admin first. Until the admin has set up sending mail, members see only a note that the admin is setting it
+up. The plugins keep sending the whole time, and signing in keeps working. Invitation links and reset links created
+before such an update no longer work; invite people again by mail ([section 6](#6-team)).
 
 **Backups happen automatically.** If the database structure has to change, the server first puts a copy into the data
 folder: `backup-<old version>-<time>-<random characters>.sqlite`. The five newest stay, older ones are deleted. If
@@ -558,69 +684,149 @@ On the next visit the server brings the restored database up to date by itself.
 An installation works like a team account at Claude: there are several accounts, and the admin sees the team's usage
 data. If you use tokenlore alone, the first account you created during setup is enough.
 
+**Signing in.** On the sign-in page, every account signs in with its username or its email address (upper and lower
+case don't matter for the address) and its password. A new address counts only once its code has been typed in. Ten
+wrong passwords lock an account for 15 minutes; meanwhile the sign-in page answers exactly as for a wrong password.
+
 **Roles**
 
-- **Admin:** there is exactly one. The admin sees all of the team's numbers, invites members, creates password reset
-  links, blocks accounts and changes the server settings (address, certificate, proxy). The first account is the admin.
-  Nobody can block the admin, and nobody resets the admin's password: the admin changes it themselves or uses
-  [emergency access](#7-emergency-access).
+- **Admin:** there is exactly one. The admin sees all of the team's numbers, invites members by mail, sets or changes
+  a member's email address, blocks accounts and changes the server settings (address, certificate, proxy, sending
+  mail). The first account is the admin. Nobody can block the admin. Like every account, the admin resets a forgotten
+  password with "Forgot your password?"; if that doesn't help, [emergency access](#7-emergency-access) does.
 - **Member:** sees only their own numbers and pairs their own devices.
 
 **Where?** As admin you find the group "Team" in the menu. "Overview" shows each member's statistics and the total for
 the team. Under "Members" you invite new members and manage the existing ones.
 
-**Inviting someone.** Under "Members", click **"Invite"**. A note is optional and only for you, e.g. "Anna", so you
-recognise the invitation. The invited person chooses their own username and password. Click "Create link"; the page
-then shows a **link** and a **code** with 6 digits, both only this once. Pass them on by two different routes, for
-example the link by email and the code by phone or messenger: someone who has only the link gets nowhere. The invited
-person opens the link, enters the code, chooses a username and password (at least 12 characters) and is then signed in
-as a member.
+### Email addresses
 
-- An invitation is valid for **7 days** and is used up after 5 wrong codes.
-- Until it is redeemed, it is listed under "Invited" with its note and expiry date. "Create new link" makes the old
-  link invalid and gives you a new one with the full validity period; "Withdraw" makes it invalid.
-- An invitation that expired, was used up by wrong codes or was withdrawn stays listed there for 7 more days with the
-  reason, then it disappears. Once redeemed, only the new account appears in the list.
+Every account needs a confirmed email address; codes for "Forgot your password?" and notices go there. After signing
+in, an account without one sees only the page "Your email address": enter the address, click "Send code" and type in
+the code from the mail. Only then does the website open. If the admin has set an address for the account, it is
+already filled in. "Send a new code" sends another code to the same address, "Different address" lets you correct it.
 
-**Forgotten password?** A member asks you for a link. In their row, click **"Reset password"**. You again get a link
-and a code, pass both on by two routes, and the member uses them to choose a new password. You never see or choose a
-password in this process. Afterwards the member is signed out everywhere and signed in again in the browser with the
-link; their paired devices keep sending.
+- A code has 8 characters, letters and digits, shown like `ABCD-EFGH`; upper and lower case, hyphen and spaces don't
+  matter when typing. It is valid for **15 minutes** and is used up after 5 wrong attempts. A new code replaces the
+  previous one.
+- **Changing your own address:** under "Settings", tab "Security", "Email address", "Change address …", with your
+  current password. A code
+  goes to the new address; the new address only counts once you have typed in the code, until then the old one stays.
+  Afterwards the old address gets the notice "Your tokenlore address was changed".
+- **Setting a member's address (admin):** on the member's card, "Set address …" or "Change address …", for example if
+  the member has no address or can no longer get into their mailbox. The new address works for "Forgot your password?"
+  right away and counts as confirmed with the first code redeemed there. The old address, if there was one, gets the
+  notice. Your own address as admin you change only under "Settings", tab "Security".
+- An address belongs to at most one account.
 
-- A reset link is valid for **24 hours** and is used up after 5 wrong codes. A new link for the same account replaces
-  the old one.
-- While a link is open, the row shows it with "Create new link" and "Withdraw". The row also shows when the member
-  last reset a password.
-- Blocked accounts get no link. Blocking makes open links invalid.
+### Inviting someone
 
-If someone opens an invalid link, the page says: "This link is no longer valid. Please ask the admin for a new one."
+Under "Members", click **"Invite"**, enter the email address and choose the language of the mail (German or English;
+the language of the page is preselected). "Next" shows the address once more to check; "Send invitation" sends the
+mail. The mail contains a link, your server's address and three steps: open the link and choose a username and
+password, install the plugin in Claude Code (`/plugin marketplace add tokenlore/tokenlore` and
+`/plugin install tokenlore@tokenlore`), then open "Add a device" in tokenlore.
 
-**Handing over the admin role.** A member's row has "Hand over admin role …". To confirm, you type their username.
+The invited person opens the link, sees the invited address and chooses a username (3 to 32 characters: a to z,
+digits, dot, underscore and hyphen) and a password (at least 12 characters), then clicks "Create account". After that
+they are signed in as a member, their address counts as confirmed, and the page "Add a device" opens. If someone is
+already signed in in that browser, the page says that creating the account ends that sign-in; to avoid that, open the
+link in a private window.
+
+- An invitation is valid for **7 days** and works only once.
+- Until it is redeemed, it is listed under "Invited" with address and expiry date. "Send again" sends a new link in the
+  language chosen when inviting; the old link no longer works. "Withdraw" makes the invitation invalid.
+- An invitation that expired or was withdrawn stays listed for 7 more days, then it disappears; until then you can
+  still send it again. If its address has meanwhile been given to an account, it shows "address already in use" and
+  can't be sent again. Once redeemed, only the new account appears in the list.
+- "Invite" refuses an address that already belongs to an account (also your own) and an address with an open
+  invitation; for that one, use "Send again".
+- If the mail cannot be sent, there is no invitation, and the page shows the reason. If "Send again" fails, the old
+  link no longer works anyway; the invitation stays open, and you can send it again.
+
+If someone opens an invalid link, the page says: "This invitation is no longer valid. Ask the admin to send it again."
+
+### Forgot your password?
+
+Every account that is not blocked can choose a new password itself, the admin included. You never see or choose
+someone else's password.
+
+1. On the sign-in page, click **"Forgot your password?"**, enter the email address of the account and click "Send
+   code". The page always gives the same answer, whether an account with this address exists or not.
+2. A code goes to the account's address (confirmed, or set by the admin). Type it in on the same page and click
+   "Check code". Every wrong code counts as a failed attempt, including one that is too short or too long; after 5 the
+   code is used up. No code yet, or it has expired? "Send a new code" sends another one, at most once a minute; the
+   new code replaces the old one.
+3. Only after the check, the field for the new password appears. Choose one (at least 12 characters) and click "Set
+   password". If the code has expired or was replaced by a newer one in the meantime, the page goes back to the code.
+4. You are signed in. All other sign-ins of the account end, a lock after too many wrong passwords is lifted, and the
+   address gets the notice "Your tokenlore password was changed". Paired devices keep sending.
+
+The admin sees on the member's card when the member last reset a password. A member without an address asks the admin
+to set one. Blocking an account makes its open codes invalid.
+
+The mails for "Forgot your password?" name your server's address only if it is stored as "Public address" under
+"Settings", tab "Server" (only `https://` addresses can be stored). Without it the mails name no server address. The
+server never takes the address for these mails from the request, so a stranger cannot slip a different address into
+them.
+
+### Limits for mails
+
+So that nobody can flood a mailbox or your server with codes, the server sends only within these limits:
+
+| What | Limit |
+|---|---|
+| Codes for "Forgot your password?" | per account at most 1 a minute and 5 a day |
+| Codes for confirming an address | per account at most 1 a minute and 5 a day |
+| All code mails of the server together | at most 20 an hour |
+| Requests per IP address | like signing in; beyond that the page says "Too many requests" (error 429) |
+
+When a limit is reached, no mail goes out. For "Forgot your password?" the answer on the page stays the same; when
+confirming your own address, the page names the waiting time. Mails that failed don't count against the limits per
+account and of the server, so wrong mail settings cannot lock you out.
+
+### Managing members
+
+**The page "Members".** Every account and every invitation is a card of its own, grouped under "Admin", "Invited",
+"Members" and "Blocked" (the blocked ones fold out). An open invitation has "Send again" and "Withdraw" side by side. A member's card opens with a
+click and shows the actions.
+
+**Handing over the admin role.** A member's card has "Hand over admin role …". To confirm, you type their username.
 After that they are the admin, and you are a member. You only get the role back if they hand it back to you or you use
 [emergency access](#7-emergency-access) (which needs access to the data folder via FTP).
 
 **Blocking.** "Block …" signs the member out everywhere; their devices cannot send. "Unblock" lifts this.
 
-**Changing the username.** Every account changes its own username under "Settings", tab "General", with the account's
-password. After that only the new name works for signing in; numbers, devices and sign-ins stay. Nobody changes
-someone else's username. Every account changes its own password under "Settings", tab "Security".
+**Changing the username.** Every account changes its own username under "Settings", tab "Security", "Change username
+…", with the account's password. After that you sign in with the new name or, if the account has one, your email
+address; the old name doesn't work. Numbers, devices and sign-ins stay. Nobody changes someone else's username. Every account changes its own
+password under "Settings", tab "Security", "Change password …".
 
-You find the server settings under "Settings" in the tab "Server", which only the admin sees. At the top it shows under
-"Plugin signatures" whether the PHP extension `sodium` is turned on; if it is missing, it says where to turn it on. At
-the very bottom, "Fast statistics" shows whether the totals for the statistics are complete ([section 5](#5-updates));
-there you can have them recalculated.
+**Settings.** Every setting shows its current value. Its form opens only with its "Change …" button (for example
+"Change username …", "Change address …", "Change password …") and closes with "Cancel".
 
 **Tell members.** Tell every member **beforehand** that the admin can see their usage data. Visible is only what the
 plugin sends anyway: numbers and metadata such as times, models, tool names and devices, never content (depending on
-the email level chosen for the device, also the email address of the Claude account). Members see a clear notice about
-this in their own account: "The admin of this installation can see your usage data."
+the email level chosen for the device, also the email address of the Claude account). Besides that, the admin sees the
+email address of each tokenlore account in the list of members. Members see a clear notice about this in their own
+account: "The admin of this installation can see your usage data."
+
+### Server settings
+
+You find the server settings under "Settings" in the tab "Server", which only the admin sees. Each setting with a form
+shows its value and opens its form with its own button ("Change address …", "Change …", "Add certificate …" or "Change
+certificate …"); "Save" saves only this setting. At the top it shows under
+"Plugin signatures" whether the PHP extension `sodium` is turned on; if it is missing, it says where to turn it on. At
+the very bottom, "Fast statistics" shows whether the totals for the statistics are complete ([section 5](#5-updates));
+there you can have them recalculated.
 
 ---
 
 ## 7. Emergency access
 
-If the admin can no longer get in (forgotten password), you get back in with access to the data folder via FTP.
-Without this access it deliberately doesn't work.
+If the admin can no longer get in, first try "Forgot your password?" on the sign-in page ([section 6](#forgot-your-password)).
+If that doesn't help (no access to the mailbox, sending mail broken), you get back in with access to the data folder
+via FTP. Without this access it deliberately doesn't work.
 
 1. Open the sign-in page and click **"Locked out as admin?"**. You land on the page "Emergency access".
 2. Click **"Show code"**. The page shows a code and the file name `reset-admin.txt`. The code appears only on this
@@ -631,12 +837,16 @@ Without this access it deliberately doesn't work.
    - The file must be **new**: its modification date must not be older than one hour. Some FTP programs keep the date
      from your computer, so save the file again right before uploading.
    - If it doesn't work, check that your computer's clock is roughly right.
-4. Click **"The file is in place"**. Then enter the **username** of the account that should become admin (the name it
-   signs in with) and a **new password** (at least 12 characters), and click "Reset access".
+4. Click **"Check file"**. If the file is missing or does not match, the page says so and shows no further fields.
+   Once the check passes, enter the **username or email address** of the account that should become admin and a
+   **new password** (at least 12 characters), and click "Reset access".
 
 The server replaces the password, makes the account the only admin, lifts any block, signs it out everywhere and then
-deletes the file and the code. The account that was admin until then becomes a member. Open reset links of the new
-admin become invalid. Then you sign in as usual.
+deletes the file and the code. The account that was admin until then becomes a member. The page names the account
+by its username and, if it has one, its email address. Then you sign in as usual, with your username or, if the account
+has one, your email address.
+Emergency access works without sending mail; if sending mail is not set up, you then see the page "Set up sending mail"
+([section 2](#sending-mail)).
 
 **Security:** code and file are valid for at most **one hour**, after which both are deleted. Without write access to
 the data folder nobody can create the file. So a stranger cannot abuse the process, not even with a leftover file,
@@ -669,6 +879,17 @@ tokenlore is meant for private use, i.e. for you and a small circle. That is del
 - **Not built for large teams.** The server is meant for a few people and devices. There is no check that usage data
   is genuine and no leaderboard.
 - **No automatic update** ([section 5](#5-updates)).
+- **Without PHP-FPM or LiteSpeed, "Forgot your password?" keeps PHP busy for 5 seconds.** So that the duration of
+  the answer gives nothing away, the server sends code mails only after the answer. If PHP can finish the request
+  before that (PHP-FPM or LiteSpeed), the request ends right away. Otherwise every request for "Forgot your password?"
+  and for a code to confirm an address takes 5 seconds in a PHP process, although the browser already has its answer;
+  an SMTP send stops after 4 seconds there. Many such requests at once can keep the PHP processes of a small web
+  hosting busy; the limit per IP address slows down a single sender.
+- **With `'mail'` as method, the admin waits for slow mail programs.** Invitations and test mails go out while the page
+  waits. With SMTP that takes at most 20 seconds; with PHP's `mail()` it has no time limit ([sending mail](#sending-mail)).
+- **The server's limit for code mails can be used up from outside.** Someone who knows several addresses of your team
+  can request codes for them until the server reaches 20 code mails an hour ([limits](#limits-for-mails)); for the rest
+  of that hour nobody gets a code. They don't get into any account this way.
 - **A newly set up server means new devices.** The plugin recognises a server by its identifier, which is created
   once when the server is set up and is stored in the database. If you move to another address with your data folder,
   every computer stays its previous device after pairing again. If you set the server up from scratch, every computer
@@ -724,12 +945,34 @@ Enter the line exactly as the page shows it. When copying from some programs, li
 browser. If you have your own certificate, store the CA under "Settings", tab "Server", "Certificate of your own CA",
 and pair with the line the website shows afterwards (with `--ca`).
 
-**"Too many attempts" (error 429).** Wait a few seconds to minutes and try again. Sign-in, pairing, invitation and
-reset links, and emergency access have a brake against guessing.
+**"Too many attempts" (error 429).** Wait a few seconds to minutes and try again. Sign-in, pairing, invitation links,
+"Forgot your password?", codes for email addresses and emergency access have a brake against guessing.
 
-**An account is locked after too many failed attempts.** Ten wrong passwords lock an account for 15 minutes. Wait, or
-ask the admin for a reset link ("Team", "Members", "Reset password"). A new password via the link lifts the lock. If the
-admin is locked out, [emergency access](#7-emergency-access) also helps.
+**An account is locked after too many failed attempts.** Ten wrong passwords lock an account for 15 minutes. The
+sign-in page then shows the same message as for a wrong password, even with the right password. Wait, or
+use "Forgot your password?" on the sign-in page ([section 6](#forgot-your-password)). A new password with the code lifts
+the lock. If the admin is locked out and gets no mail, [emergency access](#7-emergency-access) helps.
+
+**The page "Set up sending mail" reports a problem with sending mail.** The message names the field
+or line in `mail.local.php`, or the reason. "PHP error in line …": usually a comma, a quote or a bracket is missing
+there or in the line before. "prints text when it is read": `<?php` is missing at the very beginning, or something
+comes before it. "No connection": check `host` and `port`. "refused the sign-in": check `username` (usually the whole
+address) and `password`. "certificate is invalid": enter as `host` the name the certificate is issued for, usually your
+domain name instead of `localhost`. "Encryption … didn't work": use 587 with `'starttls'` or 465 with `'tls'`. "'mail'
+as transport … PHP-FPM or LiteSpeed": use `'smtp'`. Details in [sending mail](#sending-mail).
+
+**Mails don't arrive.** As admin, look at the top of the page: "Sending mail is failing" names the reason and the
+answer of the mail server. Under "Settings", tab "Server", "Send test mail" sends a mail to your own address. If the
+test mail doesn't arrive either, look in the spam folder. "refuses the return address (bounce_to)": enter the address
+of the mailbox you sign in with as `bounce_to`. If the mail fails with another answer of the mail server and `from` is
+not the address of the mailbox, enter the address of the mailbox as `from`, upload the file again and click "Check
+again". With `'mail'` as method, only your host knows
+what happened to the mail; switch to `'smtp'`. If the test mail arrives but a member gets no code, the address of the
+account may be wrong (the admin can correct it on the member's card), or a [limit](#limits-for-mails) has been reached.
+
+**Members only see "Just a moment" after signing in.** The admin has not set up sending mail, or changed a field
+other than `bounce_to` in `mail.local.php` without "Check again". As admin, sign in and follow the page "Set up sending
+mail".
 
 **The website shows "Internal error" ("Interner Fehler" if your browser prefers German), and the error log says
 "More than one database in the data folder".** There must be only **one** file `tokenlore-*.sqlite` in the

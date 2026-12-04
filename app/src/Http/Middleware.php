@@ -15,18 +15,23 @@ use Tokenlore\Util\MediaType;
 final class Middleware
 {
     private readonly Closure $clock;
+    private readonly ?Closure $duty;
 
     /**
      * @param (callable(): int)|null $clock Unix-Sekunden (Standard: time())
      * @param bool $trustProxy X-Forwarded-For auswerten (Server-Einstellung „Hinter einem Proxy“)
+     * @param (callable(int): ?string)|null $duty Pflicht, die für das Konto gerade greift (Email\Duty::of: Code oder
+     *        null); null: keine Pflicht (Tests ohne Mailversand)
      */
     public function __construct(
         private readonly SessionResolver $sessions,
         private readonly RateLimiter $limiter,
         ?callable $clock = null,
         private readonly bool $trustProxy = false,
+        ?callable $duty = null,
     ) {
         $this->clock = $clock === null ? time(...) : Closure::fromCallable($clock);
+        $this->duty = $duty === null ? null : Closure::fromCallable($duty);
     }
 
     /** Setzt die Schichten um den Handler; $layers[0] ist die äußerste. */
@@ -65,7 +70,7 @@ final class Middleware
 
     /**
      * Begrenzt je Client-IP (IPv6 je /64, zusätzlich gesammelt je /48); läuft vor jeder teuren Arbeit.
-     * $bucket: ein Name aus Limits::PER_IP (login, pair, recovery, link, ca, info, session, ingest_ip). Bei Ablehnung 429
+     * $bucket: ein Name aus Limits::PER_IP (login, pair, recovery, link, forgot, ca, info, session, ingest_ip). Bei Ablehnung 429
      * mit Retry-After.
      */
     public function limitIp(string $bucket): Closure
@@ -82,10 +87,13 @@ final class Middleware
      * Prüft das Sitzungs-Cookie (SessionCookie; fehlt es oder kommt es doppelt vor: 401; Form zuerst, ohne
      * Datenbank) und legt uid, csrf und role als Request-Attribute ab. Wie im Go-Server steht die
      * Sitzungs-Grenze je IP davor: 429 oder 401.
+     *
+     * Danach die Pflicht (Email\Duty): Greift für das Konto eine, die nicht in $allowed steht, 403 mit ihrem Code. Jeder
+     * Endpunkt mit Sitzung ist also gesperrt, solange er die Pflicht nicht ausdrücklich zulässt.
      */
-    public function requireSession(): Closure
+    public function requireSession(string ...$allowed): Closure
     {
-        return fn(callable $next): Closure => function (Request $r, array $p) use ($next): Response {
+        return fn(callable $next): Closure => function (Request $r, array $p) use ($next, $allowed): Response {
             if (!$this->ipAllowed($r, 'session')) {
                 return $this->tooMany('session');
             }
@@ -96,6 +104,10 @@ final class Middleware
             $user = $this->sessions->user($token, ($this->clock)());
             if ($user === null) {
                 return ErrorCode::response(401, 'not_logged_in');
+            }
+            $duty = $this->duty === null ? null : ($this->duty)($user['uid']);
+            if ($duty !== null && !in_array($duty, $allowed, true)) {
+                return ErrorCode::response(403, $duty);
             }
             return $next($this->withIp($r)->withAttr('uid', $user['uid'])->withAttr('csrf', $user['csrf'])->withAttr('role', $user['role']), $p);
         };

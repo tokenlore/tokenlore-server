@@ -7,12 +7,13 @@ namespace Tokenlore\Team;
 use PDO;
 use Tokenlore\Auth\AuthError;
 use Tokenlore\Db\Database;
+use Tokenlore\Email\Codes;
 
 // Mitgliederliste und die Änderungen, die „genau ein Admin“ berühren: Rolle übergeben und sperren. Die Datenbank
 // lässt höchstens einen Admin zu (Index users_one_admin, Umstellung 0007); dass es mindestens einer bleibt, sichert
 // dieser Code: Sperren trifft den Admin nie, und die Übergabe stuft in einer Transaktion herab und hoch. Wer gesperrt
-// oder Admin wird, verliert in derselben Transaktion seine Links zum Zurücksetzen (Links::dropResets). Entsperren macht
-// Users; Konten entstehen über Einladungen (Links).
+// wird, verliert in derselben Transaktion seine Codes per Mail (Email\Codes::drop). Entsperren macht Users; Konten
+// entstehen über Einladungen (Links).
 final class Members
 {
     public function __construct(private readonly Database $db)
@@ -21,14 +22,16 @@ final class Members
 
     /**
      * Alle Konten für die Verwaltung, nach ID. devices zählt die nicht widerrufenen Geräte, last_seen_at ist
-     * die letzte Datenlieferung irgendeines Geräts, password_reset_at das letzte Einlösen eines Links zum Zurücksetzen.
+     * die letzte Datenlieferung irgendeines Geräts, password_reset_at das letzte Zurücksetzen des Passworts (früher per
+     * Link vom Admin, heute per Code aus „Passwort vergessen?“).
+     * email: die Adresse des Kontos (bestätigt oder vom Admin gesetzt), email_confirmed: ob bestätigt.
      * Zeiten als RFC 3339 in UTC.
      *
-     * @return list<array{id:int,username:string,role:string,disabled:bool,created_at:string,devices:int,last_seen_at:?string,password_reset_at:?string}>
+     * @return list<array{id:int,username:string,role:string,disabled:bool,created_at:string,devices:int,last_seen_at:?string,password_reset_at:?string,email:?string,email_confirmed:bool}>
      */
     public function list(): array
     {
-        $rows = $this->db->pdo()->query('select u.id, u.username, u.role, u.disabled_at, u.created_at, u.password_reset_at,
+        $rows = $this->db->pdo()->query('select u.id, u.username, u.role, u.disabled_at, u.created_at, u.password_reset_at, u.email, u.email_confirmed,
                 (select count(*) from devices d where d.user_id = u.id and d.revoked_at is null) as devices,
                 (select max(d.last_seen_at) from devices d where d.user_id = u.id) as last_seen_at
             from users u order by u.id')->fetchAll();
@@ -43,6 +46,8 @@ final class Members
                 'devices' => (int) $row['devices'],
                 'last_seen_at' => $row['last_seen_at'] === null ? null : self::iso((int) $row['last_seen_at']),
                 'password_reset_at' => $row['password_reset_at'] === null ? null : self::iso((int) $row['password_reset_at']),
+                'email' => $row['email'] === null ? null : (string) $row['email'],
+                'email_confirmed' => (int) $row['email_confirmed'] === 1,
             ];
         }
         return $out;
@@ -64,7 +69,7 @@ final class Members
     /**
      * Übergibt die Admin-Rolle von $from an $to: danach ist $to Admin und $from Mitglied, in einer Transaktion (nie
      * null oder zwei Admins). $username muss genau der Benutzername von $to sein (Bestätigung). Die Sitzungen bleiben:
-     * die Rolle liest die Middleware bei jeder Anfrage neu. Offene Links zum Zurücksetzen von $to gelten danach nicht mehr.
+     * die Rolle liest die Middleware bei jeder Anfrage neu.
      * Fehler: AdminRuleError NOT_ADMIN, TARGET_IS_ADMIN, TARGET_DISABLED, NAME_MISMATCH; AuthError UNKNOWN_USER.
      */
     public function transfer(int $from, int $to, string $username): void
@@ -94,13 +99,12 @@ final class Members
             // Erst herab, dann hoch: der Index users_one_admin prüft jede Anweisung einzeln.
             $pdo->prepare("update users set role = 'member' where id = ?")->execute([$from]);
             $pdo->prepare("update users set role = 'admin' where id = ?")->execute([$to]);
-            Links::dropResets($pdo, $to);
         });
     }
 
     /**
-     * Sperrt das Konto, beendet seine Sitzungen und löscht seine Links zum Zurücksetzen (ein erneutes Sperren behält den
-     * ersten Zeitpunkt). Fehler: AuthError UNKNOWN_USER, AdminRuleError ADMIN_PROTECTED beim Admin.
+     * Sperrt das Konto, beendet seine Sitzungen und löscht seine Codes per Mail (Email\Codes); ein erneutes Sperren
+     * behält den ersten Zeitpunkt. Fehler: AuthError UNKNOWN_USER, AdminRuleError ADMIN_PROTECTED beim Admin.
      */
     public function disable(int $id, ?int $now = null): void
     {
@@ -117,7 +121,7 @@ final class Members
             }
             $pdo->prepare('update users set disabled_at = coalesce(disabled_at, ?) where id = ?')->execute([$now, $id]);
             $pdo->prepare('delete from web_sessions where user_id = ?')->execute([$id]);
-            Links::dropResets($pdo, $id);
+            Codes::drop($pdo, $id);
         });
     }
 

@@ -4,6 +4,42 @@ What changes for you as an operator, per version. Format follows [Keep a Changel
 
 ## Unreleased
 
+## 0.8.0 – 2026-12-04
+
+### Added
+
+- **After the update, first create the file for sending mail.** tokenlore sends invitations, codes and notices by mail, and sending mail is required. Create `mail.local.php` next to `index.php` with the details of a mailbox (SMTP server, port 587 with STARTTLS or 465 with TLS, username, password, sender address and the return address `bounce_to`). As admin you see only the page "Set up sending mail" until "Check again" has worked: three steps, the template with a comment next to every field and the example values to replace in green, "Copy template" below it, and a short explanation of every field. Members see a note to wait. Your devices keep sending the whole time. Step by step: [docs/betrieb.md](docs/betrieb.md#sending-mail). <!-- doku-ok: Ziel liegt im veröffentlichten Stand -->
+- `mail.local.php` needs the field `bounce_to`: the address of your mailbox, where reports about mails that couldn't be delivered go. `from` is the sender your recipients see; it may be an address that doesn't exist, such as `tokenlore-noreply@…`, so replies don't fill your mailbox. If your mail server refuses that sender, the first mail fails with its answer; then you enter your mailbox address as `from`.
+- Every mail is marked as sent automatically (`Auto-Submitted`, `X-Auto-Response-Suppress`), so out-of-office replies and similar automatic answers don't come back.
+- PHP's `mail()` instead of SMTP works only if PHP on your hosting runs with PHP-FPM or LiteSpeed; otherwise the page says so, and you use SMTP. With `mail()`, invitations and test mails can keep you waiting if your host's mail program is slow.
+- On a new installation you create the admin account first, without `mail.local.php`; right after the first sign-in you set up sending mail on the page "Set up sending mail".
+- **Sign in with your username or your email address**, on the sign-in page and for emergency access. Upper and lower case don't matter for the address.
+- Every account needs a confirmed email address: after signing in, you enter it and type in a code from the mail. You change your address under Settings → Security with your password; the old address gets a notice.
+- **Invite by mail:** under "Members", "Invite", you enter only the address and the language of the mail (German or English). The mail has the link (valid 7 days, once), your server's address and short steps for setting up the plugin. The invited person chooses username and password and lands on "Add a device". Open invitations can be sent again or withdrawn. If someone is already signed in in that browser, the invitation page says that creating the account ends that sign-in.
+- **"Forgot your password?"** on the sign-in page: everyone, the admin included, gets a code by mail and chooses a new password on the same page, in three steps: address, code with "Check code", and only then the new password. "Send a new code" sends another code after a minute; every wrong code counts as a failed attempt, also one that is too short or too long. Afterwards all other sign-ins end, and the address gets a notice. As admin you can set or change a member's address (for example if they lost their mailbox).
+- Wherever you choose a new password (invitation, "Forgot your password?", emergency access), you type it twice, so a typo doesn't lock you out.
+- Under Settings → Server, "Sending mail" shows whether sending is set up, with sender and return address (never username or password), and has "Send test mail". If a mail fails, you see "Sending mail is failing" with the reason at the top of every page until a mail goes out again.
+- Limits against floods of mails: per account a code for "Forgot your password?" and a code for confirming an address each at most once a minute and 5 a day, and at most 20 code mails an hour for the whole server.
+
+### Changed
+
+- Invitation links with a 6-digit code and the button "Reset password" are gone. Links from before the update no longer work; invite people again by mail.
+- Without PHP-FPM or LiteSpeed, every request for "Forgot your password?" and for a confirmation code keeps a PHP process busy for 5 seconds, so that the duration gives nothing away; your browser gets the answer right away.
+- The mails for "Forgot your password?" name your server's address only if it is stored as "Public address" under Settings → Server.
+- With Apache, `mail.local.php` and copies of `config.local.php` and `mail.local.php` (such as `.bak` or `~`) are locked. **If you run nginx without Apache, add the new lines for `mail.local.php` and `config.local.php` from the guide** ([option B](docs/betrieb.md#nginx)); otherwise nginx can deliver copies such as `mail.local.php.bak`, or the file itself if `<?php` is missing at its beginning, as text with your mailbox password. <!-- doku-ok: Ziel liegt im veröffentlichten Stand -->
+- The template for `mail.local.php` says in a comment that `<?php` must stay the very first line: without it, the web server can show the file with your mailbox password.
+- On the English website, the link in the headline reads "Add a device", like the page it opens.
+- An account locked after ten wrong passwords gets the same message on the sign-in page as for a wrong password, so nobody can tell from outside whether an address belongs to an account. The lock still lasts 15 minutes.
+- Emergency access: after "Check file" the page tells you if the file is missing or doesn't match, and asks for the account and the new password only once the file is right. Afterwards it names the username and, if the account has one, the email address you can sign in with.
+- The language switch in the header and the menu reads "DE" and "EN".
+- The overview of an account without any numbers yet shows only the welcome; the charts appear with the first delivery.
+- "Members": every account and every invitation is a card of its own; "Send again" and "Withdraw" sit side by side; "Invited" and "Members" show no count.
+- Settings in one column, without the card "Language and appearance" (language and mode are in the header). Every setting shows its value and opens its form only with "Change …", with "Cancel". Your username is under "Security", next to address, password and sessions.
+
+### Docs
+
+- The operations guide explains sending mail with a Plesk example, invitations by mail, "Forgot your password?", email addresses and limits, and what to do when mails don't arrive. It describes setup without sending mail, the new template, signing in with name or address and the settings with "Change …". The security notes and the privacy page describe which addresses, invitations and codes your server stores.
+
 ## 0.7.3 – 2026-12-02
 
 ### Changed

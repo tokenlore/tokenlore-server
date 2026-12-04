@@ -93,10 +93,29 @@ final class Users
         }
     }
 
-    /** @return array{id:int,username:string,role:string,disabled_at:?int,created_at:int}|null */
+    /**
+     * Bedingung und Wert, mit denen ein Konto zur Eingabe „Benutzername oder E-Mail“ gefunden wird (Anmeldung,
+     * Notfall-Zugang): Mit „@“ ist es eine Adresse, denn Benutzernamen enthalten nie eines (NAME_PATTERN). Die Adresse
+     * zählt ohne Rücksicht auf Groß- und Kleinschreibung und ohne Leerraum am Rand; nur users.email, nie
+     * email_pending (eine neue Adresse gilt erst nach dem Code). Der Benutzername bleibt exakt.
+     *
+     * @return array{0:string,1:string} SQL-Bedingung mit einem Platzhalter und der Wert dafür
+     */
+    public static function loginMatch(string $login): array
+    {
+        return str_contains($login, '@') ? ['email = ? collate nocase', trim($login)] : ['username = ?', $login];
+    }
+
+    /**
+     * email: Adresse des Kontos (bestätigt oder vom Admin gesetzt), email_pending: neue eigene Adresse, an die ein Code
+     * unterwegs ist (Email\Addresses).
+     *
+     * @return array{id:int,username:string,role:string,disabled_at:?int,created_at:int,email:?string,email_confirmed:bool,email_pending:?string}|null
+     */
     public function byId(int $id): ?array
     {
-        $st = $this->db->pdo()->prepare('select id, username, role, disabled_at, created_at from users where id = ?');
+        $st = $this->db->pdo()->prepare('select id, username, role, disabled_at, created_at, email, email_confirmed, email_pending
+            from users where id = ?');
         $st->execute([$id]);
         $row = $st->fetch();
         if ($row === false) {
@@ -108,6 +127,9 @@ final class Users
             'role' => (string) $row['role'],
             'disabled_at' => $row['disabled_at'] === null ? null : (int) $row['disabled_at'],
             'created_at' => (int) $row['created_at'],
+            'email' => $row['email'] === null ? null : (string) $row['email'],
+            'email_confirmed' => (int) $row['email_confirmed'] === 1,
+            'email_pending' => $row['email_pending'] === null ? null : (string) $row['email_pending'],
         ];
     }
 

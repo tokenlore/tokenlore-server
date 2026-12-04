@@ -1,0 +1,1 @@
+import{Dt as e,Et as t,mt as n}from"../chunks/vlzQd-3n.js";import{n as r}from"../chunks/C-XU5qcP.js";import{r as i}from"../chunks/lHjf9eHc.js";function a(a,o){e(o,!0),n(()=>{r(i(`/settings/server`),{replaceState:!0})}),t()}export{a as component};

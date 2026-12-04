@@ -12,22 +12,33 @@ use Tokenlore\Config\BaseUrl;
 use Tokenlore\Config\ServerSettings;
 use Tokenlore\Config\SettingError;
 use Tokenlore\Db\Database;
+use Tokenlore\Email\Duty;
 use Tokenlore\Http\Middleware;
 use Tokenlore\Http\ErrorCode;
 use Tokenlore\Http\Request;
 use Tokenlore\Http\Response;
+use Tokenlore\Http\PageText;
 use Tokenlore\Http\Router;
+use Tokenlore\Mail\MailConfigError;
+use Tokenlore\Mail\MailError;
+use Tokenlore\Mail\Mailer;
+use Tokenlore\Mail\MailFile;
+use Tokenlore\Mail\MailText;
 use Tokenlore\Stats\ParamError;
 use Tokenlore\Stats\Stats;
 use Tokenlore\Stats\Summaries;
+use Tokenlore\Email\AddressError;
 use Tokenlore\Team\AdminRuleError;
+use Tokenlore\Team\Invitations;
 use Tokenlore\Team\LinkError;
 use Tokenlore\Team\Links;
 use Tokenlore\Team\Members;
 
-// Routen für Admins unter /api/admin/: Mitglieder verwalten (einladen, Links zum Zurücksetzen, Rolle übergeben, sperren),
-// Team-Statistik und Server-Einstellungen. Ein Passwort für ein fremdes Konto legt der Admin nie fest, und Konten legt er
-// nicht direkt an: dafür gibt es die Links (Team\Links, eingelöst über LinkHandlers).
+// Routen für Admins unter /api/admin/: Mitglieder verwalten (per Mail einladen, Rolle übergeben, sperren), Team-Statistik,
+// Server-Einstellungen und Mailversand (Stand, „Erneut prüfen“, Testmail, Vorlage der Datei; die Angaben selbst stehen nur in
+// mail.local.php). Ein Passwort für ein fremdes Konto legt der Admin nie fest, und Konten legt er nicht direkt an: dafür
+// gibt es die Einladungen per Mail (Team\Invitations, eingelöst über LinkHandlers). Ein vergessenes Passwort setzt jedes
+// Konto selbst zurück („Passwort vergessen?“, PasswordHandlers).
 // Alle laufen über requireSession, requireCsrf und requireAdmin. Die Rolle kommt aus der Sitzungsprüfung, die
 // sie bei jeder Anfrage frisch aus der Tabelle users liest (Auth\Sessions::user): wem die Rechte entzogen
 // werden, der verliert sie mit der nächsten Anfrage, ohne dass seine Sitzung enden muss.
@@ -42,31 +53,40 @@ final class AdminHandlers
 
     private readonly Closure $clock;
     private readonly Closure $extensionLoaded;
+    private readonly Closure $addressOf;
     private readonly Members $members;
     private readonly Links $links;
+    private readonly Invitations $invitations;
 
     /**
      * @param callable(): int $clock
      * @param callable(string): bool $extensionLoaded
+     * @param callable(int): ?string $addressOf
      */
     private function __construct(
         private readonly Database $db,
         private readonly Users $users,
         private readonly ServerSettings $settings,
+        private readonly Mailer $mailer,
         callable $clock,
         private readonly Audit $audit,
         callable $extensionLoaded,
+        callable $addressOf,
     ) {
         $this->clock = Closure::fromCallable($clock);
         $this->extensionLoaded = Closure::fromCallable($extensionLoaded);
+        $this->addressOf = Closure::fromCallable($addressOf);
         $this->members = new Members($db);
         $this->links = new Links($db, $this->clock);
+        $this->invitations = new Invitations($this->links, $mailer);
     }
 
     /**
      * @param (callable(): int)|null $clock Unix-Sekunden (Standard: time()); dieselbe Uhr wie die Middleware
      * @param Audit|null $audit Sicherheitsprotokoll (Standard: error_log); jede gelungene Änderung, nur mit IDs
      * @param (callable(string): bool)|null $extensionLoaded Prüfung auf PHP-Erweiterungen (Standard: extension_loaded; Tests)
+     * @param (callable(int): ?string)|null $addressOf bestätigte Adresse eines Kontos für die Testmail (Email\Addresses::confirmed);
+     *        null: keine. Ohne Angabe hat kein Konto eine (Tests).
      */
     public static function register(
         Router $router,
@@ -74,34 +94,42 @@ final class AdminHandlers
         Database $db,
         Users $users,
         ServerSettings $settings,
+        Mailer $mailer,
         ?callable $clock = null,
         ?Audit $audit = null,
         ?callable $extensionLoaded = null,
+        ?callable $addressOf = null,
     ): void {
-        $h = new self($db, $users, $settings, $clock ?? time(...), $audit ?? new Audit(), $extensionLoaded ?? extension_loaded(...));
+        $h = new self($db, $users, $settings, $mailer, $clock ?? time(...), $audit ?? new Audit(), $extensionLoaded ?? extension_loaded(...),
+            $addressOf ?? static fn(int $uid): ?string => null);
         $admin = static fn(callable $handler, callable ...$more): callable
             => Middleware::chain($handler, $mw->requireSession(), $mw->requireCsrf(), $mw->requireAdmin(), ...$more);
+        // Für die Seite „Mailversand einrichten“: Stand und „Erneut prüfen“ gehen auch, solange der Versand fehlt.
+        $mailSetup = static fn(callable $handler, callable ...$more): callable
+            => Middleware::chain($handler, $mw->requireSession(Duty::MAIL), $mw->requireCsrf(), $mw->requireAdmin(), ...$more);
         $json = [$mw->jsonOnly(), $mw->maxBody(self::MAX_BODY)];
         // Aktionen ohne Rumpf: kein Content-Type nötig, ein Rumpf wird nicht gelesen.
         $empty = [$mw->maxBody(self::MAX_BODY)];
 
         $router->add('GET', '/api/admin/users', $admin($h->listUsers(...)));
         $router->add('POST', '/api/admin/users/{id}/transfer-admin', $admin($h->transferAdmin(...), ...$json));
-        $router->add('POST', '/api/admin/users/{id}/reset-link', $admin($h->resetLink(...), ...$empty));
         $router->add('POST', '/api/admin/invites', $admin($h->invite(...), ...$json));
         $router->add('GET', '/api/admin/links', $admin($h->listLinks(...)));
-        $router->add('POST', '/api/admin/links/{id}/renew', $admin($h->renewLink(...), ...$empty));
+        $router->add('POST', '/api/admin/links/{id}/renew', $admin($h->resendInvite(...), ...$empty));
         $router->add('POST', '/api/admin/links/{id}/revoke', $admin($h->revokeLink(...), ...$empty));
         $router->add('POST', '/api/admin/users/{id}/disable', $admin($h->disable(...), ...$empty));
         $router->add('POST', '/api/admin/users/{id}/enable', $admin($h->enable(...), ...$empty));
-        $router->add('GET', '/api/admin/server', $admin($h->getServer(...)));
+        $router->add('GET', '/api/admin/server', $mailSetup($h->getServer(...)));
         $router->add('PUT', '/api/admin/server', $admin($h->putServer(...), $mw->jsonOnly(), $mw->maxBody(self::MAX_SERVER_BODY)));
+        $router->add('POST', '/api/admin/mail/check', $mailSetup($h->checkMail(...), ...$empty));
+        $router->add('POST', '/api/admin/mail/test', $admin($h->testMail(...), ...$json));
+        $router->add('GET', '/api/admin/mail/template', $mailSetup($h->mailTemplate(...)));
         $router->add('GET', '/api/admin/team/stats', $admin($h->teamStats(...)));
         $router->add('GET', '/api/admin/summaries', $admin($h->summaries(...)));
         $router->add('POST', '/api/admin/summaries/rebuild', $admin($h->rebuildSummaries(...), ...$empty));
     }
 
-    /** Mitgliederliste; räumt dabei alte Links ab (ohne Cron, Team\Links). */
+    /** Mitgliederliste; räumt dabei alte Einladungen ab (ohne Cron, Team\Links). */
     private function listUsers(): Response
     {
         $this->links->purge();
@@ -109,40 +137,32 @@ final class AdminHandlers
     }
 
     /**
-     * Neue Einladung mit freiwilliger Notiz ({"note"}); 201 mit Token und Code, die nur diese Antwort enthält (die
-     * Webseite baut daraus den Link #/link/<token>).
+     * „Einladen“ ({"email", "lang"}; lang leer: nach der Anfrage): schickt den Link an die Adresse. 201 mit id, email,
+     * lang, expires_at (ohne Token: das steht nur in der Mail). 400 email_invalid; 409 email_taken (Adresse hängt an
+     * einem Konto), invite_open mit id (offene Einladung: „Erneut senden“), mail_not_configured; 502 mail_failed (dann
+     * gibt es keine Einladung).
      */
     private function invite(Request $r): Response
     {
-        $req = StrictJson::strings($r->body, ['note']);
-        if ($req === null) {
+        $req = StrictJson::strings($r->body, ['email', 'lang']);
+        $lang = $req === null ? null : self::mailLang($r, $req['lang']);
+        if ($req === null || $lang === null) {
             return self::badRequest();
         }
         try {
-            $link = $this->links->invite((int) $r->attr('uid'), $req['note']);
+            $link = $this->invitations->invite((int) $r->attr('uid'), $req['email'], $lang, $this->server($r));
+        } catch (AddressError $e) {
+            return $e->response($e->reason === AddressError::TAKEN ? 409 : 400, ['path' => 'email']);
         } catch (LinkError $e) {
             return self::linkError($e);
+        } catch (MailConfigError $e) {
+            return self::mailConfigError($e);
+        } catch (MailError $e) {
+            $this->audited($r, 'admin_invite_failed', null, ['kind' => $e->kind]);
+            return self::mailError($e);
         }
         $this->audited($r, 'admin_invited', null, ['link' => $link['id']]);
-        return self::issued(201, $link);
-    }
-
-    /** Link zum Zurücksetzen für das Konto {id}; ersetzt einen früheren Link desselben Kontos. */
-    private function resetLink(Request $r, array $p): Response
-    {
-        $id = self::id($p);
-        if ($id === null) {
-            return self::unknownUser();
-        }
-        try {
-            $link = $this->links->reset((int) $r->attr('uid'), $id);
-        } catch (AuthError $e) {
-            return self::authError($e);
-        } catch (LinkError $e) {
-            return self::linkError($e);
-        }
-        $this->audited($r, 'admin_reset_link_created', $id, ['link' => $link['id']]);
-        return self::issued(201, $link);
+        return self::invitation(201, $link);
     }
 
     private function listLinks(): Response
@@ -150,22 +170,31 @@ final class AdminHandlers
         return Response::json(200, $this->links->list());
     }
 
-    /** „Neuen Link erzeugen“: 200 mit neuem Token und Code; der alte Link gilt nicht mehr. */
-    private function renewLink(Request $r, array $p): Response
+    /**
+     * „Erneut senden“: neuer Link an die Adresse der Einladung, in der Sprache vom Einladen; der alte gilt nicht mehr.
+     * 200 wie beim Einladen; 404 link_not_found; 409 email_taken (die Einladung gilt dann nicht mehr),
+     * mail_not_configured; 502 mail_failed.
+     */
+    private function resendInvite(Request $r, array $p): Response
     {
         $id = self::id($p);
         if ($id === null) {
             return self::linkError(new LinkError(LinkError::UNKNOWN));
         }
         try {
-            $link = $this->links->renew((int) $r->attr('uid'), $id);
-        } catch (AuthError $e) {
-            return self::authError($e);
+            $link = $this->invitations->resend((int) $r->attr('uid'), $id, $this->server($r));
+        } catch (AddressError $e) {
+            return $e->response(409, ['path' => 'email']);
         } catch (LinkError $e) {
             return self::linkError($e);
+        } catch (MailConfigError $e) {
+            return self::mailConfigError($e);
+        } catch (MailError $e) {
+            $this->audited($r, 'admin_invite_failed', null, ['kind' => $e->kind, 'link' => $id]);
+            return self::mailError($e);
         }
         $this->audited($r, 'admin_link_renewed', null, ['link' => $link['id']]);
-        return self::issued(200, $link);
+        return self::invitation(200, $link);
     }
 
     private function revokeLink(Request $r, array $p): Response
@@ -183,17 +212,31 @@ final class AdminHandlers
         return Response::empty();
     }
 
-    /** @param array{id:int,kind:string,token:string,code:string,expires_at:int} $link */
-    private static function issued(int $status, array $link): Response
+    /** @param array{id:int,email:string,lang:string,expires_at:int} $link */
+    private static function invitation(int $status, array $link): Response
     {
         return Response::json($status, array_replace($link, ['expires_at' => Members::iso($link['expires_at'])]));
     }
 
+    /** Sprache aus dem Rumpf; leer: nach der Anfrage (PageText::lang); unbekannt: null (400). */
+    private static function mailLang(Request $r, string $field): ?string
+    {
+        if ($field === '') {
+            return PageText::lang($r);
+        }
+        return in_array($field, MailText::LANGS, true) ? $field : null;
+    }
+
+    private function server(Request $r): string
+    {
+        return BaseUrl::effective($r, $this->settings->publicUrl(), $this->settings->trustProxy());
+    }
+
     /**
-     * Ereignis einer gelungenen Admin-Aktion: wer (Sitzung), von wo (IP), an welchem Konto; nie Namen, Notizen, Codes
-     * oder Passwörter.
+     * Ereignis einer Admin-Aktion: wer (Sitzung), von wo (IP), an welchem Konto; nie Namen, Adressen, Codes oder
+     * Passwörter.
      *
-     * @param array<string,int> $fields weitere IDs (link)
+     * @param array<string,int|string> $fields weitere IDs (link) oder die Art eines Mailfehlers (kind)
      */
     private function audited(Request $r, string $event, ?int $account, array $fields = []): void
     {
@@ -267,7 +310,81 @@ final class AdminHandlers
             'ca_fingerprint' => $fp === '' ? null : $fp,
             // Ohne Sodium prüft der Server keine Signaturen der Plugins; die Seite zeigt dann die Anleitung.
             'sodium' => ($this->extensionLoaded)('sodium'),
+            // Stand des Mailversands ohne Benutzer und Passwort (Mail\Mailer::status).
+            'mail' => $this->mailer->status(),
         ]);
+    }
+
+    /**
+     * „Erneut prüfen“: meldet sich mit den Angaben aus mail.local.php beim Mailserver an, ohne etwas zu verschicken.
+     * Gelingt das, gilt der Versand mit genau diesen Angaben als eingerichtet. 200 mit dem neuen Stand; 409, wenn die
+     * Datei fehlt oder einen Fehler hat; 502, wenn der Mailserver ablehnt.
+     */
+    private function checkMail(Request $r): Response
+    {
+        try {
+            $this->mailer->verify();
+        } catch (MailConfigError $e) {
+            return self::mailConfigError($e);
+        } catch (MailError $e) {
+            $this->audited($r, 'mail_check_failed', null, ['kind' => $e->kind]);
+            return self::mailError($e);
+        }
+        $this->audited($r, 'mail_checked', null);
+        return Response::json(200, $this->mailer->status());
+    }
+
+    /**
+     * „Testmail senden“ an die eigene Adresse des Admins, in der Sprache der Seite ({"lang": "de"|"en"}, sonst nach der
+     * Anfrage). 204; 409 ohne eigene Adresse oder ohne gültige Datei; 502, wenn der Versand scheitert (der Fehler steht
+     * danach im Stand, bis wieder eine Mail rausgeht).
+     */
+    private function testMail(Request $r): Response
+    {
+        $req = StrictJson::strings($r->body, ['lang']);
+        if ($req === null || !in_array($req['lang'], ['', ...MailText::LANGS], true)) {
+            return self::badRequest();
+        }
+        $lang = $req['lang'] !== '' ? $req['lang'] : PageText::lang($r);
+        $to = ($this->addressOf)((int) $r->attr('uid'));
+        if ($to === null) {
+            return ErrorCode::response(409, 'mail_no_address');
+        }
+        $server = $this->server($r);
+        try {
+            $this->mailer->send($to, MailText::get($lang, 'test.subject'), MailText::get($lang, 'test.body', ['server' => $server]));
+        } catch (MailConfigError $e) {
+            return self::mailConfigError($e);
+        } catch (MailError $e) {
+            $this->audited($r, 'mail_test_failed', null, ['kind' => $e->kind]);
+            return self::mailError($e);
+        }
+        $this->audited($r, 'mail_test_sent', null);
+        return Response::empty();
+    }
+
+    /**
+     * Vorlage der Datei mail.local.php für die Seite „Mailversand einrichten“ (?lang=de|en, sonst nach der Anfrage), aus
+     * derselben Quelle wie die Einrichtungsseite (MailFile::template). 200 {"file", "template"}; 400 bei unbekannter Sprache.
+     */
+    private function mailTemplate(Request $r): Response
+    {
+        $raw = $r->query['lang'] ?? '';
+        if (!is_string($raw) || !in_array($raw, ['', ...MailText::LANGS], true)) {
+            return self::badRequest();
+        }
+        $lang = $raw !== '' ? $raw : PageText::lang($r);
+        return Response::json(200, ['file' => MailFile::NAME, 'template' => MailFile::template($lang)]);
+    }
+
+    private static function mailConfigError(MailConfigError $e): Response
+    {
+        return ErrorCode::response(409, 'mail_not_configured', $e->toArray());
+    }
+
+    private static function mailError(MailError $e): Response
+    {
+        return ErrorCode::response(502, 'mail_failed', ['kind' => $e->kind, 'detail' => $e->detail]);
     }
 
     /**
@@ -367,8 +484,7 @@ final class AdminHandlers
     {
         return match ($e->reason) {
             LinkError::UNKNOWN => $e->response(404),
-            LinkError::NOTE_INVALID => $e->response(400, ['path' => 'note']),
-            LinkError::NOT_OPEN, LinkError::FOR_ADMIN, LinkError::FOR_DISABLED => $e->response(409),
+            LinkError::NOT_OPEN, LinkError::INVITE_OPEN => $e->response(409),
             default => throw $e,
         };
     }

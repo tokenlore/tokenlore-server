@@ -9,6 +9,7 @@ use Tokenlore\Audit;
 use Tokenlore\Auth\AuthError;
 use Tokenlore\Auth\Sessions;
 use Tokenlore\Auth\Users;
+use Tokenlore\Email\Duty;
 use Tokenlore\Http\Middleware;
 use Tokenlore\Http\ErrorCode;
 use Tokenlore\Http\Request;
@@ -33,6 +34,7 @@ final class AuthHandlers
         private readonly Audit $audit,
         private readonly ?string $serverVersion,
         private readonly ?Stats $stats,
+        private readonly ?Duty $duty,
     )
     {
         $this->clock = Closure::fromCallable($clock);
@@ -43,6 +45,8 @@ final class AuthHandlers
      * @param Audit|null $audit Sicherheitsprotokoll (Standard: error_log)
      * @param string|null $serverVersion Version aus VERSION (ServerVersion::read); null = unbekannt
      * @param Stats|null $stats für data_since in /api/me; null = ohne (immer null)
+     * @param Duty|null $duty Pflicht vor allem anderen (Mailversand, bestätigte Adresse) für /api/me; null = ohne
+     *        (Tests): duty, mail_ready und mail_error sind dann null
      */
     public static function register(
         Router $router,
@@ -53,11 +57,15 @@ final class AuthHandlers
         ?Audit $audit = null,
         ?string $serverVersion = null,
         ?Stats $stats = null,
+        ?Duty $duty = null,
     ): void {
-        $h = new self($sessions, $users, $clock ?? time(...), $audit ?? new Audit(), $serverVersion, $stats);
+        $h = new self($sessions, $users, $clock ?? time(...), $audit ?? new Audit(), $serverVersion, $stats, $duty);
+        // /api/me und Abmelden gehen auch, solange eine Pflicht greift: Die Webseite liest daraus, welche Pflicht-Seite sie
+        // zeigt.
+        $anyDuty = [Duty::MAIL, Duty::EMAIL];
         $router->add('POST', '/api/login', Middleware::chain($h->login(...), $mw->limitIp('login'), $mw->jsonOnly(), $mw->maxBody(4096)));
-        $router->add('POST', '/api/logout', Middleware::chain($h->logout(...), $mw->requireSession(), $mw->requireCsrf()));
-        $router->add('GET', '/api/me', Middleware::chain($h->me(...), $mw->requireSession(), $mw->requireCsrf()));
+        $router->add('POST', '/api/logout', Middleware::chain($h->logout(...), $mw->requireSession(...$anyDuty), $mw->requireCsrf()));
+        $router->add('GET', '/api/me', Middleware::chain($h->me(...), $mw->requireSession(...$anyDuty), $mw->requireCsrf()));
         // Passwort ändern: Login-Grenze wie die Anmeldung (Argon2id, Fehlversuche zählen).
         $router->add('POST', '/api/password', Middleware::chain(
             $h->changePassword(...),
@@ -90,9 +98,11 @@ final class AuthHandlers
         try {
             $s = $this->sessions->login($req['username'], $req['password'], ($this->clock)(), $r->header('user-agent'));
         } catch (AuthError $e) {
-            // Nutzer-ID null: unbekannter Benutzername (der Name selbst wird nie protokolliert).
+            // Nutzer-ID null: unbekannter Benutzername oder unbekannte Adresse (die Eingabe selbst wird nie protokolliert).
+            // Gesperrt nach Fehlversuchen antwortet wie falsch: Sonst verriete die Anmeldung mit Adresse, ob es zu
+            // einer Adresse ein Konto gibt. Nur das Protokoll unterscheidet (login_locked).
             return match ($e->reason) {
-                AuthError::LOCKED => $this->audited($r, 'login_locked', $e->uid, ErrorCode::response(423, 'account_locked')),
+                AuthError::LOCKED => $this->audited($r, 'login_locked', $e->uid, ErrorCode::response(401, 'login_failed')),
                 AuthError::BAD_CREDENTIALS => $this->audited($r, 'login_failed', $e->uid, ErrorCode::response(401, 'login_failed')),
                 default => throw $e,
             };
@@ -126,9 +136,17 @@ final class AuthHandlers
         }
         // Schlüssel alphabetisch wie die Go-Antwort (map), ergänzt um Rolle und Serverversion (nur angemeldet sichtbar).
         // data_since: erster Tag mit Daten, für den Kalender; Admins sehen die Team-Seite, deshalb über alle Nutzer.
+        // duty: die Pflicht-Seite, die die Webseite vor allem anderen zeigt (Email\Duty), oder null. email: die Adresse des
+        // Kontos (address, auch vom Admin gesetzt und unbestätigt), ob bestätigt, und eine ausstehende neue (pending).
+        // mail_error: der letzte gescheiterte Versand (Hinweis „Mailversand gestört“), nur für den Admin.
+        $admin = $user['role'] === 'admin';
         return Response::json(200, [
             'csrf_token' => (string) $r->attr('csrf'),
-            'data_since' => $this->stats?->firstDay($user['role'] === 'admin' ? null : [$user['id']]),
+            'data_since' => $this->stats?->firstDay($admin ? null : [$user['id']]),
+            'duty' => $this->duty?->of($user['id']),
+            'email' => ['address' => $user['email'], 'confirmed' => $user['email_confirmed'], 'pending' => $user['email_pending']],
+            'mail_error' => $admin ? $this->duty?->mailError() : null,
+            'mail_ready' => $this->duty?->mailReady(),
             'role' => $user['role'],
             'server_version' => $this->serverVersion,
             'username' => $user['username'],

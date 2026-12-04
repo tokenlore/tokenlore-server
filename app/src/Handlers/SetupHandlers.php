@@ -28,7 +28,8 @@ use Tokenlore\Setup\SetupClosed;
 // Ablauf: GET zeigt Voraussetzungen, Hinweise und Formular; POST (nur auf der Startadresse) prüft das Token
 // (Doppel-Cookie: kurzlebiges Cookie tl_setup und gleiches Feld csrf), die Voraussetzungen, den Datenordner (von außen
 // abrufbar: kein Abschluss), die Nachweisdatei (Setup::PROOF_FILE mit dem Code zu diesem Token) und die Eingaben und ruft
-// Setup::run. Der Abschluss zeigt die Bestätigung und prüft den Datenordner noch einmal von außen (mit einer Wegwerf-Probedatei, nie mit dem Namen der Datenbank).
+// Setup::run. Den Mailversand liest die Einrichtung nie: Ihn richtet der Admin nach der ersten Anmeldung auf der
+// Pflicht-Seite „Mailversand einrichten“ ein (Email\Duty). Der Abschluss zeigt die Bestätigung und prüft den Datenordner noch einmal von außen (mit einer Wegwerf-Probedatei, nie mit dem Namen der Datenbank).
 //
 // Sprache: deutsch oder englisch nach Http\PageText::lang (?lang, Cookie tl_lang, Accept-Language); alle Texte stehen dort.
 final class SetupHandlers
@@ -267,7 +268,9 @@ final class SetupHandlers
     {
         $proxy = Setup::proxySuggested($r);
         $https = $r->isHttps($proxy);
-        return ['checks' => Requirements::check($this->paths, $https, $this->env, PageText::lang($r)), 'proxy' => $proxy, 'https' => $https];
+        $lang = PageText::lang($r);
+        $checks = Requirements::check($this->paths, $https, $this->env, $lang);
+        return ['checks' => $checks, 'proxy' => $proxy, 'https' => $https];
     }
 
     /** @return array{path:string,maxAge:int,secure:bool,httpOnly:bool,sameSite:string} */

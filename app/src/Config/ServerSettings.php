@@ -9,7 +9,8 @@ use Tokenlore\Db\Database;
 
 // Serverweite Einstellungen aus der Tabelle server_settings (nur Admins ändern sie):
 // public_url (öffentliche Adresse), trust_proxy ('0' | '1') und ca_pem (eigenes CA-Zertifikat für --ca); dazu die
-// unveränderliche server_id (nur lesbar).
+// unveränderliche server_id (nur lesbar). Die Schlüssel mail_verified und mail_error derselben Tabelle verwaltet
+// Mail\Mailer; save() kennt sie nicht.
 // Eine Instanz liest die Tabelle einmal beim Laden und führt sich bei save() nach.
 final class ServerSettings
 {

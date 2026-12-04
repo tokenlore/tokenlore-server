@@ -11,7 +11,6 @@ use Tokenlore\Auth\Password;
 use Tokenlore\Auth\Users;
 use Tokenlore\Config\Paths;
 use Tokenlore\Db\Database;
-use Tokenlore\Team\Links;
 
 // Notfall-Zugang, wenn kein Admin mehr hinein kommt. start() gibt einen Einmal-Code aus (in der Datenbank
 // steht nur sha256(code)). Wer Dateien im Datenordner ablegen kann (FTP), legt den Code als reset-admin.txt
@@ -96,30 +95,47 @@ final class Recovery
     }
 
     /**
-     * Schließt den Vorgang ab: setzt das Passwort von $username, macht das Konto zum einzigen Admin (der bisherige
-     * Admin wird Mitglied und behält seine Sitzungen), entsperrt es (auch
-     * die Sperre nach Fehlversuchen), beendet alle seine Sitzungen, löscht seine Links zum Zurücksetzen und alle Codes und
-     * die Datei.
+     * „Datei prüfen“: Liegt die Datei mit genau diesem Code im Datenordner, und gilt der Code noch? Sonst
+     * RecoveryDenied, ohne zu unterscheiden, ob gar keine Datei liegt. Verbraucht weder Code noch Datei; finish prüft
+     * beides beim Abschicken noch einmal. Fragt nach keinem Konto und verrät daher nichts über Konten.
+     */
+    public function check(string $code): void
+    {
+        $now = ($this->clock)();
+        if (!$this->proofValid($code, $now)) {
+            throw new RecoveryDenied();
+        }
+    }
+
+    /**
+     * Schließt den Vorgang ab: setzt das Passwort von $username (Benutzername oder E-Mail-Adresse, Users::loginMatch), macht das Konto zum einzigen Admin (der bisherige
+     * Admin wird Mitglied und behält seine Sitzungen), entsperrt es (auch die Sperre nach Fehlversuchen), beendet alle
+     * seine Sitzungen und löscht alle Notfall-Codes und die Datei.
      * Fehler: AuthError PASSWORD_TOO_SHORT (zuerst, verrät nichts), RecoveryDenied, AuthError UNKNOWN_USER (erst
      * nach bestandener Prüfung von Datei und Code, sonst wäre es ein Orakel für Benutzernamen).
      * Ein falscher Code ändert nichts: weder der gespeicherte Code noch die Datei werden verbraucht.
      *
-     * @return int ID des Kontos (für das Sicherheitsprotokoll)
+     * Gibt das Konto zurück: ID (für das Sicherheitsprotokoll), Benutzername und Adresse (users.email, mit der man sich
+     * auch anmelden kann; nie email_pending, null ohne Adresse), damit die Seite nennt, wer jetzt Admin ist, statt der
+     * Eingabe in ihrer Schreibung.
+     *
+     * @return array{id:int,username:string,email:?string}
      */
-    public function finish(string $code, string $username, string $password): int
+    public function finish(string $code, string $username, string $password): array
     {
         Users::checkLength($password);
         $now = ($this->clock)();
-        if (preg_match(self::CODE_PATTERN, $code) !== 1 || !$this->fileMatches($code, $now) || !$this->codeValid($code, $now)) {
+        if (!$this->proofValid($code, $now)) {
             throw new RecoveryDenied();
         }
-        $st = $this->db->pdo()->prepare('select id from users where username = ?');
-        $st->execute([$username]);
-        $id = $st->fetchColumn();
-        if ($id === false) {
+        [$where, $value] = Users::loginMatch($username);
+        $st = $this->db->pdo()->prepare('select id, username, email from users where ' . $where);
+        $st->execute([$value]);
+        $row = $st->fetch();
+        if ($row === false) {
             throw AuthError::of(AuthError::UNKNOWN_USER);
         }
-        $id = (int) $id;
+        $id = (int) $row['id'];
         $hash = Password::hash($password);
         // In der Schreibtransaktion erneut prüfen: zwei gleichzeitige Abschlüsse mit demselben Code gelingen
         // nur einmal. Geschrieben wird erst nach allen Prüfungen; der Fehler fällt nach der Transaktion (die
@@ -137,8 +153,6 @@ final class Recovery
                 throw AuthError::of(AuthError::UNKNOWN_USER);
             }
             $pdo->prepare('delete from web_sessions where user_id = ?')->execute([$id]);
-            // Der Admin hat keine Links zum Zurücksetzen.
-            Links::dropResets($pdo, $id);
             $pdo->exec('delete from recovery_codes');
             return 'ok';
         });
@@ -147,7 +161,7 @@ final class Recovery
         }
         // Scheitert das Löschen, ist die Datei trotzdem wertlos: ihr Code steht nicht mehr in der Datenbank.
         $this->removeFile();
-        return $id;
+        return ['id' => $id, 'username' => (string) $row['username'], 'email' => $row['email'] === null ? null : (string) $row['email']];
     }
 
     private static function hash(string $code): string
@@ -160,9 +174,10 @@ final class Recovery
         return $this->paths->dataDir() . '/' . self::FILE;
     }
 
-    private function codeValid(string $code, int $now): bool
+    /** Form des Codes, Datei mit genau diesem Code und gültiger Code in der Datenbank (gemeinsam für check und finish). */
+    private function proofValid(string $code, int $now): bool
     {
-        return self::codeExists($this->db->pdo(), $code, $now);
+        return preg_match(self::CODE_PATTERN, $code) === 1 && $this->fileMatches($code, $now) && self::codeExists($this->db->pdo(), $code, $now);
     }
 
     /** Gibt es den Code (nur sein Hash steht in der Tabelle) und gilt er zum Zeitpunkt $now noch? */

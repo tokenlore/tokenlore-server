@@ -12,6 +12,9 @@ use Tokenlore\Util\GoJson;
 // ausgibt, ohne sie ganz zu laden (große Dateien der Webseite). Gelesen wird er in beiden Fällen als $r->body; bei
 // einer Datei liest erst dieser Zugriff sie (nur Tests und Aufrufer, die den Text brauchen, tun das).
 //
+// Arbeit nach der Antwort (withAfter, etwa der Versand einer Code-Mail) führt Http\AfterResponse aus, nachdem die
+// Antwort beim Browser ist; send() allein führt sie nicht aus.
+//
 // @property-read string $body
 final class Response
 {
@@ -24,6 +27,8 @@ final class Response
     private array $headers = [];
     /** @var list<string> */
     private array $cookies = [];
+    /** @var list<\Closure(): void> */
+    private array $after = [];
 
     private readonly string $text;
 
@@ -112,6 +117,25 @@ final class Response
         $c = clone $this;
         $c->cookies[] = $line . '; SameSite=' . $sameSite;
         return $c;
+    }
+
+    /**
+     * Hängt Arbeit an, die erst nach dem Senden der Antwort läuft (Http\AfterResponse). Die Antwort selbst darf davon
+     * nichts verraten: Wer gleich schnell antworten will, ob Arbeit folgt oder nicht, hängt auch eine leere an.
+     *
+     * @param \Closure(): void $job
+     */
+    public function withAfter(\Closure $job): self
+    {
+        $c = clone $this;
+        $c->after[] = $job;
+        return $c;
+    }
+
+    /** @return list<\Closure(): void> die Arbeit nach der Antwort, in der Reihenfolge von withAfter */
+    public function afterJobs(): array
+    {
+        return $this->after;
     }
 
     /** Wert eines Headers (Name ohne Beachtung der Schreibung) oder null. */

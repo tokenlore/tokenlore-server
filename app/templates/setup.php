@@ -89,6 +89,8 @@ $exposureBlock = static function () use ($e, $t, $lang, $exposure, $sb, $dataPat
 <li><?= $t('setup.done.step1') ?></li>
 <li><?= $t('setup.done.step2') ?></li>
 <li><?= $t('setup.done.step3') ?></li>
+<li><?= $t('setup.done.step4') ?></li>
+<li><?= $t('setup.done.step5') ?></li>
 </ol>
 <?php if ($v['storedUrl'] !== null) : ?>
 <p class="muted"><?= $t('setup.done.stored', ['url' => $v['storedUrl']]) ?></p>
