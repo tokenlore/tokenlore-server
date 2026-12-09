@@ -25,7 +25,6 @@ use Tokenlore\Mail\Mailer;
 use Tokenlore\Mail\MailFile;
 use Tokenlore\Mail\MailText;
 use Tokenlore\Stats\ParamError;
-use Tokenlore\Stats\Stats;
 use Tokenlore\Stats\Summaries;
 use Tokenlore\Email\AddressError;
 use Tokenlore\Team\AdminRuleError;
@@ -33,8 +32,12 @@ use Tokenlore\Team\Invitations;
 use Tokenlore\Team\LinkError;
 use Tokenlore\Team\Links;
 use Tokenlore\Team\Members;
+use Tokenlore\Team\Overview;
+use Tokenlore\Team\TeamView;
+use Tokenlore\Team\TeamViewError;
 
-// Routen für Admins unter /api/admin/: Mitglieder verwalten (per Mail einladen, Rolle übergeben, sperren), Team-Statistik,
+// Routen für Admins unter /api/admin/: Mitglieder verwalten (per Mail einladen, Rolle übergeben, sperren, Schalter
+// „Team-Übersicht“ einzeln und für alle), Team-Statistik,
 // Server-Einstellungen und Mailversand (Stand, „Erneut prüfen“, Testmail, Vorlage der Datei; die Angaben selbst stehen nur in
 // mail.local.php). Ein Passwort für ein fremdes Konto legt der Admin nie fest, und Konten legt er nicht direkt an: dafür
 // gibt es die Einladungen per Mail (Team\Invitations, eingelöst über LinkHandlers). Ein vergessenes Passwort setzt jedes
@@ -48,13 +51,13 @@ final class AdminHandlers
     private const MAX_BODY = 4096;
     /** PUT /api/admin/server: Zertifikat bis 64 KiB plus JSON-Hülle und maskierte Zeilenumbrüche. */
     private const MAX_SERVER_BODY = 64 * 1024 + 4096;
-    /** Positive ID ohne führende Null, höchstens 16 Stellen (passt in int). */
-    private const ID_PATTERN = '/^[1-9][0-9]{0,15}\z/';
+    private const ID_PATTERN = Overview::ID_PATTERN;
 
     private readonly Closure $clock;
     private readonly Closure $extensionLoaded;
     private readonly Closure $addressOf;
     private readonly Members $members;
+    private readonly TeamView $teamView;
     private readonly Links $links;
     private readonly Invitations $invitations;
 
@@ -77,6 +80,7 @@ final class AdminHandlers
         $this->extensionLoaded = Closure::fromCallable($extensionLoaded);
         $this->addressOf = Closure::fromCallable($addressOf);
         $this->members = new Members($db);
+        $this->teamView = new TeamView($db);
         $this->links = new Links($db, $this->clock);
         $this->invitations = new Invitations($this->links, $mailer);
     }
@@ -119,6 +123,8 @@ final class AdminHandlers
         $router->add('POST', '/api/admin/links/{id}/revoke', $admin($h->revokeLink(...), ...$empty));
         $router->add('POST', '/api/admin/users/{id}/disable', $admin($h->disable(...), ...$empty));
         $router->add('POST', '/api/admin/users/{id}/enable', $admin($h->enable(...), ...$empty));
+        $router->add('PUT', '/api/admin/users/{id}/team-view', $admin($h->setTeamView(...), ...$json));
+        $router->add('PUT', '/api/admin/team-view', $admin($h->setTeamViewAll(...), ...$json));
         $router->add('GET', '/api/admin/server', $mailSetup($h->getServer(...)));
         $router->add('PUT', '/api/admin/server', $admin($h->putServer(...), $mw->jsonOnly(), $mw->maxBody(self::MAX_SERVER_BODY)));
         $router->add('POST', '/api/admin/mail/check', $mailSetup($h->checkMail(...), ...$empty));
@@ -300,6 +306,50 @@ final class AdminHandlers
         return Response::empty();
     }
 
+    /**
+     * Schalter „Team-Übersicht“ eines Mitglieds ({"on": true|false}); wirkt mit dessen nächster Anfrage. 204; 400
+     * bad_request; 404 unknown_user; 409 team_view_admin (der Admin sieht sie immer), team_view_disabled (gesperrt).
+     */
+    private function setTeamView(Request $r, array $p): Response
+    {
+        $id = self::id($p);
+        if ($id === null) {
+            return self::unknownUser();
+        }
+        $on = self::switchValue($r);
+        if ($on === null) {
+            return self::badRequest();
+        }
+        try {
+            $this->teamView->set($id, $on);
+        } catch (AuthError $e) {
+            return self::authError($e);
+        } catch (TeamViewError $e) {
+            return $e->response(409);
+        }
+        $this->audited($r, $on ? 'admin_team_view_on' : 'admin_team_view_off', $id);
+        return Response::empty();
+    }
+
+    /** „Alle an“ und „Alle aus“ ({"on": true|false}): alle nicht gesperrten Mitglieder (Team\TeamView::setAll). 204; 400. */
+    private function setTeamViewAll(Request $r): Response
+    {
+        $on = self::switchValue($r);
+        if ($on === null) {
+            return self::badRequest();
+        }
+        $this->teamView->setAll($on);
+        $this->audited($r, $on ? 'admin_team_view_all_on' : 'admin_team_view_all_off', null);
+        return Response::empty();
+    }
+
+    /** Rumpf {"on": true|false}, sonst null (400): das Feld muss da sein, andere Felder gibt es nicht. */
+    private static function switchValue(Request $r): ?bool
+    {
+        [$v] = StrictJson::decode($r->body, ['on' => 'bool']);
+        return $v === null ? null : ($v['on'] ?? null);
+    }
+
     private function getServer(Request $r): Response
     {
         $fp = $this->settings->caFingerprint();
@@ -418,33 +468,17 @@ final class AdminHandlers
 
     /**
      * Statistik eines Kontos (user=<id>) oder die Summe aller Konten (user=all), gleiche Form und Parameter
-     * wie GET /api/stats.
+     * wie GET /api/stats, bei user=all mit by_user (Team\Overview). Mitglieder mit Team-Übersicht lesen über
+     * GET /api/team/stats nur einen Teil davon (TeamHandlers).
      */
     private function teamStats(Request $r): Response
     {
-        $user = $r->query['user'] ?? null;
-        if ($user === 'all') {
-            $uids = $this->members->ids();
-        } elseif (is_string($user) && preg_match(self::ID_PATTERN, $user) === 1) {
-            if (!$this->members->exists((int) $user)) {
-                return self::unknownUser();
-            }
-            $uids = [(int) $user];
-        } else {
-            return ErrorCode::response(400, 'invalid_user_param', ['path' => 'user']);
-        }
-        $query = $r->query;
-        unset($query['user']);
         try {
-            $stats = new Stats($this->db, $this->clock);
-            $res = $stats->forUsers($uids, $query);
-            // Bei allen Mitgliedern zusätzlich die Aufteilung je Mitglied (Team-Diagramm).
-            if ($user === 'all') {
-                $res['by_user'] = $stats->byUser($uids, $query);
-            }
-            return Response::json(200, $res);
+            return Response::json(200, (new Overview($this->db, $this->clock))->stats($r->query));
         } catch (ParamError $e) {
             return StatsHandlers::paramError($e);
+        } catch (AuthError $e) {
+            return self::authError($e);
         }
     }
 

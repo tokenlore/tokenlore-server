@@ -124,14 +124,15 @@ final class Sessions implements SessionResolver
     }
 
     /**
-     * Nutzer, CSRF-Token und Rolle zu einem Sitzungs-Token; abgelaufene Sitzungen werden gelöscht. Trägt „zuletzt
-     * aktiv“ nach, wenn der letzte Eintrag mindestens SEEN_INTERVAL alt ist.
+     * Nutzer, CSRF-Token, Rolle und Schalter „Team-Übersicht“ (Team\TeamView) zu einem Sitzungs-Token, bei jeder
+     * Anfrage frisch aus users; abgelaufene Sitzungen werden gelöscht. Trägt „zuletzt aktiv“ nach, wenn der letzte
+     * Eintrag mindestens SEEN_INTERVAL alt ist.
      *
-     * @return array{uid:int,csrf:string,role:string}|null
+     * @return array{uid:int,csrf:string,role:string,team_view:bool}|null
      */
     public function user(string $token, int $now): ?array
     {
-        $st = $this->db->pdo()->prepare('select s.user_id, s.csrf_token, s.expires_at, s.last_seen_at, u.role, u.disabled_at
+        $st = $this->db->pdo()->prepare('select s.user_id, s.csrf_token, s.expires_at, s.last_seen_at, u.role, u.disabled_at, u.team_view
             from web_sessions s join users u on u.id = s.user_id where s.token_hash = ?');
         $st->bindValue(1, self::hashToken($token), PDO::PARAM_LOB);
         $st->execute();
@@ -160,7 +161,8 @@ final class Sessions implements SessionResolver
                 $pdo->exec('PRAGMA busy_timeout = ' . $wait);
             }
         }
-        return ['uid' => (int) $row['user_id'], 'csrf' => (string) $row['csrf_token'], 'role' => (string) $row['role']];
+        return ['uid' => (int) $row['user_id'], 'csrf' => (string) $row['csrf_token'], 'role' => (string) $row['role'],
+            'team_view' => (int) $row['team_view'] === 1];
     }
 
     /** Löscht die Sitzung; ein unbekanntes Token ist kein Fehler. */

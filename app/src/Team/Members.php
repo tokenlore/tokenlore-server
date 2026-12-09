@@ -25,13 +25,14 @@ final class Members
      * die letzte Datenlieferung irgendeines Geräts, password_reset_at das letzte Zurücksetzen des Passworts (früher per
      * Link vom Admin, heute per Code aus „Passwort vergessen?“).
      * email: die Adresse des Kontos (bestätigt oder vom Admin gesetzt), email_confirmed: ob bestätigt.
+     * team_view: der gespeicherte Schalter „Team-Übersicht“ (TeamView); beim Admin ohne Wirkung.
      * Zeiten als RFC 3339 in UTC.
      *
-     * @return list<array{id:int,username:string,role:string,disabled:bool,created_at:string,devices:int,last_seen_at:?string,password_reset_at:?string,email:?string,email_confirmed:bool}>
+     * @return list<array{id:int,username:string,role:string,disabled:bool,created_at:string,devices:int,last_seen_at:?string,password_reset_at:?string,email:?string,email_confirmed:bool,team_view:bool}>
      */
     public function list(): array
     {
-        $rows = $this->db->pdo()->query('select u.id, u.username, u.role, u.disabled_at, u.created_at, u.password_reset_at, u.email, u.email_confirmed,
+        $rows = $this->db->pdo()->query('select u.id, u.username, u.role, u.disabled_at, u.created_at, u.password_reset_at, u.email, u.email_confirmed, u.team_view,
                 (select count(*) from devices d where d.user_id = u.id and d.revoked_at is null) as devices,
                 (select max(d.last_seen_at) from devices d where d.user_id = u.id) as last_seen_at
             from users u order by u.id')->fetchAll();
@@ -48,6 +49,7 @@ final class Members
                 'password_reset_at' => $row['password_reset_at'] === null ? null : self::iso((int) $row['password_reset_at']),
                 'email' => $row['email'] === null ? null : (string) $row['email'],
                 'email_confirmed' => (int) $row['email_confirmed'] === 1,
+                'team_view' => (int) $row['team_view'] === 1,
             ];
         }
         return $out;
@@ -58,6 +60,18 @@ final class Members
         $st = $this->db->pdo()->prepare('select 1 from users where id = ?');
         $st->execute([$id]);
         return $st->fetchColumn() !== false;
+    }
+
+    /**
+     * Namensliste der Team-Seite für Mitglieder mit Team-Übersicht: alle Konten nach ID, auch gesperrte (ihre Zahlen
+     * stehen in der Summe), nur ID und Benutzername; Rolle, Sperre, Adressen und Geräte gehören nicht hinein.
+     *
+     * @return list<array{id:int,username:string}>
+     */
+    public function names(): array
+    {
+        return array_map(static fn(array $row): array => ['id' => (int) $row['id'], 'username' => (string) $row['username']],
+            $this->db->pdo()->query('select id, username from users order by id')->fetchAll());
     }
 
     /** @return list<int> alle Konten (auch gesperrte), für die Team-Summe */

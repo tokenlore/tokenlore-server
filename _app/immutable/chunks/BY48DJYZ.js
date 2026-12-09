@@ -1,0 +1,1 @@
+import{r as e}from"./lHjf9eHc.js";import{m as t,t as n}from"./DRT4dY6r.js";async function r(n,r,i){let a=e(t(n));try{await r(a,{replace:!0})}catch{i(a)}}function i(e){if(e instanceof n){if(e.status===401)return`login.err401`;if(e.status===429)return`login.err429`}return`login.errOther`}export{i as n,r as t};

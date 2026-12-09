@@ -27,6 +27,7 @@ use Tokenlore\Handlers\PasswordHandlers;
 use Tokenlore\Handlers\RecoveryHandlers;
 use Tokenlore\Handlers\SetupHandlers;
 use Tokenlore\Handlers\StatsHandlers;
+use Tokenlore\Handlers\TeamHandlers;
 use Tokenlore\Handlers\WebHandlers;
 use Tokenlore\Http\AfterResponse;
 use Tokenlore\Http\Middleware;
@@ -115,6 +116,8 @@ return static function (
 
     // Team-Verwaltung mit denselben Instanzen wie die Middleware (Uhr: Standard, wie dort).
     AdminHandlers::register($router, $mw, $db, $users, $settings, $mailer, null, $audit, null, $addresses->confirmed(...));
+    // Team-Seite zum Lesen für den Admin und Mitglieder mit Team-Übersicht.
+    TeamHandlers::register($router, $mw, $db);
     // Einladungslinks und „Passwort vergessen?“: ohne Anmeldung erreichbar, je mit eigener Grenze je IP.
     LinkHandlers::register($router, $mw, new Links($db), $audit);
     PasswordHandlers::register($router, $mw, new PasswordReset($db, $codeMailer), $settings, $audit);

@@ -135,20 +135,24 @@ final class AuthHandlers
             return ErrorCode::response(401, 'not_logged_in');
         }
         // Schlüssel alphabetisch wie die Go-Antwort (map), ergänzt um Rolle und Serverversion (nur angemeldet sichtbar).
-        // data_since: erster Tag mit Daten, für den Kalender; Admins sehen die Team-Seite, deshalb über alle Nutzer.
+        // team_view: ob das Konto die Team-Seite sieht (Admin immer, Mitglied mit Schalter an; Middleware liest den
+        // Schalter je Anfrage frisch). data_since: erster Tag mit Daten, für den Kalender; wer die Team-Seite sieht,
+        // bekommt ihn über alle Nutzer.
         // duty: die Pflicht-Seite, die die Webseite vor allem anderen zeigt (Email\Duty), oder null. email: die Adresse des
         // Kontos (address, auch vom Admin gesetzt und unbestätigt), ob bestätigt, und eine ausstehende neue (pending).
         // mail_error: der letzte gescheiterte Versand (Hinweis „Mailversand gestört“), nur für den Admin.
         $admin = $user['role'] === 'admin';
+        $team = $admin || $r->attr('team_view') === true;
         return Response::json(200, [
             'csrf_token' => (string) $r->attr('csrf'),
-            'data_since' => $this->stats?->firstDay($admin ? null : [$user['id']]),
+            'data_since' => $this->stats?->firstDay($team ? null : [$user['id']]),
             'duty' => $this->duty?->of($user['id']),
             'email' => ['address' => $user['email'], 'confirmed' => $user['email_confirmed'], 'pending' => $user['email_pending']],
             'mail_error' => $admin ? $this->duty?->mailError() : null,
             'mail_ready' => $this->duty?->mailReady(),
             'role' => $user['role'],
             'server_version' => $this->serverVersion,
+            'team_view' => $team,
             'username' => $user['username'],
         ]);
     }

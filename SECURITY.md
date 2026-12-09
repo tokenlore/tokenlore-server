@@ -86,6 +86,19 @@ and lets the request end only 5 seconds after it started, so each such request k
 These mails name your server's address only if it is stored as "Public address", never one taken from the request.
 The account keeps only the time of its last password reset.
 
+## Who sees which numbers
+
+- **A member** sees their own numbers.
+- **The admin** sees all numbers of every account, as the account itself does, and the email address of every account.
+- **A member with the team overview** (switched on by the admin per member, off for every new account) sees the team
+  page: totals, models, days, times of day (tokens per hour of a single day) and leaderboards of all accounts, with user
+  names. The server answers these members (`/api/team/…`) only with the keys of that page and rejects every filter
+  except user and time range, so they get no device, account, project or tool names, no email addresses, no device
+  counts, no "last seen" and no role or block of others. They cannot manage anything: every endpoint under
+  `/api/admin/` answers them 403. The server reads the switch on every request, so turning it off takes effect with
+  the member's next request. Each switch is an admin action in the security log (`admin_team_view_on`,
+  `admin_team_view_off`, `admin_team_view_all_on`, `admin_team_view_all_off`).
+
 ## What tokenlore deliberately does not do
 
 The [known limits](docs/betrieb.md#8-known-limits) in the operations guide (for example: whoever runs the server <!-- doku-ok: Ziel liegt im veröffentlichten Stand -->

@@ -2,7 +2,11 @@
 
 What changes for you as an operator, per version. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [Semantic Versioning](https://semver.org/). How to install an update: [docs/betrieb.md](docs/betrieb.md#5-updates). Entries up to 0.6.1 are in German. <!-- doku-ok: Ziel liegt im veröffentlichten Stand -->
 
-## Unreleased
+## 0.9.0 – 2026-12-09
+
+### Added
+
+- **Team overview for members.** As admin you can let individual members see the team overview: under "Members", open a member's card and click the switch "Team overview", or use "All on" and "All off" on the card "Team overview" above the list. A green eye in the list shows who sees it. After the update it is off for everyone, and new members start with it off. These members see the team page like you (totals, models, days, times of day, leaderboards, with user names), but no device, account, project or tool names and no email addresses, and they can't manage anything. Tell your members before you switch it on; the notice in their account and the page "Privacy" say it too. Details: [docs/betrieb.md](docs/betrieb.md#team-overview-for-members). <!-- doku-ok: Ziel liegt im veröffentlichten Stand -->
 
 ## 0.8.0 – 2026-12-04
 

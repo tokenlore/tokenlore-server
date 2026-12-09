@@ -85,7 +85,7 @@ final class Middleware
 
     /**
      * Prüft das Sitzungs-Cookie (SessionCookie; fehlt es oder kommt es doppelt vor: 401; Form zuerst, ohne
-     * Datenbank) und legt uid, csrf und role als Request-Attribute ab. Wie im Go-Server steht die
+     * Datenbank) und legt uid, csrf, role und team_view (bool) als Request-Attribute ab. Wie im Go-Server steht die
      * Sitzungs-Grenze je IP davor: 429 oder 401.
      *
      * Danach die Pflicht (Email\Duty): Greift für das Konto eine, die nicht in $allowed steht, 403 mit ihrem Code. Jeder
@@ -109,7 +109,8 @@ final class Middleware
             if ($duty !== null && !in_array($duty, $allowed, true)) {
                 return ErrorCode::response(403, $duty);
             }
-            return $next($this->withIp($r)->withAttr('uid', $user['uid'])->withAttr('csrf', $user['csrf'])->withAttr('role', $user['role']), $p);
+            return $next($this->withIp($r)->withAttr('uid', $user['uid'])->withAttr('csrf', $user['csrf'])->withAttr('role', $user['role'])
+                ->withAttr('team_view', ($user['team_view'] ?? false) === true), $p);
         };
     }
 
@@ -138,6 +139,21 @@ final class Middleware
     {
         return static fn(callable $next): Closure => static function (Request $r, array $p) use ($next): Response {
             if ($r->attr('role') !== 'admin') {
+                return ErrorCode::response(403, 'forbidden');
+            }
+            return $next($r, $p);
+        };
+    }
+
+    /**
+     * Nur für den Admin und Mitglieder mit Schalter „Team-Übersicht“ an (Team\TeamView): 403. Nach requireSession
+     * einzusetzen; wie die Rolle liest die Sitzungsprüfung den Schalter bei jeder Anfrage frisch, ausgeschaltet gilt
+     * also schon die nächste Anfrage nicht mehr.
+     */
+    public function requireTeamView(): Closure
+    {
+        return static fn(callable $next): Closure => static function (Request $r, array $p) use ($next): Response {
+            if ($r->attr('role') !== 'admin' && $r->attr('team_view') !== true) {
                 return ErrorCode::response(403, 'forbidden');
             }
             return $next($r, $p);

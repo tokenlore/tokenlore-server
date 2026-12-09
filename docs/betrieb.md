@@ -694,10 +694,12 @@ wrong passwords lock an account for 15 minutes; meanwhile the sign-in page answe
   a member's email address, blocks accounts and changes the server settings (address, certificate, proxy, sending
   mail). The first account is the admin. Nobody can block the admin. Like every account, the admin resets a forgotten
   password with "Forgot your password?"; if that doesn't help, [emergency access](#7-emergency-access) does.
-- **Member:** sees only their own numbers and pairs their own devices.
+- **Member:** sees their own numbers and pairs their own devices. If the admin turns on "Team overview" for them, they
+  also see the team overview (see [Team overview for members](#team-overview-for-members)).
 
 **Where?** As admin you find the group "Team" in the menu. "Overview" shows each member's statistics and the total for
-the team. Under "Members" you invite new members and manage the existing ones.
+the team. Under "Members" you invite new members and manage the existing ones. A member with the team overview finds
+the group "Team" with only "Overview".
 
 ### Email addresses
 
@@ -789,7 +791,8 @@ account and of the server, so wrong mail settings cannot lock you out.
 
 **The page "Members".** Every account and every invitation is a card of its own, grouped under "Admin", "Invited",
 "Members" and "Blocked" (the blocked ones fold out). An open invitation has "Send again" and "Withdraw" side by side. A member's card opens with a
-click and shows the actions.
+click and shows the actions. Above the groups, the card "Team overview" switches the team overview for all members at
+once ([Team overview for members](#team-overview-for-members)).
 
 **Handing over the admin role.** A member's card has "Hand over admin role …". To confirm, you type their username.
 After that they are the admin, and you are a member. You only get the role back if they hand it back to you or you use
@@ -809,7 +812,32 @@ password under "Settings", tab "Security", "Change password …".
 plugin sends anyway: numbers and metadata such as times, models, tool names and devices, never content (depending on
 the email level chosen for the device, also the email address of the Claude account). Besides that, the admin sees the
 email address of each tokenlore account in the list of members. Members see a clear notice about this in their own
-account: "The admin of this installation can see your usage data."
+account: "The admin of this installation can see your usage data. Members the admin gives the team overview see your
+totals, models, days and times of day." If you give members the [team overview](#team-overview-for-members), tell
+everyone that as well. The page "Privacy" lists what these members see.
+
+### Team overview for members
+
+As admin you decide for each member whether they see the team overview. Every member starts with it off, also new
+members after an invitation.
+
+- **One member:** open the member's card and click the switch **"Team overview"**, the first button in the row. Green
+  with the knob on the right means on, grey means off. The click saves right away.
+- **All at once:** the card "Team overview" above the group "Admin" shows how many members see it ("2 of 3 members")
+  and has **"All off"** and **"All on"**. The count and the two buttons cover only members who are not blocked; you
+  as admin always see the team overview.
+- A member who sees the team overview has a green eye next to their name in the list.
+- A blocked member has neither switch nor eye. Blocking keeps the setting; after "Unblock" it is back as before. "All
+  on" and "All off" don't change it.
+- Turning it off takes effect with the member's next request; the menu entry disappears when they next load the page.
+
+**What these members see:** the page "Overview" of the group "Team" like you: headline, tiles, model mix, iceberg,
+tokens per day, tokens per hour of a single day (so when someone worked), the leaderboards and the selection per member,
+with the numbers of all accounts, yours included. They don't see device, account, project or tool names, email
+addresses, the number of devices, when someone was last seen, or who is blocked. They can't manage anything: inviting,
+blocking, switches and server settings stay with you.
+
+Every switch, one or all at once, is recorded in the security log like your other admin actions.
 
 ### Server settings
 
