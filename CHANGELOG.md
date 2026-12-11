@@ -2,6 +2,20 @@
 
 What changes for you as an operator, per version. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [Semantic Versioning](https://semver.org/). How to install an update: [docs/betrieb.md](docs/betrieb.md#5-updates). Entries up to 0.6.1 are in German. <!-- doku-ok: Ziel liegt im veröffentlichten Stand -->
 
+## 0.10.0 – 2026-12-11
+
+### Added
+
+- **An update takes effect only once all files are uploaded.** Every version comes with a list of its program files (`install-manifest.json`). While a file is missing or only half uploaded, the website shows the page "Update in progress" with the files still missing, reloads itself, and the server touches neither the program nor the database; the plugins send their numbers later, nothing gets lost. This also applies while a file is only a few bytes long. File times copied from a computer whose clock runs ahead do not slow the server down. As soon as the last file is there, everything continues by itself, including the database update. There is nothing to click. If you change a program file by hand, the page names that file until you upload the original again; `.htaccess`, `config.local.php` and `mail.local.php` are not checked. Details: [docs/betrieb.md](docs/betrieb.md#5-updates). <!-- doku-ok: Ziel liegt im veröffentlichten Stand -->
+- **This protection starts with the update after this one.** While you upload this version, the old program runs without the check, as before; follow the update steps as usual.
+- A website that is already open shows the notice "Update in progress" during an update and tries again by itself instead of showing an error.
+
+### Changed
+
+- Opening the sign-in page while you are already signed in takes you straight to the overview (or the page you wanted) instead of asking for your password again.
+- Under "Members", the admin rows, yours included, now show when the account last sent, like the other members. On a phone, the buttons of the card "Team overview" move below the title instead of squeezing it into one letter per line.
+- A status that is fine is green: "✓ confirmed" for your email address, "active" for a device, and on Settings → Server "✓ Enabled" for sodium and "✓ Set up" for sending mail.
+
 ## 0.9.0 – 2026-12-09
 
 ### Added

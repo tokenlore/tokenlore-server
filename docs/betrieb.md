@@ -647,6 +647,23 @@ version is listed in `CHANGELOG.md`.
    backup, no `config.local.php` and no `mail.local.php`.
 5. Open the website once in your browser. On this first visit the server brings the database up to date **by itself**.
 
+**While you upload.** Every version comes with a list of all its program files (`install-manifest.json` in the
+installation folder). On every visit the server first checks that each of these files is there and unchanged. As long
+as one is missing or only half uploaded, the server does nothing else and touches neither the program in `app/` nor
+the database:
+
+- The browser shows the page "Update in progress" instead of the website. It names the files that are missing or
+  don't match (the first ten, then "and … more") and reloads itself every few seconds.
+- A website that is already open shows the notice "Update in progress" at the bottom and tries again by itself.
+- The plugins get the answer "try again later". Their numbers wait on the computer and arrive after the update;
+  nothing gets lost.
+
+As soon as the last file is there, everything runs as usual, and the server brings the database up to date. You don't
+need to click anything. If the page "Update in progress" stays for a long time, upload the files it names again. This
+also happens if you change a file of the program by hand: the page then names that file until you upload the original
+again. `.htaccess`, `config.local.php`, `mail.local.php` and the data folder are not on the list, so you may change
+them.
+
 **Sending mail after an update.** If the installation folder has no valid `mail.local.php` after an update, first create
 the file for sending mail: as admin you see only the page "Set up sending mail" with a template and "Check again"
 ([sending mail](#sending-mail)). After that, every account confirms its email address once on the page "Your email
@@ -951,6 +968,11 @@ this order:
   PowerShell with `>`, saves in a different format.
 - The file's modification date is no more than five minutes in the future and no more than one day in the past. If
   your computer's clock is far off, create the file in your host's file manager.
+
+**The page "Update in progress" doesn't go away.** The page names the files that are missing or don't match. Upload
+these files again from the ZIP of the version you are installing. If it names
+`install-manifest.json`, upload that file again. If you changed a file in `app/` by hand, upload the original. See
+["While you upload"](#5-updates) in section 5.
 
 **I see a white page or "Internal Server Error".** Look into your host's error log (in the control panel under "Logs"
 or similar). Common causes: PHP version too old, `.htaccess` only half uploaded, or files transferred incompletely.

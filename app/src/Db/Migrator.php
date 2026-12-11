@@ -26,6 +26,12 @@ use Tokenlore\Config\Paths;
 //
 // Ist die Datenbank NEUER als die Umstellungen im Ordner, wirft migrate() eine Exception.
 //
+// Nur Umstellungen aus der Packliste (install-manifest.json, Tokenlore\InstallCheck): In einer Installation zählt eine
+// Datei in app/migrations/ nur, wenn sie in der Packliste steht; ihr Inhalt muss beim Einspielen zur Prüfsumme dort
+// passen. Eine übrig gebliebene Datei einer älteren oder neueren Version oder eine fremde Datei läuft so nie. Ohne
+// Packliste stellt eine Installation nichts um (im Betrieb hat index.php dann schon 503 geantwortet). Im Entwicklungs-Repo
+// (InstallCheck::DEV_MARK neben dem Code) laufen alle Dateien des Ordners, wie in den Tests.
+//
 // Für Umstellungsdateien gilt: sie laufen alle in einer Transaktion. Darin sind PRAGMA foreign_keys,
 // VACUUM und eigene BEGIN/COMMIT-Anweisungen nicht erlaubt bzw. wirkungslos.
 final class Migrator
@@ -39,13 +45,21 @@ final class Migrator
     private const TEMP_PREFIX = 'tmp-backup-';
 
     private readonly string $migrationsDir;
+    private readonly string $installDir;
 
+    /**
+     * $migrationsDir und $installDir nur für Tests. Der Installationsordner (Packliste, Entwicklungsmerkmal) liegt relativ
+     * zum Code, nicht bei Paths::installDir(): Tests geben dort einen Ordner im Temp-Ordner an, laufen aber mit dem Code
+     * des Repos.
+     */
     public function __construct(
         private readonly Database $db,
         private readonly Paths $paths,
         ?string $migrationsDir = null,
+        ?string $installDir = null,
     ) {
         $this->migrationsDir = $migrationsDir ?? dirname(__DIR__, 2) . '/migrations';
+        $this->installDir = rtrim($installDir ?? dirname(__DIR__, 3), '/\\');
     }
 
     // Aktueller Stand der Datenbank; 0 für eine leere Datei.
@@ -76,6 +90,8 @@ final class Migrator
     public function migrate(): void
     {
         $migrations = $this->migrations();
+        // Ziel ist die höchste Umstellung, die laufen darf: Eine liegengebliebene Datei mit höherer Nummer, die nicht in der
+        // Packliste steht, zählt nicht. Hat die Datenbank sie schon, gilt sie als neuer als dieser Code.
         $target = $migrations === [] ? 0 : max(array_keys($migrations));
         $current = $this->currentVersion();
         if ($current > $target) {
@@ -112,25 +128,80 @@ final class Migrator
         }
     }
 
-    /** @return array<int, string> Nummer => Dateipfad, aufsteigend nach Nummer */
+    /**
+     * Umstellungen, die laufen dürfen: in einer Installation nur die aus der Packliste, mit ihrer Prüfsumme dort; im
+     * Entwicklungs-Repo alle im Ordner (Prüfsumme null). Die Packliste wird bei jedem Aufruf gelesen (ein paar KB): Nur so
+     * fällt auch eine liegengebliebene Datei mit einer Nummer über dem Stand der Datenbank auf (siehe migrate()).
+     *
+     * @return array<int, array{file: string, sha256: ?string}> Nummer => Datei und Prüfsumme, aufsteigend nach Nummer
+     */
     private function migrations(): array
     {
         if (!is_dir($this->migrationsDir)) {
             throw new RuntimeException('Migrations folder missing: ' . $this->migrationsDir);
         }
+        $listed = $this->listedMigrations();
         $found = [];
         foreach (scandir($this->migrationsDir) ?: [] as $name) {
             if (preg_match('/^(\d{4})_[a-z0-9_]+\.sql$/', $name, $m) !== 1) {
+                continue;
+            }
+            if ($listed !== null && !isset($listed[$name])) {
                 continue;
             }
             $version = (int) $m[1];
             if (isset($found[$version])) {
                 throw new RuntimeException("Two migrations with number $version.");
             }
-            $found[$version] = $this->migrationsDir . '/' . $name;
+            $found[$version] = ['file' => $this->migrationsDir . '/' . $name, 'sha256' => $listed[$name] ?? null];
         }
         ksort($found);
         return $found;
+    }
+
+    /**
+     * Dateiname => Prüfsumme der Umstellungen aus der Packliste; null im Entwicklungs-Repo (dann gilt jede Datei).
+     *
+     * @return array<string, string>|null
+     */
+    private function listedMigrations(): ?array
+    {
+        if (is_file($this->installDir . '/' . self::devMark())) {
+            return null;
+        }
+        $prefix = $this->manifestPrefix();
+        $files = \Tokenlore\InstallCheck::manifestFiles($this->installDir);
+        if ($files === null) {
+            throw new RuntimeException('Package list missing or unreadable: ' . $this->installDir . '/' . \Tokenlore\InstallCheck::MANIFEST);
+        }
+        $listed = [];
+        foreach ($files as $file) {
+            if (str_starts_with($file['path'], $prefix) && !str_contains(substr($file['path'], strlen($prefix)), '/')) {
+                $listed[substr($file['path'], strlen($prefix))] = $file['sha256'];
+            }
+        }
+        return $listed;
+    }
+
+    // Pfad des Umstellungsordners in der Packliste, mit „/“ am Ende (im Paket „app/migrations/“).
+    private function manifestPrefix(): string
+    {
+        $dir = str_replace('\\', '/', rtrim($this->migrationsDir, '/\\'));
+        $install = str_replace('\\', '/', $this->installDir);
+        if (!str_starts_with($dir, $install . '/')) {
+            throw new RuntimeException('Migrations folder is outside the installation: ' . $this->migrationsDir);
+        }
+        return substr($dir, strlen($install) + 1) . '/';
+    }
+
+    // Lädt install-check.php (Klasse InstallCheck) relativ zum Code; im Betrieb hat index.php sie schon geladen. Kein
+    // Autoload: Die Datei liegt bewusst nicht unter app/.
+    private static function devMark(): string
+    {
+        if (!class_exists(\Tokenlore\InstallCheck::class, false)) {
+            require_once dirname(__DIR__, 3) . '/install-check.php';
+        }
+        return \Tokenlore\InstallCheck::DEV_MARK;
     }
 
     /** @return resource */
@@ -197,7 +268,7 @@ final class Migrator
     }
 
     /**
-     * @param array<int, string> $migrations
+     * @param array<int, array{file: string, sha256: ?string}> $migrations
      * @return bool false, wenn inzwischen jemand anderes umgestellt hat (dann ist nichts zu tun)
      */
     private function apply(array $migrations, int $expectedFrom): bool
@@ -211,13 +282,17 @@ final class Migrator
                 $pdo->exec('ROLLBACK');
                 return false;
             }
-            foreach ($migrations as $version => $file) {
+            foreach ($migrations as $version => ['file' => $file, 'sha256' => $sha256]) {
                 if ($version <= $current) {
                     continue;
                 }
-                $sql = file_get_contents($file);
+                $sql = @file_get_contents($file);
                 if ($sql === false) {
                     throw new RuntimeException("Cannot read migration: $file");
+                }
+                // Genau die geprüften Bytes einspielen: Wer die Datei zwischen Prüfung und Einspielen ersetzt, ändert nichts.
+                if ($sha256 !== null && !hash_equals($sha256, \Tokenlore\InstallCheck::fileHash($file, $sql))) {
+                    throw new RuntimeException("Migration does not match the package list: $file");
                 }
                 $pdo->exec($sql);
                 // schema_version legt 0001 selbst an; ab da führt der Migrator die Nummer nach.

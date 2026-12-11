@@ -1,0 +1,1 @@
+import{m as e,t,y as n}from"./BCgj7mVu.js";function r(t){return a(t,t=>e(t)===`admin`)}function i(e){return a(e,n)}async function a(e,n){try{return{allowed:n(await e())}}catch(e){return e instanceof t&&(e.status===401||e.status===403)?{allowed:!1}:{allowed:null,error:e}}}async function o(t){try{return e(await t())===`member`}catch{return!1}}export{i as n,o as r,r as t};
