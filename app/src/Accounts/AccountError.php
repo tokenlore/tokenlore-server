@@ -6,8 +6,8 @@ namespace Tokenlore\Accounts;
 
 use RuntimeException;
 
-// Fehler der Kontoverwaltung (wie ErrNotFound und ErrInvalid in internal/accounts):
-// NOT_FOUND gilt für unbekannte oder fremde Konten, INVALID für ungültige Namen.
+// Errors of the account management (like ErrNotFound and ErrInvalid in internal/accounts):
+// NOT_FOUND applies to unknown accounts and those of another user, INVALID to invalid names.
 final class AccountError extends RuntimeException
 {
     public const NOT_FOUND = 'not_found';

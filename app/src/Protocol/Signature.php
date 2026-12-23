@@ -4,28 +4,28 @@ declare(strict_types=1);
 
 namespace Tokenlore\Protocol;
 
-// Signatur einer Zeile im Archiv des Plugins (Abschnitt „Envelope“ in protocol/doc.md): Ed25519 über
-// "tokenlore-archiv-v1\n" + die Bytes der Inhaltszeile z, getrennt, 64 Byte, als Base64 übertragen.
-// Geprüft wird über genau den gelieferten Text z; es gibt keine nachgebaute Byte-Form.
+// Signature of a line in the plugin's archive (section "Envelope" in protocol/doc.md): Ed25519 over
+// "tokenlore-archiv-v1\n" + the bytes of the content line z, detached, 64 bytes, sent as Base64.
+// It is checked over exactly the delivered text z; there is no rebuilt byte form.
 final class Signature
 {
-    /** Vorsatz vor der Inhaltszeile, damit eine Signatur nie für etwas anderes gilt. */
+    /** Prefix before the content line, so a signature never counts for something else. */
     public const PREFIX = "tokenlore-archiv-v1\n";
 
     /**
-     * Vorsatz des Besitznachweises beim Koppeln (sign_public_key_proof): signiert wird dieser Vorsatz, die server_id,
-     * ein Zeilenumbruch und der Kopplungscode (6 Ziffern), mit dem geheimen Teil von sign_public_key.
+     * Prefix of the proof of possession when pairing (sign_public_key_proof): what is signed is this prefix, the server_id,
+     * a line break and the pairing code (6 digits), with the secret part of sign_public_key.
      */
     public const PAIR_PREFIX = "tokenlore-pair-v2\n";
 
-    /** Länge der Signatur als Base64 mit Auffüllung (64 Byte). */
+    /** Length of the signature as Base64 with padding (64 bytes). */
     public const BASE64_LEN = 88;
 
     /**
-     * Liest eine Signatur: Base64 im Standardalphabet mit Auffüllung, genau 88 Zeichen, 64 Byte. Nur die kanonische
-     * Form gilt (kodiert wieder genau zum gelieferten Text).
+     * Reads a signature: Base64 in the standard alphabet with padding, exactly 88 characters, 64 bytes. Only the
+     * canonical form is valid (encoding it again gives exactly the delivered text).
      *
-     * @return string|null die 64 Byte roh; null, wenn ungültig
+     * @return string|null the 64 bytes raw; null if invalid
      */
     public static function decode(string $s): ?string
     {
@@ -40,9 +40,9 @@ final class Signature
     }
 
     /**
-     * Index des ersten Schlüssels in $keys, zu dem die Signatur $sig (64 Byte roh) über $z passt; null, wenn keiner passt.
+     * Index of the first key in $keys that the signature $sig (64 bytes raw) matches for $z; null if none matches.
      *
-     * @param list<string> $keys öffentliche Schlüssel, je 32 Byte roh, in der Reihenfolge, in der geprüft wird
+     * @param list<string> $keys public keys, each 32 bytes raw, in the order in which they are checked
      */
     public static function matchingKey(string $z, string $sig, array $keys): ?int
     {
@@ -56,10 +56,10 @@ final class Signature
     }
 
     /**
-     * Prüft den Besitznachweis beim Koppeln: $proof (Base64, 64 Byte) ist eine Signatur über
-     * pairProofMessage($serverId, $code) mit dem Schlüssel $key (32 Byte roh). Ein Nachweis gilt nur für diesen Server
-     * und diesen einen Code; ein auf einem anderen Server mitgelesener gilt hier nicht. Meldet ein falscher Server die
-     * server_id dieses Servers, signiert das Plugin für ihn einen hier gültigen Nachweis (Fund Z7).
+     * Checks the proof of possession when pairing: $proof (Base64, 64 bytes) is a signature over
+     * pairProofMessage($serverId, $code) with the key $key (32 bytes raw). A proof is valid only for this server
+     * and this one code; one intercepted on a different server is not valid here. If a wrong server reports the
+     * server_id of this server, the plugin signs a proof for it that is valid here (finding Z7).
      */
     public static function verifyPairProof(string $serverId, string $code, string $proof, string $key): bool
     {
@@ -68,7 +68,7 @@ final class Signature
             && sodium_crypto_sign_verify_detached($sig, self::pairProofMessage($serverId, $code), $key);
     }
 
-    /** Die Bytes, über die der Besitznachweis signiert ist: PAIR_PREFIX, server_id, Zeilenumbruch, Code. */
+    /** The bytes the proof of possession is signed over: PAIR_PREFIX, server_id, line break, code. */
     public static function pairProofMessage(string $serverId, string $code): string
     {
         return self::PAIR_PREFIX . $serverId . "\n" . $code;

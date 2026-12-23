@@ -4,52 +4,52 @@ declare(strict_types=1);
 
 namespace Tokenlore\Mail;
 
-// Die Datei mail.local.php fehlt oder taugt nicht. Die Meldung nennt nur den Grund, das Feld oder die Zeile, nie
-// einen Wert aus der Datei (etwa das Passwort): Sie steht in Antworten der API.
+// The file mail.local.php is missing or unusable. The message names only the reason, the field or the line, never
+// a value from the file (such as the password): it appears in responses of the API.
 final class MailConfigError extends \RuntimeException
 {
-    /** Die Datei gibt es nicht. */
+    /** The file does not exist. */
     public const MISSING = 'missing';
-    /** Die Datei lässt sich nicht lesen (Rechte). */
+    /** The file cannot be read (permissions). */
     public const UNREADABLE = 'unreadable';
-    /** Schreibfehler (Komma, Anführungszeichen, Klammer); lineNumber nennt die Zeile. */
+    /** Syntax error (comma, quotation mark, bracket); lineNumber names the line. */
     public const SYNTAX = 'syntax';
-    /** Die Datei beginnt nicht mit `<?php`; der Webserver gäbe den Text davor (oder alles) aus. */
+    /** The file does not begin with `<?php`; the webserver would output the text before it (or everything). */
     public const OUTPUT = 'output';
-    /** Die Datei liefert keine Liste (`return [ … ];` fehlt). */
+    /** The file returns no list (`return [ … ];` is missing). */
     public const NOT_ARRAY = 'not_array';
     /**
-     * Etwas anderes als ein fester Wert: eigener PHP-Code, eine Variable in "…", Text ohne Anführungszeichen;
-     * lineNumber nennt die Zeile. Ohne Zeile: Die Datei ist viel zu groß.
+     * Something other than a fixed value: custom PHP code, a variable in "…", text without quotation marks;
+     * lineNumber names the line. Without a line: the file is far too large.
      */
     public const BROKEN = 'broken';
-    /** Ein Feld ist unbekannt (Tippfehler im Namen); field nennt es. */
+    /** A field is unknown (typo in the name); field names it. */
     public const UNKNOWN_FIELD = 'unknown_field';
-    /** Ein Pflichtfeld fehlt oder ist leer; field nennt es. */
+    /** A required field is missing or empty; field names it. */
     public const MISSING_FIELD = 'missing_field';
-    /** Ein Feld hat einen ungültigen Wert; field nennt es. */
+    /** A field has an invalid value; field names it. */
     public const INVALID_FIELD = 'invalid_field';
-    /** Ein Wert ist nicht als UTF-8 gespeichert; field und lineNumber nennen ihn (bei UTF-16 die ganze Datei: ohne field). */
+    /** A value is not saved as UTF-8; field and lineNumber name it (for UTF-16 the whole file: without field). */
     public const ENCODING = 'encoding';
-    /** Ein Wert enthält einen Zeilenumbruch, Tabulator oder ein anderes Steuerzeichen; field und lineNumber nennen ihn. */
+    /** A value contains a line break, a tab or another control character; field and lineNumber name it. */
     public const CONTROL_CHAR = 'control_char';
-    /** Ein Wert ist zu lang; field und lineNumber nennen ihn. */
+    /** A value is too long; field and lineNumber name it. */
     public const TOO_LONG = 'too_long';
     /**
-     * transport 'mail', aber PHP kann die Anfrage nicht vor dem Versand abschließen (weder PHP-FPM noch LiteSpeed,
-     * Http\AfterResponse::finisher); field ist 'transport'. mail() hat keine Zeitgrenze: Ohne Abschluss vorab verriete
-     * die Dauer von „Passwort vergessen?“, ob es die Adresse gibt (Erfolgssatz 12). Hängt vom Server ab, nicht nur von
-     * der Datei: wird bei jedem Lesen neu entschieden.
+     * transport 'mail', but PHP cannot finish the request before sending (neither PHP-FPM nor LiteSpeed,
+     * Http\AfterResponse::finisher); field is 'transport'. mail() has no time limit: without finishing early,
+     * the duration of "Passwort vergessen?" would reveal whether the address exists (success criterion 12). Depends on the server, not only on
+     * the file: decided anew on every read.
      */
     public const MAIL_NEEDS_FPM = 'mail_needs_fpm';
 
-    // lineNumber statt line: Exception hat schon eine Eigenschaft line (die Zeile im Code, der wirft).
+    // lineNumber instead of line: Exception already has a property line (the line in the code that throws).
     public function __construct(public readonly string $reason, public readonly ?string $field = null, public readonly ?int $lineNumber = null)
     {
         parent::__construct('mail.local.php: ' . $reason . ($field === null ? '' : ' (' . $field . ')') . ($lineNumber === null ? '' : ' (line ' . $lineNumber . ')'));
     }
 
-    /** @return array{reason:string, field:?string, line:?int} für API-Antworten */
+    /** @return array{reason:string, field:?string, line:?int} for API responses */
     public function toArray(): array
     {
         return ['reason' => $this->reason, 'field' => $this->field, 'line' => $this->lineNumber];

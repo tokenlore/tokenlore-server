@@ -4,24 +4,26 @@ declare(strict_types=1);
 
 namespace Tokenlore\Handlers;
 
+use Tokenlore\Http\BasePath;
 use Tokenlore\Http\ErrorCode;
+use Tokenlore\Http\PageText;
 use Tokenlore\Http\Request;
 use Tokenlore\Http\Response;
 use Tokenlore\Http\Router;
 use Tokenlore\Web\SpaPage;
 
-// Die Webseite als Rückfall für alle Pfade außerhalb von /api/ (und außer den eingetragenen Routen wie /healthz):
-// Startseite, statische Dateien über index.php/… und Umleitungen alter Seitenadressen auf die Hash-Route.
+// The website as the fallback for all paths outside /api/ (and outside the registered routes like /healthz):
+// start page, static files via index.php/… and redirects of old page addresses to the hash route.
 final class WebHandlers
 {
-    /** Erste Pfadsegmente der Seiten, deren letztes Segment ein Name oder eine ID ist (web/src/routes/…/[id]). */
+    /** First path segments of the pages whose last segment is a name or an ID (web/src/routes/…/[id]). */
     private const NAMED_ROUTES = ['models', 'accounts', 'devices'];
 
     /**
-     * Trägt den Rückfall ein. $installDir ist der Installationsordner mit index.html, _app/, favicon.svg und
-     * theme-init.js (der Inhalt von web/build/ liegt dort neben index.php). $publicUrl ist die gespeicherte
-     * Serveradresse: Endet sie auf /index.php (die Umschreibregeln wirken nicht), läuft die Seite nur über
-     * index.php, sonst gingen ihre API-Aufrufe (…/api/…) ins Leere.
+     * Registers the fallback. $installDir is the installation directory with index.html, _app/, favicon.svg and
+     * theme-init.js (the contents of web/build/ lie there next to index.php). $publicUrl is the stored
+     * server address: if it ends on /index.php (the rewrite rules do not work), the page only runs via
+     * index.php, otherwise its API calls (…/api/…) would lead nowhere.
      */
     public static function register(Router $router, string $installDir, ?string $publicUrl = null): void
     {
@@ -33,51 +35,51 @@ final class WebHandlers
         if ($r->method !== 'GET' && $r->method !== 'HEAD') {
             return ErrorCode::text($r, 405, 'method_not_allowed')->withHeader('Allow', 'GET, HEAD');
         }
-        // Der Pfad der Anfrage ist dekodiert und ohne Schrägstrich am Ende von /sub; für Umleitungen zählt
-        // die Adresse, wie sie ankam.
-        [$rawPath, $query] = self::splitUri($r->rawUri);
+        // The path of the request is decoded and without a slash at the end of /sub; for redirects what counts is
+        // the address as it arrived.
+        [$rawPath, $query] = BasePath::splitUri($r->rawUri);
         $name = substr($r->path, 1);
         $onlyIndexPhp = $publicUrl !== null && str_ends_with($publicUrl, '/index.php');
 
         if ($name === '' || $name === 'index.html') {
-            // Das CSS der Einrichtung: Ihre Abschlussseite lädt es, wenn das Konto schon existiert.
+            // The CSS of the setup: its completion page loads it when the account already exists.
             if ($name === '' && ($r->query['asset'] ?? null) === SetupHandlers::CSS_ASSET) {
                 return SetupHandlers::stylesheet();
             }
             if ($onlyIndexPhp && !$r->viaIndexPhp) {
-                return self::redirect(302, $r->scriptBase . '/index.php' . ($query === '' ? '' : '?' . $query));
+                return self::redirect(302, BasePath::startFrom($r, true) . ($query === '' ? '' : '?' . $query));
             }
-            // Startseite eines Unterordners ohne Schrägstrich am Ende (/sub): relative Pfade lösten falsch auf.
+            // Start page of a subdirectory without a slash at the end (/sub): relative paths would resolve incorrectly.
             if ($name === '' && $r->scriptBase !== '' && !$r->viaIndexPhp && rawurldecode($rawPath) === $r->scriptBase) {
-                return self::redirect(301, $r->scriptBase . '/' . ($query === '' ? '' : '?' . $query));
+                return self::redirect(301, BasePath::start($r) . ($query === '' ? '' : '?' . $query));
             }
-            return SpaPage::revalidate($r, SpaPage::render($installDir));
+            return PageText::renewChoice($r, SpaPage::revalidate($r, SpaPage::render($installDir)), $r->isHttps(false));
         }
         $asset = SpaPage::asset($installDir, $name);
         if ($asset !== null) {
             return SpaPage::revalidate($r, $asset);
         }
-        // Fehlende Dateien unter _app/ bleiben 404, sonst käme statt eines Skripts die Seite zurück.
+        // Missing files under _app/ stay 404, otherwise the page would come back instead of a script.
         if ($name === '_app' || str_starts_with($name, '_app/')) {
             return ErrorCode::text($r, 404, 'not_found');
         }
-        // Eine fehlende Datei (/favicon.ico, /robots.txt, /.env) ist 404, nicht die Webseite: sonst bekäme jede
-        // Suche nach Dateien eine Umleitung.
+        // A missing file (/favicon.ico, /robots.txt, /.env) is 404, not the website: otherwise every
+        // search for files would get a redirect.
         if (self::looksLikeFile($r)) {
             return ErrorCode::text($r, 404, 'not_found');
         }
-        // Alte Seitenadresse (/models, /devices/3): die Route steht jetzt im Fragment der Startseite,
-        // die Abfrage gehört zur Route („#/models?range=7d“).
-        $start = $r->scriptBase . ($r->viaIndexPhp || $onlyIndexPhp ? '/index.php' : '/');
-        return self::redirect(302, $start . '#' . self::route($r, $rawPath) . ($query === '' ? '' : '?' . $query));
+        // Old page address (/models, /devices/3): the route is now in the fragment of the start page,
+        // the query belongs to the route ("#/models?range=7d").
+        $start = BasePath::startFrom($r, $r->viaIndexPhp || $onlyIndexPhp);
+        return self::redirect(302, $start . '#' . self::route($r) . ($query === '' ? '' : '?' . $query));
     }
 
     /**
-     * Sieht der Pfad nach einer Datei aus: ein Punkt im letzten (nicht leeren) Segment (/favicon.ico) oder ein
-     * Segment, das mit einem Punkt beginnt (/.git/config, /.well-known/…). Ausgenommen sind Adressen der Seiten
-     * mit freiem Namen als letztem Segment (/models/gpt-4.1, /accounts/a.b, /devices/…): Modellnamen und
-     * Konto-IDs dürfen Punkte enthalten (Limits::MODEL_PATTERN und ID_PATTERN), und ihre alten Adressen sollen
-     * weiter auf die Hash-Route führen.
+     * Does the path look like a file? That is a dot in the last (non-empty) segment (/favicon.ico) or a
+     * segment that starts with a dot (/.git/config, /.well-known/…). Excluded are the addresses of the pages
+     * with a free name as the last segment (/models/gpt-4.1, /accounts/a.b, /devices/…): model names and
+     * account IDs may contain dots (Limits::MODEL_PATTERN and ID_PATTERN), and their old addresses should
+     * keep leading to the hash route.
      */
     private static function looksLikeFile(Request $r): bool
     {
@@ -88,7 +90,7 @@ final class WebHandlers
         if ($segments === []) {
             return false;
         }
-        // Auch bei den benannten Seiten ist ein verstecktes letztes Segment (/models/.env) keine Adresse einer Seite.
+        // Even for the named pages, a hidden last segment (/models/.env) is not an address of a page.
         if (count($segments) >= 2 && in_array($segments[0], self::NAMED_ROUTES, true)) {
             return end($segments)[0] === '.';
         }
@@ -106,40 +108,18 @@ final class WebHandlers
     }
 
     /**
-     * Die Route für das Fragment: der Pfad hinter dem Installationspfad (und hinter index.php), Segment für
-     * Segment am rohen Pfad getrennt. So bleibt %2F im Segment ("a%2Fb") statt zum Trenner zu werden. Jedes
-     * Segment wird neu kodiert, damit nichts Unkodiertes (Steuerzeichen, Leerzeichen) in den Header kommt.
-     * Ein Schrägstrich am Ende entfällt.
+     * The route for the fragment: the path behind the installation path (and behind index.php), split
+     * segment by segment on the raw path. So %2F stays inside the segment ("a%2Fb") instead of becoming a separator. Each
+     * segment is re-encoded so that nothing unencoded (control characters, spaces) comes into the header.
+     * A slash at the end is dropped.
      */
-    private static function route(Request $r, string $rawPath): string
+    private static function route(Request $r): string
     {
-        $segments = explode('/', $rawPath);
-        $skip = count(explode('/', $r->scriptBase)) + ($r->viaIndexPhp ? 1 : 0);
-        $expected = $r->scriptBase . ($r->viaIndexPhp ? '/index.php' : '');
-        if ($rawPath === '' || rawurldecode(implode('/', array_slice($segments, 0, $skip))) !== $expected) {
-            // Ohne rohe Adresse (oder bei abweichender Schreibung des Installationspfads): dekodierter Pfad.
-            $segments = explode('/', $r->path);
-            $skip = 1;
-        }
-        $rest = array_slice($segments, $skip);
+        // Without a raw address (or with a differing spelling of the installation path): decoded path.
+        $rest = BasePath::tail($r) ?? array_slice(explode('/', $r->path), 1);
         while ($rest !== [] && end($rest) === '') {
             array_pop($rest);
         }
         return '/' . implode('/', array_map(static fn(string $s): string => rawurlencode(rawurldecode($s)), $rest));
-    }
-
-    /**
-     * Pfad (nicht dekodiert) und Abfrage (unverändert) der Adresse, ohne Fragment und Host. Eine Abfrage mit
-     * Zeichen außerhalb der ASCII-Druckzeichen kommt nicht in den Location-Header und entfällt.
-     *
-     * @return array{string, string}
-     */
-    private static function splitUri(string $uri): array
-    {
-        if (preg_match('#^[A-Za-z][A-Za-z0-9+.-]*://[^/?\#]*#', $uri, $m) === 1) {
-            $uri = substr($uri, strlen($m[0]));
-        }
-        [$path, $query] = explode('?', explode('#', $uri, 2)[0], 2) + [1 => ''];
-        return [$path, preg_match('/^[\x21-\x7E]*\z/', $query) === 1 ? $query : ''];
     }
 }

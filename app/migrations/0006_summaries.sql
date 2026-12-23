@@ -1,11 +1,11 @@
--- Summen für die Auswertung (Stats\Summaries): ein schneller Abzug aus requests und request_tools, nie die Quelle.
--- Gefüllt werden sie nicht hier, sondern stückweise beim Auswerten und Liefern (Summaries::advance); bis sie fertig
--- sind, rechnet die Auswertung aus requests. Eine neue Kennzahl ist eine neue Spalte und ein neuer Stand
--- Summaries::VERSION; die Summen werden dann von selbst neu berechnet.
+-- Totals for the analysis (Stats\Summaries): a quick extract from requests and request_tools, never the source.
+-- They are not filled here, but step by step with each analysis and delivery (Summaries::advance); until they are
+-- finished, the analysis computes from requests. A new metric is a new column and a new state
+-- Summaries::VERSION; the totals are then recalculated by themselves.
 --
--- Körnung: Viertelstunde (q = ts / 900000, UTC), dazu je Zeile der Versatz der Arbeit (off = utc_offset_min) und die
--- Filter (Modell, Gerät, Konto) und die Sitzung. Mehrere Zeilen mit gleichem Schlüssel sind erlaubt (etwa nach dem
--- Zusammenlegen von Geräten); jede Abfrage summiert über die Zeilen.
+-- Granularity: quarter hour (q = ts / 900000, UTC), plus per row the UTC offset of the work (off = utc_offset_min) and the
+-- filters (model, device, account) and the session. Several rows with the same key are allowed (for example after
+-- merging devices); every query sums over the rows.
 create table sum_requests (
     user_id integer not null,
     q integer not null,
@@ -38,8 +38,8 @@ create table sum_requests (
 );
 create index sum_requests_q_idx on sum_requests (user_id, q);
 
--- Offene Aufteilungen je Viertelstunde und Filter: kind 'stop' (Ausgang, label NULL ohne Angabe), 'agent' (benannter
--- Agent, plugin = größtes attribution_plugin), 'miss' (Grund eines Fehlgriffs), 'tool' (Werkzeug, cnt = Aufrufe).
+-- Open breakdowns per quarter hour and filters: kind 'stop' (outcome, label NULL if not given), 'agent' (named
+-- agent, plugin = largest attribution_plugin), 'miss' (reason for a miss), 'tool' (tool, cnt = calls).
 create table sum_labels (
     user_id integer not null,
     q integer not null,
@@ -55,9 +55,9 @@ create table sum_labels (
 );
 create index sum_labels_q_idx on sum_labels (user_id, kind, q);
 
--- Stand der Summen (genau eine Zeile). version: Summaries::VERSION der Summen (0: neu berechnen); ready: alle Anfragen
--- bis watermark (rowid) eingerechnet; sonst läuft die Berechnung, zuletzt fertig bis Nutzer cursor_user, Viertelstunde
--- cursor_q (ausschließlich).
+-- State of the totals (exactly one row). version: Summaries::VERSION of the totals (0: recalculate); ready: all requests
+-- up to watermark (rowid) included; otherwise the calculation is running, done up to user cursor_user, quarter hour
+-- cursor_q (exclusive).
 create table summary_state (
     id integer primary key check (id = 1),
     version integer not null,
@@ -68,10 +68,10 @@ create table summary_state (
 );
 insert into summary_state (id, version, ready, cursor_user, cursor_q, watermark) values (1, 0, 0, 0, 0, 0);
 
--- Anfragen mit einem Versatz, der kein Vielfaches von 15 Minuten ist (keine echte Zeitzone hat einen): Für deren Nutzer
--- rechnen die Auswertungen aus requests. Der Index enthält nur solche Zeilen und bleibt deshalb praktisch leer.
+-- Requests with an offset that is not a multiple of 15 minutes (no real time zone has one): for their users
+-- the analyses compute from requests. The index contains only such rows and therefore stays practically empty.
 create index requests_odd_offset_idx on requests (user_id) where utc_offset_min % 15 <> 0;
 
--- Nachdenk-Punkte lesen nur Anfragen mit Nachdenkzeit, in Zeitfolge; der Index deckt die Abfrage samt Filtern ab.
+-- Thinking points read only requests with thinking time, in time order; the index covers the query including filters.
 create index requests_thinking_idx on requests (user_id, ts, message_id, thinking_duration_ms, thinking, output, model, device_id, account_id)
     where thinking_duration_ms is not null;

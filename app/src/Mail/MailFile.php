@@ -7,22 +7,22 @@ namespace Tokenlore\Mail;
 use Tokenlore\Config\Paths;
 use Tokenlore\Http\AfterResponse;
 
-// Liest die Mail-Einstellungen aus <install>/mail.local.php (neben config.local.php, wie dort ein PHP-Array). Der
-// Betreiber legt die Datei per FTP oder Dateimanager an; die Webseite speichert nichts davon. Eine eigene Datei statt
-// eines Eintrags in config.local.php: config.local.php liest jede Anfrage, ein Tippfehler in den Mail-Angaben soll
-// aber nie Anmelden, Koppeln oder Lieferungen lahmlegen. Deshalb liest nur, wer Mail braucht, und die Datei wird
-// gelesen, nie ausgeführt (MailFileReader): Jeder Fehler darin wird zu einem MailConfigError mit Feld oder Zeile.
+// Reads the mail settings from <install>/mail.local.php (next to config.local.php, a PHP array as there). The
+// operator creates the file via FTP or file manager; the website stores none of it. A separate file instead of
+// an entry in config.local.php: config.local.php is read on every request, but a typo in the mail settings should
+// never cripple sign-in, pairing or deliveries. So only whoever needs mail reads it, and the file is
+// read, never executed (MailFileReader): every error in it becomes a MailConfigError with field or line.
 final class MailFile
 {
     public const NAME = 'mail.local.php';
 
-    /** Die erlaubten Felder in der Reihenfolge der Vorlage (template). */
+    /** The allowed fields in the order of the template. */
     public const FIELDS = ['transport', 'host', 'port', 'encryption', 'username', 'password', 'from', 'bounce_to'];
     private const SMTP_FIELDS = ['host', 'port', 'encryption', 'username', 'password'];
     private const MAX_FIELD = 320;
     private const MAX_HOST = 253;
     private const MAX_ADDRESS = 254;
-    /** Weit über jeder Vorlage; hält Speicher und Zeit klein, wenn etwas anderes unter dem Namen liegt. */
+    /** Far above any template; keeps memory and time small if something else lies under the name. */
     private const MAX_BYTES = 262144;
 
     private function __construct()
@@ -35,11 +35,11 @@ final class MailFile
     }
 
     /**
-     * Liest und prüft die Datei. transport 'mail' gilt nur, wenn PHP die Anfrage vor dem Versand abschließen kann
-     * (sonst MailConfigError::MAIL_NEEDS_FPM).
+     * Reads and checks the file. transport 'mail' is only valid when PHP can finish the request before sending
+     * (otherwise MailConfigError::MAIL_NEEDS_FPM).
      *
-     * @param (callable(): bool)|null $canFinishEarly Ersatz für Http\AfterResponse::canFinishEarly (Tests)
-     * @throws MailConfigError wenn sie fehlt, nicht lesbar ist, einen Fehler hat oder ein Feld nicht stimmt
+     * @param (callable(): bool)|null $canFinishEarly substitute for Http\AfterResponse::canFinishEarly (tests)
+     * @throws MailConfigError when it is missing, unreadable, has an error or a field is wrong
      */
     public static function load(Paths $paths, ?callable $canFinishEarly = null): MailConfig
     {
@@ -51,15 +51,15 @@ final class MailFile
     }
 
     /**
-     * Inhalt einer Vorlage zum Kopieren (SMTP mit STARTTLS auf Port 587), Kommentare in der Sprache der Seite (de oder
-     * en); die Werte sind Beispiele. Oben drei Kommentarzeilen (wofür, <?php zuerst, Anführungszeichen und Kommas),
-     * dann jedes Feld mit einem kurzen Kommentar rechts daneben; beide Sprachen sagen dasselbe (Tests prüfen Felder,
-     * Reihenfolge, Kommentare und Zeilenlänge). Längere Erklärungen stehen auf der Seite „Mailversand einrichten“
-     * (Feldliste in web/src/lib/i18n). from ist eine Adresse ohne Postfach, bounce_to und username das Postfach.
+     * Content of a template to copy (SMTP with STARTTLS on port 587), comments in the page's language (de or
+     * en); the values are examples. Three comment lines on top (what it is for, <?php first, quotes and commas),
+     * then each field with a short comment to its right; both languages say the same (tests check fields,
+     * order, comments and line length). Longer explanations are on the "Set up sending mail" page
+     * (field list in web/src/lib/i18n). from is an address without a mailbox, bounce_to and username the mailbox.
      */
     public static function template(string $lang = 'en'): string
     {
-        // Die Kopfzeilen nennen keine Farben: Die Seite hebt die Beispielwerte hervor, im Editor ist nichts davon zu sehen.
+        // The header lines name no colors: the page highlights the example values, in the editor none of that shows.
         $c = $lang === 'de' ? [
             'head' => 'tokenlore-Mailversand. Ersetz die Beispielwerte rechts von => durch die deines Postfachs.',
             'tag' => 'Ohne <?php in der ersten Zeile ist die Datei samt Passwort im Browser lesbar.',
@@ -95,10 +95,10 @@ final class MailFile
             'from' => "'tokenlore-noreply@example.com'",
             'bounce_to' => "'tokenlore@example.com'",
         ];
-        // Das schließende PHP-Tag darf in keinem dieser Kommentare stehen: Es beendete auch in einem //-Kommentar den
-        // PHP-Teil, und der Rest der Datei (samt Passwort) wäre Ausgabe.
-        // Kommentar rechts neben dem Feld, bündig untereinander; jede Zeile der Vorlage, auch die Kopfzeilen, höchstens
-        // 95 Zeichen, damit nichts umbricht (die Seite lässt die Vorlage sonst waagerecht verschieben).
+        // The closing PHP tag must not stand in any of these comments: it would end the PHP part even inside a //
+        // comment, and the rest of the file (password included) would be output.
+        // Comment to the right of the field, aligned in columns; every line of the template, header lines too, at most
+        // 95 characters, so nothing wraps (the page would otherwise scroll the template sideways).
         $keyWidth = max(array_map(static fn(string $f): int => strlen($f) + 2, array_keys($values)));
         $valueWidth = max(array_map(static fn(string $v): int => strlen($v) + 1, $values));
         $out = "<?php\n// {$c['head']}\n// {$c['tag']}\n// {$c['quotes']}\nreturn [\n";
@@ -108,7 +108,7 @@ final class MailFile
         return $out . "];\n";
     }
 
-    /** Inhalt der Datei; schränkt vorher ihre Rechte ein, wo das geht. */
+    /** Content of the file; restricts its permissions beforehand where that is possible. */
     private static function read(string $file): string
     {
         if (!is_file($file)) {
@@ -129,14 +129,14 @@ final class MailFile
     }
 
     /**
-     * Nimmt anderen Benutzern des Servers den Zugriff (0600), denn das Postfach-Passwort steht im Klartext in der Datei;
-     * engere Rechte (0400) bleiben. Nur, wenn die Datei dem Benutzer gehört, unter dem PHP läuft: Sonst braucht PHP die
-     * Rechte für andere selbst (als root ginge das Ändern trotzdem und sperrte den Webserver aus). Anders als bei der
-     * Datenbank (Db\Database::tightenExisting) bleibt ein Fehlschlag ohne Eintrag im Fehlerprotokoll, weil jede Anfrage
-     * mit Sitzung hier vorbeikommt.
+     * Takes access away from other users of the server (0600), because the mailbox password is in the file in plain text;
+     * tighter permissions (0400) stay. Only if the file belongs to the user PHP runs as: otherwise PHP needs the
+     * permissions for others itself (as root, changing them would still work and would lock out the webserver). Unlike for the
+     * database (Db\Database::tightenExisting), a failure stays without an entry in the error log, because every request
+     * with a session comes past here.
      *
-     * @param int|null $user Ersatz für den Benutzer von PHP (Tests)
-     * @param (callable(string, int): bool)|null $chmod Ersatz für chmod (Tests)
+     * @param int|null $user replacement for the user of PHP (tests)
+     * @param (callable(string, int): bool)|null $chmod replacement for chmod (tests)
      */
     public static function restrictToOwner(string $file, ?int $user = null, ?callable $chmod = null): void
     {
@@ -148,7 +148,7 @@ final class MailFile
         if ($perms === false || ($perms & 0177) === 0) {
             return;
         }
-        // Ohne die Erweiterung posix ist der Benutzer unbekannt; dann entscheidet chmod, das nur der Besitzer darf.
+        // Without the extension posix the user is unknown; then chmod decides, which only the owner may do.
         $user ??= function_exists('posix_geteuid') ? posix_geteuid() : null;
         if ($user !== null && @fileowner($file) !== $user) {
             return;
@@ -157,7 +157,7 @@ final class MailFile
         clearstatcache(true, $file);
     }
 
-    /** Prüft die Felder; die Reihenfolge der Meldungen folgt der Vorlage, damit der Betreiber oben anfängt. */
+    /** Checks the fields; the order of the messages follows the template, so the operator starts at the top. */
     private static function parse(MailFileReader $reader): MailConfig
     {
         $value = $reader->read();
@@ -166,7 +166,7 @@ final class MailFile
         }
         foreach (array_keys($value) as $key) {
             if (!in_array($key, self::FIELDS, true)) {
-                // Nur einen harmlosen Namen nennen; ein Schlüssel ohne Namen (Liste) ist meist ein vergessenes 'feld' =>.
+                // Only name the field if its name is harmless; a key without a name (list) is usually a forgotten 'field' =>.
                 $name = is_string($key) && preg_match('/^[A-Za-z0-9_-]{1,40}\z/', $key) === 1 ? $key : null;
                 throw new MailConfigError(MailConfigError::UNKNOWN_FIELD, $name);
             }
@@ -207,8 +207,8 @@ final class MailFile
     }
 
     /**
-     * Pflichtfeld als Text: ohne Zeilenumbruch, NUL oder andere Steuerzeichen (sie gingen sonst in SMTP-Befehle).
-     * Mit $trim ohne Leerzeichen am Rand; Benutzer und Passwort bleiben genau so, wie sie dastehen.
+     * Required field as text: without line break, NUL or other control characters (they would otherwise get into SMTP
+     * commands). With $trim without spaces at the edges; user name and password stay exactly as they are.
      *
      * @param array<mixed> $value
      */
@@ -229,7 +229,7 @@ final class MailFile
         return $text;
     }
 
-    /** Als UTF-8 gespeichert, ohne Steuerzeichen, nicht zu lang; sonst ein Grund, der genau das nennt. */
+    /** Saved as UTF-8, without control characters, not too long; otherwise a reason that names exactly that. */
     private static function checkText(string $text, string $field, MailFileReader $reader, int $max = self::MAX_FIELD): void
     {
         $reason = match (true) {
@@ -244,7 +244,7 @@ final class MailFile
     }
 
     /**
-     * Pflichtfeld mit einer Mail-Adresse (from, bounce_to), geprüft wie für Kopfzeile und SMTP-Umschlag.
+     * Required field with a mail address (from, bounce_to), checked as for header and SMTP envelope.
      *
      * @param array<mixed> $value
      */
@@ -257,7 +257,7 @@ final class MailFile
         return $address;
     }
 
-    /** Rechnername (auch mit Bindestrichen und Punkten) oder IP-Adresse, IPv6 mit oder ohne eckige Klammern. */
+    /** Host name (also with dashes and dots) or IP address, IPv6 with or without square brackets. */
     private static function validHost(string $host): bool
     {
         $bare = str_starts_with($host, '[') && str_ends_with($host, ']') ? substr($host, 1, -1) : $host;

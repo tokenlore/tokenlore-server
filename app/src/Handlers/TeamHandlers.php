@@ -15,16 +15,16 @@ use Tokenlore\Stats\ParamError;
 use Tokenlore\Team\Members;
 use Tokenlore\Team\Overview;
 
-// Team-Seite zum Lesen unter /api/team/: für den Admin und Mitglieder mit Schalter „Team-Übersicht“ an
-// (Middleware::requireTeamView, je Anfrage frisch). Liefert nur, was die Team-Seite zeigt (Team\Overview::forMembers), die
-// Kosten (Overview::costs) und die Namen dazu; verwalten lässt sich hier nichts, das bleibt unter /api/admin/ (AdminHandlers).
+// Team page for reading under /api/team/: for the admin and for members with the switch "Team-Übersicht" on
+// (Middleware::requireTeamView, fresh per request). Returns only what the team page shows (Team\Overview::forMembers), the
+// costs (Overview::costs) and the names for it; nothing can be managed here, that stays under /api/admin/ (AdminHandlers).
 final class TeamHandlers
 {
     private function __construct(private readonly Database $db, private readonly Closure $clock)
     {
     }
 
-    /** @param (callable(): int)|null $clock Unix-Sekunden (Standard: time()) */
+    /** @param (callable(): int)|null $clock Unix seconds (default: time()) */
     public static function register(Router $router, Middleware $mw, Database $db, ?callable $clock = null): void
     {
         $h = new self($db, $clock === null ? time(...) : Closure::fromCallable($clock));
@@ -36,8 +36,8 @@ final class TeamHandlers
     }
 
     /**
-     * Wie GET /api/admin/team/stats, aber nur mit user, range, from, to und tz (sonst 400 unknown_param mit dem Namen)
-     * und nur mit den Schlüsseln der Team-Seite. 404 bei unbekanntem Konto.
+     * Like GET /api/admin/team/stats, but only with user, range, from, to and tz (otherwise 400 unknown_param with the name)
+     * and only with the keys of the team page. 404 for an unknown account.
      */
     private function stats(Request $r): Response
     {
@@ -47,7 +47,7 @@ final class TeamHandlers
         });
     }
 
-    /** Kosten eines Zeitraums: Parameter, 400 und 404 wie stats(). */
+    /** Costs of a time range: parameters, 400 and 404 like stats(). */
     private function costs(Request $r): Response
     {
         return $this->answer(function () use ($r): array {
@@ -68,7 +68,7 @@ final class TeamHandlers
         }
     }
 
-    /** Namen für die Auswahl je Mitglied: alle Konten, nur id und username (Team\Members::names). */
+    /** Names for the selection per member: all accounts, only id and username (Team\Members::names). */
     private function users(): Response
     {
         return Response::json(200, (new Members($this->db))->names());

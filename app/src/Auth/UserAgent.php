@@ -4,11 +4,11 @@ declare(strict_types=1);
 
 namespace Tokenlore\Auth;
 
-// Kurze Beschreibung eines User-Agents für die Liste der Web-Anmeldungen: Browser und System, nur Namen aus den
-// Listen unten (nie Text aus der Kopfzeile selbst). Unbekanntes bleibt leer. Gespeichert wird nur das Ergebnis.
+// Short description of a user agent for the list of web sign-ins: browser and system, only names from the
+// lists below (never text from the header line itself). Unknown stays empty. Only the result is stored.
 final class UserAgent
 {
-    /** Erkennungsmerkmal => Name; die Reihenfolge zählt (Edge und Opera nennen sich auch Chrome, Chrome auch Safari). */
+    /** Recognition mark => name; the order counts (Edge and Opera also call themselves Chrome, Chrome also Safari). */
     private const BROWSERS = [
         'Edg/' => 'Edge', 'EdgA/' => 'Edge', 'EdgiOS/' => 'Edge',
         'OPR/' => 'Opera', 'OPiOS/' => 'Opera',
@@ -21,8 +21,8 @@ final class UserAgent
     ];
 
     /**
-     * iPhone und iPad nennen sich auch „Mac OS X“, Android auch „Linux“. Safari auf dem iPad meldet ab iPadOS 13
-     * standardmäßig die Desktop-Kennung und erscheint deshalb als „Safari auf macOS“.
+     * iPhone and iPad also call themselves "Mac OS X", Android also "Linux". From iPadOS 13 on, Safari on the iPad
+     * reports the desktop identifier by default and therefore appears as "Safari on macOS".
      */
     private const SYSTEMS = [
         'iPhone' => 'iOS', 'iPad' => 'iPadOS', 'iPod' => 'iOS',
@@ -38,7 +38,7 @@ final class UserAgent
     {
         $ua = substr($header ?? '', 0, 1024);
         $browser = self::first($ua, self::BROWSERS);
-        // „Version/“ allein ist kein Safari (auch Opera Mini u. a. tragen es); Safari nennt sich zusätzlich „Safari/“.
+        // "Version/" alone is not Safari (Opera Mini and others carry it too); Safari also calls itself "Safari/".
         if ($browser === 'Safari' && !str_contains($ua, 'Safari/')) {
             $browser = '';
         }

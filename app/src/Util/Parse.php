@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace Tokenlore\Util;
 
-// Eingaben aus Pfad und Abfrage lesen.
+// Read input from path and query.
 final class Parse
 {
-    /** Positive Ganzzahl wie strconv.ParseInt (Vorzeichen +, führende Nullen erlaubt, höchstens int64); sonst null. */
+    /** Positive integer like strconv.ParseInt (sign +, leading zeros allowed, at most int64); otherwise null. */
     public static function positiveInt(string $s): ?int
     {
         if (preg_match('/^\+?0*([0-9]+)\z/', $s, $m) !== 1) {

@@ -1,4 +1,4 @@
-# Nichts aus diesem Ordner wird ausgeliefert.
+# Nothing from this directory is served.
 <IfModule mod_authz_core.c>
     Require all denied
 </IfModule>

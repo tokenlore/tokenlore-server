@@ -19,18 +19,18 @@ use Tokenlore\Http\Router;
 use Tokenlore\Http\SessionCookie;
 use Tokenlore\Mail\MailText;
 
-// „Passwort vergessen?“ auf der Anmeldeseite, ohne Anmeldung (Email\PasswordReset):
-//   POST /api/password/forgot  {"email", "lang"}                     → 200 {"ok":true}, immer, egal ob es die Adresse gibt
-//   POST /api/password/check   {"email", "code"}                     → 204, wenn der Code stimmt; verbraucht ihn nicht
-//   POST /api/password/reset   {"email", "code", "password", "lang"} → 204 mit Sitzungs-Cookie (angemeldet)
-// forgot verschickt den Code erst nach der Antwort (Http\AfterResponse) und hängt auch ohne Mail eine (leere) Arbeit
-// an, damit jede Antwort gleich lange dauert; darum antwortet es mit Inhalt statt 204 (Response::withAfter). check (Schritt „Code prüfen“ vor dem Feld fürs neue Passwort) antwortet
-// wie reset mit 400 email_code_wrong; ein falscher Code zählt auch dort als Fehlversuch. reset: 400 password_too_short (path password), 400 email_code_wrong
-// (path code) für unbekannte Adresse und falschen oder abgelaufenen Code gleich, ohne Zahl der Versuche.
-// Alle drei Routen teilen eine eigene Grenze je IP (limitIp('forgot'), Rate wie die Anmeldung). Kein CSRF-Token: es gibt
-// keine Sitzung, und alle verlangen application/json. lang: Sprache der Mails (de, en); fehlt sie, PageText::lang.
-// Ins Sicherheitsprotokoll kommen nur IDs, nie Adressen, Codes oder Passwörter. Die Mails nennen nur die gespeicherte
-// öffentliche Adresse, nie Host oder X-Forwarded-Host (M5, „password reset poisoning“).
+// "Passwort vergessen?" on the login page, without login (Email\PasswordReset):
+//   POST /api/password/forgot  {"email", "lang"}                     → 200 {"ok":true}, always, whether or not the address exists
+//   POST /api/password/check   {"email", "code"}                     → 204, when the code matches; does not consume it
+//   POST /api/password/reset   {"email", "code", "password", "lang"} → 204 with session cookie (logged in)
+// forgot sends the code only after the response (Http\AfterResponse) and attaches (empty) work even without a mail,
+// so that every response takes the same time; that is why it answers with content instead of 204 (Response::withAfter). check (the step "Code prüfen" before the field for the new password) answers
+// like reset with 400 email_code_wrong; a wrong code counts as a failed attempt there too. reset: 400 password_too_short (path password), 400 email_code_wrong
+// (path code) for an unknown address and for a wrong or expired code alike, without the number of attempts.
+// All three routes share their own limit per IP (limitIp('forgot'), rate like the login). No CSRF token: there is
+// no session, and all require application/json. lang: language of the mails (de, en); if missing, PageText::lang.
+// Only IDs go into the security log, never addresses, codes or passwords. The mails name only the stored
+// public address, never Host or X-Forwarded-Host (M5, "password reset poisoning").
 final class PasswordHandlers
 {
     private const MAX_BODY = 4096;
@@ -42,7 +42,7 @@ final class PasswordHandlers
     ) {
     }
 
-    /** @param Audit|null $audit Sicherheitsprotokoll (Standard: error_log) */
+    /** @param Audit|null $audit security log (default: error_log) */
     public static function register(Router $router, Middleware $mw, PasswordReset $reset, ServerSettings $settings, ?Audit $audit = null): void
     {
         $h = new self($reset, $settings, $audit ?? new Audit());
@@ -64,7 +64,7 @@ final class PasswordHandlers
             $this->audit->request($r, 'password_code_wrong', null);
             return $e->response(400, ['path' => 'code']);
         }
-        // Ohne Konto wie password_code_requested: Das Protokoll soll nicht verraten, wessen Code gerade geprüft wird.
+        // Without an account, like password_code_requested: the log should not reveal whose code is currently being checked.
         $this->audit->request($r, 'password_code_checked', null);
         return Response::empty();
     }
@@ -81,7 +81,7 @@ final class PasswordHandlers
         } catch (AddressError $e) {
             return $e->response(400, ['path' => 'email']);
         }
-        // Für jede Adresse gleich, ohne Konto: das Protokoll soll nicht verraten, wem ein Code ging.
+        // The same for every address, logged without an account: the log should not reveal who a code went to.
         $this->audit->request($r, 'password_code_requested', null);
         $audit = $this->audit;
         return Response::json(200, ['ok' => true])->withAfter(static function () use ($send, $audit, $r): void {
@@ -111,7 +111,7 @@ final class PasswordHandlers
         return SessionCookie::set(Response::empty(), $r, $s['token'], Sessions::TTL);
     }
 
-    /** Sprache aus dem Rumpf; leer: nach der Anfrage (PageText::lang); unbekannt: null (400). */
+    /** Language from the body; empty: from the request (PageText::lang); unknown: null (400). */
     private static function lang(Request $r, string $field): ?string
     {
         if ($field === '') {
@@ -121,9 +121,9 @@ final class PasswordHandlers
     }
 
     /**
-     * Serveradresse für die Mails: nur die gespeicherte; ohne sie null (die Mails nennen dann keine). Anders als bei den
-     * Wegen mit Anmeldung (BaseUrl::effective) nicht die erkannte: Host und X-Forwarded-Host bestimmt hier jeder Fremde,
-     * und eine Code-Mail mit seiner Adresse lockt den Kontoinhaber auf seine Seite.
+     * Server address for the mails: only the stored one; null without it (the mails then name none). Unlike the
+     * paths with login (BaseUrl::effective), not the detected one: Host and X-Forwarded-Host are set here by any stranger,
+     * and a code mail with their address would lure the account owner to their page.
      */
     private function server(): ?string
     {

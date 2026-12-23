@@ -4,53 +4,53 @@ declare(strict_types=1);
 
 namespace Tokenlore;
 
-// Prüfung vor dem Start (index.php lädt diese Datei vor app/bootstrap.php): Sind alle Dateien der Packliste
-// install-manifest.json da und unverändert? Wenn nicht, läuft gerade ein Update (Dateien halb hochgeladen) und index.php
-// antwortet 503 „Update läuft“, ohne app/ zu laden und ohne die Datenbank anzufassen. So stellt kein halbes Update die
-// Datenbank um.
+// Check before the start (index.php loads this file before app/bootstrap.php): are all files of the package list
+// install-manifest.json there and unchanged? If not, an update is in progress (files half uploaded) and index.php
+// answers 503 "Update läuft" without loading app/ and without touching the database. This way no half update migrates
+// the database.
 //
-// Bewusst ohne Code aus app/: app/ kann ganz oder teilweise fehlen. Deshalb stehen hier eigene Fassungen von Dingen, die
-// es unter app/ schon gibt (Datenordner aus config.local.php wie Config\Paths, Sprache wie Http\PageText::lang,
-// Sicherheits-Header wie Http\Kernel); InstallCheckTest hält sie gleich.
+// Deliberately without code from app/: app/ can be missing entirely or in part. So it has its own versions of things
+// that already exist under app/ (data folder from config.local.php like Config\Paths, language like Http\PageText::lang,
+// security headers like Http\Kernel); InstallCheckTest keeps them equal.
 //
-// Schnell im Normalfall: Nach einer erfolgreichen vollen Prüfung (Prüfsumme jeder Datei) schreibt sie einen Merker in den
-// Datenordner (MARKER) mit Größe und Zeiten jeder Datei und der Prüfsumme der Packliste. Je Anfrage liest sie die
-// Packliste (ein paar KB, eine Prüfsumme) und vergleicht für jede Datei nur Größe und Zeiten; erst bei einer Abweichung
-// rechnet sie die Prüfsummen der Dateien neu. Ohne beschreibbaren Datenordner prüft sie jedes Mal voll.
+// Fast in the normal case: after a successful full check (checksum of every file) it writes a marker into the
+// data folder (MARKER) with size and times of every file and the checksum of the package list. Per request it reads the
+// package list (a few KB, one checksum) and compares only size and times for every file; only on a deviation
+// does it recompute the checksums of the files. Without a writable data folder it checks fully every time.
 //
-// Wird diese Datei direkt über das Web aufgerufen, definiert sie nur die Klasse und gibt nichts aus.
+// If this file is called directly over the web, it only defines the class and outputs nothing.
 //
-// Die Datei endet ohne Zeilenumbruch auf der letzten Klammer der Klasse: Fehlt ihr nur das letzte Zeichen (halb
-// hochgeladen), ist das ein Parse-Fehler und kein gültiges PHP mit fertiger Klasse (index.php erkennt so halbe Dateien).
-// Editoren, die einen Zeilenumbruch anhängen, bitte ausschalten; der Test testEveryTruncationOfCheckFileBlocks warnt.
+// The file ends without a line break on the last brace of the class: if only its last character is missing (half
+// uploaded), that is a parse error and not valid PHP with a finished class (this is how index.php recognizes half files).
+// Please turn off editors' appending a line break; the test testEveryTruncationOfCheckFileBlocks warns.
 final class InstallCheck
 {
-    /** Die Packliste im Installationsordner (geschrieben von scripts/lib/DistBuilder.php). */
+    /** The package list in the installation folder (written by scripts/lib/DistBuilder.php). */
     public const MANIFEST = 'install-manifest.json';
 
-    /** Der Merker im Datenordner: Größe und Zeiten der Dateien bei der letzten erfolgreichen vollen Prüfung. */
+    /** The marker in the data folder: size and times of the files at the last successful full check. */
     public const MARKER = 'install-check.json';
 
-    // Diese Datei gibt es nur im Entwicklungs-Repo, nie im Paket: Dort läuft alles ohne Packliste (Tests, php -S im
-    // Repo). Nicht .git: Eine Installation über Git beim Hoster hat auch .git.
+    // This file exists only in the development repo, never in the package: there everything runs without a package list (tests,
+    // php -S in the repo). Not .git: an installation via Git at the host has .git too.
     public const DEV_MARK = 'phpunit.xml';
 
-    // Textdateien: Für die Prüfsumme zählt CRLF wie LF, weil FTP im ASCII-Modus Zeilenenden umwandeln kann (unbestätigt,
-    // aber ohne diese Regel wäre eine so hochgeladene Installation dauerhaft gesperrt). Dateien ohne Endung (VERSION)
-    // zählen auch als Text, alles andere (Schriften, Bilder) roh. Dieselbe Regel im Bau (DistBuilder lädt diese Datei)
-    // und in der Action (.github/scripts/packliste-pruefen.php, ein Test hält beide gleich).
+    // Text files: for the checksum CRLF counts as LF, because FTP in ASCII mode can convert line endings (unconfirmed,
+    // but without this rule an installation uploaded that way would be blocked permanently). Files without an extension (VERSION)
+    // count as text too, everything else (fonts, images) raw. The same rule in the build (DistBuilder loads this file)
+    // and in the action (.github/scripts/packliste-pruefen.php, a test keeps the two equal).
     public const TEXT_EXTENSIONS = ['php', 'sql', 'html', 'js', 'css', 'svg', 'json'];
 
-    /** Sekunden für Retry-After und das Neuladen der Seite. */
+    /** Seconds for Retry-After and the reloading of the page. */
     public const RETRY_AFTER = 5;
 
-    /** Höchstens so viele Dateien nennt die Seite, dann „und <n> weitere“. */
+    /** The page names at most this many files, then "und <n> weitere". */
     public const SHOW_FILES = 10;
 
-    /** Code der JSON-Antwort; die Webseite erkennt daran das laufende Update. */
+    /** Code of the JSON response; the website recognizes the update in progress by it. */
     public const CODE = 'update_in_progress';
 
-    // Wie Http\Kernel::CSP und Kernel::SECURITY_HEADERS (InstallCheckTest vergleicht sie).
+    // Like Http\Kernel::CSP and Kernel::SECURITY_HEADERS (InstallCheckTest compares them).
     public const CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'";
     public const SECURITY_HEADERS = [
         'Content-Security-Policy' => self::CSP,
@@ -61,8 +61,8 @@ final class InstallCheck
         'Permissions-Policy' => 'camera=(), microphone=(), geolocation=()',
     ];
 
-    // Stil der Seite „Update läuft“, inline: setup.css kommt über app/, das hier nicht geladen wird. Die CSP erlaubt
-    // genau diesen Text über seinen Hash. Ohne eigene Farben (Systemfarben hell und dunkel).
+    // Style of the page "Update läuft", inline: setup.css comes via app/, which is not loaded here. The CSP allows
+    // exactly this text via its hash. Without colours of its own (system colours, light and dark).
     private const STYLE = 'html{color-scheme:light dark}body{font-family:system-ui,sans-serif;line-height:1.5;max-width:40rem;margin:2rem auto;padding:0 1rem}code{overflow-wrap:anywhere}';
 
     private const TEXTS = [
@@ -91,10 +91,10 @@ final class InstallCheck
     ];
 
     /**
-     * Prüft die Installation in $installDir. problems ist leer, wenn alles passt; je Eintrag Pfad und Art (missing:
-     * fehlt, changed: andere Prüfsumme, broken: Packliste unlesbar oder unvollständig). hashed zählt die gerechneten
-     * Prüfsummen der Dateien (0, wenn der Merker passte), skipped sagt, dass es das Entwicklungs-Repo ist. $now (Unix-Zeit,
-     * Standard jetzt) nur für Tests: Dateien mit Statuszeit ab $now bekommen keinen Merker (fullCheck).
+     * Checks the installation in $installDir. problems is empty if everything fits; per entry path and kind (missing:
+     * not there, changed: different checksum, broken: package list unreadable or incomplete). hashed counts the computed
+     * checksums of the files (0 if the marker matched), skipped says that it is the development repo. $now (Unix time,
+     * default now) only for tests: files with a status time from $now on get no marker (fullCheck).
      *
      * @return array{problems: list<array{path: string, kind: string}>, hashed: int, skipped: bool}
      */
@@ -114,8 +114,8 @@ final class InstallCheck
     }
 
     /**
-     * Die Packliste als Liste von Pfad und Prüfsumme, oder null, wenn sie fehlt, unlesbar oder unvollständig ist. Gelesen
-     * als Bytes von der Platte (kein veralteter Stand aus OPcache).
+     * The package list as a list of path and checksum, or null if it is missing, unreadable or incomplete. Read
+     * as bytes from disk (no outdated state from OPcache).
      *
      * @return list<array{path: string, sha256: string}>|null
      */
@@ -125,7 +125,7 @@ final class InstallCheck
         return $bytes === false ? null : self::parseManifest($bytes);
     }
 
-    /** SHA-256 einer Datei des Pakets nach der Regel bei TEXT_EXTENSIONS; $path entscheidet, ob es Text ist. */
+    /** SHA-256 of a file of the package by the rule at TEXT_EXTENSIONS; $path decides whether it is text. */
     public static function fileHash(string $path, string $content): string
     {
         $name = basename($path);
@@ -138,8 +138,8 @@ final class InstallCheck
     }
 
     /**
-     * Der Datenordner wie Config\Paths::fromInstallDir: <install>/data oder data_dir aus config.local.php (relativ zum
-     * Installationsordner). null, wenn config.local.php fehlerhaft ist; dann prüft run() ohne Merker.
+     * The data folder like Config\Paths::fromInstallDir: <install>/data or data_dir from config.local.php (relative to the
+     * installation folder). null if config.local.php is faulty; run() then checks without a marker.
      */
     public static function dataDir(string $installDir): ?string
     {
@@ -171,7 +171,7 @@ final class InstallCheck
     }
 
     /**
-     * Die Antwort „Update läuft“ (503): unter /api/ und /healthz JSON, sonst eine Seite in der Sprache der Anfrage.
+     * The response "Update läuft" (503): JSON under /api/ and /healthz, otherwise a page in the language of the request.
      *
      * @param list<array{path: string, kind: string}> $problems
      * @param array<string, mixed> $server $_SERVER
@@ -200,7 +200,7 @@ final class InstallCheck
         return ['status' => 503, 'headers' => $headers, 'body' => self::page(self::lang($server, $query, $cookies), $problems)];
     }
 
-    /** Sendet eine Antwort aus response(); bei HEAD ohne Inhalt. */
+    /** Sends a response from response(); without content for HEAD. */
     public static function emit(array $response, bool $withBody): void
     {
         http_response_code($response['status']);
@@ -213,8 +213,8 @@ final class InstallCheck
     }
 
     /**
-     * Sprache wie Http\PageText::lang: ?lang=de|en, dann das Cookie tl_lang, dann Accept-Language (deutsch, wenn die
-     * Sprache mit dem höchsten q „de“ oder „de-…“ ist, wie Http\ErrorCode::prefersGerman), sonst englisch.
+     * Language like Http\PageText::lang: ?lang=de|en, then the cookie tl_lang, then Accept-Language (German if the
+     * language with the highest q is "de" or "de-…", like Http\ErrorCode::prefersGerman), otherwise English.
      *
      * @param array<string, mixed> $server
      * @param array<string, mixed> $query
@@ -251,8 +251,8 @@ final class InstallCheck
     }
 
     /**
-     * Der Pfad der Anfrage hinter dem Installationsordner (/api/me, /healthz, /), aus REQUEST_URI und SCRIPT_NAME, mit
-     * und ohne index.php im Pfad. Einfacher als Http\Request, reicht aber für die Wahl zwischen JSON und Seite.
+     * The path of the request behind the installation folder (/api/me, /healthz, /), from REQUEST_URI and SCRIPT_NAME, with
+     * and without index.php in the path. Simpler than Http\Request, but enough for the choice between JSON and page.
      *
      * @param array<string, mixed> $server
      */
@@ -270,8 +270,8 @@ final class InstallCheck
         if ($script[0] !== '/') {
             $script = '/' . $script;
         }
-        // Wie Http\Request segmentweise: erst am rohen Pfad trennen, dann dekodieren, damit ein %2F nie zum
-        // Trenner des Präfixes wird (/index.php%2Fapi/me ist ein Segment, nicht index.php plus api).
+        // Segment by segment like Http\Request: split on the raw path first, then decode, so that a %2F never becomes the
+        // separator of the prefix (/index.php%2Fapi/me is one segment, not index.php plus api).
         $decoded = array_map('rawurldecode', explode('/', $rawPath));
         $scriptSegs = explode('/', $script);
         $baseSegs = array_slice($scriptSegs, 0, -1);
@@ -285,8 +285,8 @@ final class InstallCheck
         return '/' . implode('/', array_slice($decoded, $skip));
     }
 
-    // Passt der Merker zur Platte? Die Packliste über ihre Prüfsumme (aus denselben Bytes, die fullCheck liest), die
-    // Dateien nur über Größe und Zeiten (stat). Jede Abweichung, auch ein fehlender oder kaputter Merker, heißt: voll prüfen.
+    // Does the marker match the disk? The package list via its checksum (from the same bytes that fullCheck reads), the
+    // files only via size and times (stat). Any deviation, a missing or broken marker included, means: check fully.
     private static function markerMatches(string $installDir, string $dataDir, string $manifestHash): bool
     {
         $bytes = @file_get_contents($dataDir . '/' . self::MARKER);
@@ -309,15 +309,15 @@ final class InstallCheck
     }
 
     /**
-     * Prüfsumme jeder Datei der Packliste ($bytes: die schon gelesene Packliste); passt alles, schreibt sie den Merker.
+     * Checksum of every file of the package list ($bytes: the package list already read); if everything fits, it writes the marker.
      *
-     * Zeiten haben nur ganze Sekunden: Eine Datei, die in derselben Sekunde noch einmal mit gleicher Größe geschrieben
-     * wird, hätte danach dieselben Zeiten wie im Merker. Deshalb bekommt kein Merker, wer eine Statuszeit (ctime) ab $now
-     * hat (der Sekunde, in der die Prüfung beginnt); die nächste Anfrage prüft dann noch einmal voll. Jede spätere
-     * Änderung trägt eine Statuszeit ab $now und fällt auf, auch wenn die Änderungszeit (mtime) danach von Hand gesetzt
-     * wird, denn die ctime setzt kein Programm. Die mtime allein sperrt den Merker nicht: Ein FTP-Programm mit
-     * vorgehender Uhr setzt sie in die Zukunft, und dann gäbe es nie einen Merker. Nur eine mtime genau in der Sekunde
-     * $now sperrt ihn (der Merker würde sie sonst nicht von einer späteren Änderung mit derselben Zeit trennen).
+     * Times have only whole seconds: a file that is written once more with the same size within the same second
+     * would afterwards have the same times as in the marker. So no marker is given if there is a status time (ctime) from $now
+     * on (the second in which the check begins); the next request then checks fully once more. Every later
+     * change carries a status time from $now on and is noticed, even if the modification time (mtime) is set by hand
+     * afterwards, because no program sets the ctime. The mtime alone does not block the marker: an FTP program with
+     * a fast clock sets it into the future, and then there would never be a marker. Only an mtime exactly in the second
+     * $now blocks it (the marker would otherwise not tell it apart from a later change with the same time).
      *
      * @return array{problems: list<array{path: string, kind: string}>, hashed: int}
      */
@@ -336,7 +336,7 @@ final class InstallCheck
         $settled = true;
         foreach ($files as $file) {
             $full = $installDir . '/' . $file['path'];
-            // Zeiten vor dem Lesen: Ändert sich die Datei danach, weicht ihre Zeit beim nächsten Mal vom Merker ab.
+            // Times before reading: if the file changes afterwards, its time differs from the marker the next time.
             $stamp = self::stamp($full);
             $content = $stamp === null ? false : @file_get_contents($full);
             if ($content === false) {
@@ -359,8 +359,8 @@ final class InstallCheck
     }
 
     /**
-     * Prüft die Form der Packliste. Eine abgeschnittene Liste ist ungültiges JSON; Pfade, die aus dem Installationsordner
-     * hinausführen könnten, machen sie ungültig.
+     * Checks the form of the package list. A truncated list is invalid JSON; paths that could lead out of the installation
+     * folder make it invalid.
      *
      * @return list<array{path: string, sha256: string}>|null
      */
@@ -386,7 +386,7 @@ final class InstallCheck
         return $files;
     }
 
-    // Relativer Pfad mit „/“, ohne leere, „.“- oder „..“-Segmente, Rückstrich und Nullbyte.
+    // Relative path with "/", without empty, "." or ".." segments, backslash and null byte.
     private static function safePath(string $path): bool
     {
         if ($path === '' || str_contains($path, '\\') || str_contains($path, "\0") || str_contains($path, ':')) {
@@ -400,8 +400,8 @@ final class InstallCheck
         return true;
     }
 
-    // Größe, Änderungszeit und Statuszeit einer Datei; null, wenn es keine Datei ist. Die Statuszeit (ctime) lässt sich
-    // nicht von Hand setzen: Ein FTP-Programm, das die Änderungszeit der Datei auf dem Rechner übernimmt, fällt trotzdem auf.
+    // Size, modification time and status time of a file; null if it is not a file. The status time (ctime) cannot
+    // be set by hand: an FTP program that takes over the modification time of the file on the computer is noticed anyway.
     private static function stamp(string $file): ?string
     {
         $stat = @stat($file);
@@ -411,8 +411,8 @@ final class InstallCheck
         return $stat['size'] . ':' . $stat['mtime'] . ':' . $stat['ctime'];
     }
 
-    // Atomar: erst eine eigene temporäre Datei, dann umbenennen. Mehrere Anfragen zugleich schreiben je ihre eigene;
-    // jede ist vollständig. Fehler (Datenordner fehlt oder schreibgeschützt) zählen nicht: dann eben ohne Merker.
+    // Atomic: first an own temporary file, then rename. Several requests at once each write their own;
+    // each is complete. Errors (data folder missing or write-protected) do not count: then simply without a marker.
     private static function writeMarker(string $dataDir, array $marker): void
     {
         if (!is_dir($dataDir)) {

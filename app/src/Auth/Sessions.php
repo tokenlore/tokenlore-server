@@ -10,21 +10,21 @@ use PDOException;
 use Tokenlore\Db\Database;
 use Tokenlore\Http\SessionResolver;
 
-// Web-Sitzungen wie internal/auth/sessions.go: Anmeldung mit Sperre nach Fehlversuchen, Passwortwechsel, eigener
-// Benutzername,
-// Abmelden und Widerruf, dazu die Liste der eigenen Anmeldungen. In der Datenbank steht nur sha256(token) als BLOB;
-// nach außen trägt eine Sitzung die zufällige public_id. Gesperrte Konten (disabled_at)
-// melden sich nicht an, ihre Sitzungen gelten nicht. Zeiten sind Unix-Sekunden.
+// Web sessions like internal/auth/sessions.go: sign-in with block after failed attempts, password change, change of
+// one's own username,
+// sign-out and revocation, plus the list of one's own sign-ins. The database only holds sha256(token) as a BLOB;
+// outward a session carries the random public_id. Blocked accounts (disabled_at)
+// do not sign in, their sessions are not valid. Times are Unix seconds.
 final class Sessions implements SessionResolver
 {
-    /** Absolute Gültigkeit einer Web-Sitzung: 14 Tage. */
+    /** Absolute validity of a web session: 14 days. */
     public const TTL = 14 * 24 * 3600;
-    /** So viele Fehlversuche sperren das Konto für LOCK_DURATION. */
+    /** This many failed attempts block the account for LOCK_DURATION. */
     public const MAX_FAILED_LOGINS = 10;
     public const LOCK_DURATION = 15 * 60;
-    /** „Zuletzt aktiv“ wird höchstens so oft geschrieben (Sekunden), nicht bei jeder Anfrage. */
+    /** "Last active" is written at most this often (seconds), not on every request. */
     public const SEEN_INTERVAL = 5 * 60;
-    /** Ergebnisse von revokeOne. */
+    /** Results of revokeOne. */
     public const REVOKED = 'revoked';
     public const CURRENT = 'current';
     public const UNKNOWN = 'unknown';
@@ -32,25 +32,25 @@ final class Sessions implements SessionResolver
     private readonly ?Closure $afterLockCheck;
 
     /**
-     * @param (callable(): void)|null $afterLockCheck Test-Haken zwischen Sperrprüfung und Abschluss
+     * @param (callable(): void)|null $afterLockCheck test hook between the block check and completion
      */
     public function __construct(private readonly Database $db, ?callable $afterLockCheck = null)
     {
         $this->afterLockCheck = $afterLockCheck === null ? null : Closure::fromCallable($afterLockCheck);
     }
 
-    /** sha256(token) als Rohbytes; nur dieser Wert steht in web_sessions.token_hash. */
+    /** sha256(token) as raw bytes; only this value is stored in web_sessions.token_hash. */
     public static function hashToken(string $token): string
     {
         return hash('sha256', $token, true);
     }
 
     /**
-     * Prüft die Zugangsdaten und legt eine Sitzung an. $user: Benutzername oder E-Mail-Adresse des Kontos
+     * Checks the credentials and creates a session. $user: username or e-mail address of the account
      * (Users::loginMatch).
-     * Fehler: BAD_CREDENTIALS (unbekannt, falsch oder Konto gesperrt) oder LOCKED (zu viele Fehlversuche). Auch LOCKED
-     * kostet eine Passwortprüfung; nach außen antwortet die Anmeldung darauf wie auf BAD_CREDENTIALS (AuthHandlers).
-     * $userAgent: Kopfzeile User-Agent; gespeichert werden nur Browser und System (UserAgent::describe).
+     * Errors: BAD_CREDENTIALS (unknown, wrong or account blocked) or LOCKED (too many failed attempts). LOCKED also
+     * costs a password check; outward the sign-in answers to it just like to BAD_CREDENTIALS (AuthHandlers).
+     * $userAgent: User-Agent header; only browser and system are stored (UserAgent::describe).
      *
      * @return array{uid:int,token:string,csrf:string}
      */
@@ -61,19 +61,19 @@ final class Sessions implements SessionResolver
         $st->execute([$value]);
         $row = $st->fetch();
         if ($row === false) {
-            // Rechenaufwand wie bei einem echten Konto gegen Zeit-Seitenkanäle.
+            // Effort like for a real account, against timing side channels.
             Password::verify(self::dummyHash(), $pw);
             throw AuthError::of(AuthError::BAD_CREDENTIALS);
         }
         $id = (int) $row['id'];
         $hash = (string) $row['pw_hash'];
         if ($row['disabled_at'] !== null) {
-            // Gesperrtes Konto: Antwort und Aufwand wie bei falschem Passwort, nichts wird gezählt.
+            // Blocked account: answer and effort like for a wrong password, nothing is counted.
             Password::verify($hash, $pw);
             throw AuthError::of(AuthError::BAD_CREDENTIALS, $id);
         }
-        // Gesperrt nach Fehlversuchen: nicht zählen, aber den Hash rechnen wie bei einer Prüfung, damit die Dauer nicht
-        // verrät, dass es das Konto gibt (die Antwort gleicht der auf ein falsches Passwort). Das Ergebnis zählt nicht.
+        // Blocked after failed attempts: do not count, but compute the hash like for a check, so that the duration does not
+        // reveal that the account exists (the answer matches the one for a wrong password). The result does not count.
         if ($row['locked_until'] !== null && (int) $row['locked_until'] > $now) {
             Password::verify($hash, $pw);
             throw AuthError::of(AuthError::LOCKED, $id);
@@ -82,7 +82,7 @@ final class Sessions implements SessionResolver
         if (!Password::verify($hash, $pw)) {
             throw $this->countFailure($id, $now);
         }
-        // Ein Grund (string) statt der Sitzung: abgelehnt, nichts geschrieben (siehe resetFailures).
+        // A reason (string) instead of the session: rejected, nothing written (see resetFailures).
         $result = $this->db->tx(static function (PDO $pdo) use ($id, $hash, $now, $userAgent): array|string {
             return self::resetFailures($pdo, $id, $hash, $now) ?? self::open($pdo, $id, $now, $userAgent);
         });
@@ -93,9 +93,9 @@ final class Sessions implements SessionResolver
     }
 
     /**
-     * Legt in einer laufenden Transaktion eine Sitzung für $uid an, ohne Passwortprüfung (Anmeldung, eingelöster Link)
-     * und räumt dabei abgelaufene Sitzungen aller Konten ab. $userAgent: Kopfzeile User-Agent; gespeichert werden nur
-     * Browser und System (UserAgent::describe).
+     * Creates a session for $uid inside a running transaction, without a password check (sign-in, redeemed link)
+     * and cleans up expired sessions of all accounts while doing so. $userAgent: User-Agent header; only
+     * browser and system are stored (UserAgent::describe).
      *
      * @return array{token:string,csrf:string}
      */
@@ -104,7 +104,7 @@ final class Sessions implements SessionResolver
         $token = self::randomToken();
         $csrf = self::randomToken();
         $ua = UserAgent::describe($userAgent);
-        // Abgelaufene Sitzungen aller Konten gesammelt aufräumen (sonst verschwinden sie erst beim nächsten Aufruf).
+        // Clean up expired sessions of all accounts together (otherwise they would only disappear at the next call).
         $del = $pdo->prepare('delete from web_sessions where expires_at <= ?');
         $del->bindValue(1, $now, PDO::PARAM_INT);
         $del->execute();
@@ -124,9 +124,9 @@ final class Sessions implements SessionResolver
     }
 
     /**
-     * Nutzer, CSRF-Token, Rolle und Schalter „Team-Übersicht“ (Team\TeamView) zu einem Sitzungs-Token, bei jeder
-     * Anfrage frisch aus users; abgelaufene Sitzungen werden gelöscht. Trägt „zuletzt aktiv“ nach, wenn der letzte
-     * Eintrag mindestens SEEN_INTERVAL alt ist.
+     * User, CSRF token, role and "Team overview" switch (Team\TeamView) for a session token, freshly read from users on
+     * every request; expired sessions are deleted. Records "last active" when the last
+     * entry is at least SEEN_INTERVAL old.
      *
      * @return array{uid:int,csrf:string,role:string,team_view:bool}|null
      */
@@ -146,8 +146,8 @@ final class Sessions implements SessionResolver
             return null;
         }
         if ($row['last_seen_at'] === null || $now - (int) $row['last_seen_at'] >= self::SEEN_INTERVAL) {
-            // Nur ein Zeitstempel: Ist die Datenbank gerade gesperrt (SQLITE_BUSY), bleibt er alt, die Anfrage läuft
-            // weiter, ohne auf die Sperre zu warten.
+            // Only a timestamp: if the database is currently locked (SQLITE_BUSY), it stays old and the request goes on
+            // without waiting for the lock.
             $pdo = $this->db->pdo();
             $wait = (int) $pdo->query('PRAGMA busy_timeout')->fetchColumn();
             $pdo->exec('PRAGMA busy_timeout = 0');
@@ -165,7 +165,7 @@ final class Sessions implements SessionResolver
             'team_view' => (int) $row['team_view'] === 1];
     }
 
-    /** Löscht die Sitzung; ein unbekanntes Token ist kein Fehler. */
+    /** Deletes the session; an unknown token is not an error. */
     public function logout(string $token): void
     {
         $st = $this->db->pdo()->prepare('delete from web_sessions where token_hash = ?');
@@ -174,8 +174,8 @@ final class Sessions implements SessionResolver
     }
 
     /**
-     * Die laufenden Web-Anmeldungen des Nutzers, die eigene ($currentTokenHash, Rohbytes) zuerst, dann die zuletzt
-     * aktiven. Ohne Token-Hash und CSRF-Token; Zeiten in Unix-Sekunden.
+     * The running web sign-ins of the user, the current one ($currentTokenHash, raw bytes) first, then the most recently
+     * active ones. Without token hash and CSRF token; times in Unix seconds.
      *
      * @return list<array{id:string,browser:string,system:string,created_at:int,last_seen_at:int,current:bool}>
      */
@@ -204,8 +204,8 @@ final class Sessions implements SessionResolver
     }
 
     /**
-     * Meldet eine einzelne laufende Sitzung des Nutzers ab. REVOKED: beendet; CURRENT: das ist die eigene
-     * ($currentTokenHash), sie bleibt (Abmelden geht über logout); UNKNOWN: keine laufende Sitzung dieses Nutzers.
+     * Signs out a single running session of the user. REVOKED: ended; CURRENT: this is the current one
+     * ($currentTokenHash), it stays (sign-out goes through logout); UNKNOWN: no running session of this user.
      */
     public function revokeOne(int $uid, string $publicId, string $currentTokenHash, int $now): string
     {
@@ -228,16 +228,16 @@ final class Sessions implements SessionResolver
         return $del->rowCount() > 0 ? self::REVOKED : self::UNKNOWN;
     }
 
-    /** Beendet alle Sitzungen des Nutzers außer $keepTokenHash (Rohbytes; null: alle) und liefert ihre Anzahl. */
+    /** Ends all sessions of the user except $keepTokenHash (raw bytes; null: all) and returns their count. */
     public function revoke(int $uid, ?string $keepTokenHash): int
     {
         return self::revokeWith($this->db->pdo(), $uid, $keepTokenHash);
     }
 
     /**
-     * Prüft das aktuelle Passwort nach denselben Regeln wie die Anmeldung (Fehlversuch zählt, während einer
-     * Sperre wird nicht geprüft), setzt das neue und beendet alle Sitzungen außer $keepTokenHash.
-     * Fehler: PASSWORD_TOO_SHORT, UNKNOWN_USER, LOCKED, BAD_CREDENTIALS.
+     * Checks the current password by the same rules as the sign-in (a failed attempt counts, during a
+     * block nothing is checked), sets the new one and ends all sessions except $keepTokenHash.
+     * Errors: PASSWORD_TOO_SHORT, UNKNOWN_USER, LOCKED, BAD_CREDENTIALS.
      */
     public function changePassword(int $uid, string $current, string $next, ?string $keepTokenHash, int $now): void
     {
@@ -259,10 +259,10 @@ final class Sessions implements SessionResolver
     }
 
     /**
-     * Ändert den eigenen Benutzernamen nach Prüfung des aktuellen Passworts (Regeln wie changePassword). Sitzungen,
-     * Geräte und Zahlen hängen an der ID und bleiben; angemeldet wird danach nur mit dem neuen Namen.
-     * Fehler: INVALID_USERNAME (vor der Passwortprüfung, zählt nicht), UNKNOWN_USER, LOCKED, BAD_CREDENTIALS,
-     * USERNAME_TAKEN (erst nach richtigem Passwort, damit niemand ohne Passwort vergebene Namen erfährt).
+     * Changes one's own username after checking the current password (rules like changePassword). Sessions,
+     * devices and figures are tied to the ID and stay; afterwards only the new name can sign in.
+     * Errors: INVALID_USERNAME (before the password check, does not count), UNKNOWN_USER, LOCKED, BAD_CREDENTIALS,
+     * USERNAME_TAKEN (only after the correct password, so that nobody learns of taken names without a password).
      */
     public function changeUsername(int $uid, string $current, string $username, int $now): void
     {
@@ -273,7 +273,7 @@ final class Sessions implements SessionResolver
             if ($refused !== null) {
                 return $refused;
             }
-            // USERNAME_TAKEN wird geworfen, Database::tx rollt dann auch das Zurücksetzen der Fehlversuche zurück.
+            // USERNAME_TAKEN is thrown, Database::tx then also rolls back the resetting of the failed attempts.
             Users::rename($pdo, $uid, $username);
             return null;
         });
@@ -283,9 +283,9 @@ final class Sessions implements SessionResolver
     }
 
     /**
-     * Bestätigt eine Änderung mit dem aktuellen Passwort (Regeln wie changePassword: Fehlversuch zählt, während einer
-     * Sperre wird nicht geprüft; bei Erfolg ist der Fehlerzähler zurückgesetzt). Ändert sonst nichts; für Änderungen
-     * außerhalb dieser Klasse, etwa die eigene E-Mail-Adresse. Fehler: UNKNOWN_USER, LOCKED, BAD_CREDENTIALS.
+     * Confirms a change with the current password (rules like changePassword: a failed attempt counts, during a
+     * block nothing is checked; on success the error counter is reset). Otherwise changes nothing; for changes
+     * outside this class, such as one's own e-mail address. Errors: UNKNOWN_USER, LOCKED, BAD_CREDENTIALS.
      */
     public function confirmPassword(int $uid, string $current, int $now): void
     {
@@ -297,9 +297,9 @@ final class Sessions implements SessionResolver
     }
 
     /**
-     * Prüft das aktuelle Passwort von $uid wie die Anmeldung (während einer Sperre nicht, ein Fehlversuch zählt) und
-     * liefert den geprüften Hash; der Aufrufer bestätigt ihn in seiner Schreibtransaktion mit resetFailures.
-     * Fehler: UNKNOWN_USER, LOCKED, BAD_CREDENTIALS.
+     * Checks the current password of $uid like the sign-in (not during a block, a failed attempt counts) and
+     * returns the checked hash; the caller confirms it in its write transaction with resetFailures.
+     * Errors: UNKNOWN_USER, LOCKED, BAD_CREDENTIALS.
      */
     private function checkCurrent(int $uid, string $current, int $now): string
     {
@@ -326,8 +326,8 @@ final class Sessions implements SessionResolver
     }
 
     /**
-     * Zählt einen Fehlversuch in einer Anweisung; beim zehnten wird gesperrt. Läuft die Sperre bereits ab,
-     * beginnt die Zählung neu; eine aktive Sperre bleibt unberührt. Liefert den passenden Fehler.
+     * Counts a failed attempt in one statement; at the tenth the account is blocked. If the block has already expired,
+     * the counting starts anew; an active block stays untouched. Returns the matching error.
      */
     private function countFailure(int $id, int $now): AuthError
     {
@@ -336,21 +336,21 @@ final class Sessions implements SessionResolver
             locked_until = case when (case when locked_until is not null then 1 else failed_logins + 1 end) >= :max
                 then :until else null end
             where id = :id and (locked_until is null or locked_until <= :now)');
-        // Als Zahlen binden: execute([...]) bindet Text, und in SQLite ist jede Zahl kleiner als Text.
+        // Bind as numbers: execute([...]) binds text, and in SQLite every number is smaller than text.
         foreach (['max' => self::MAX_FAILED_LOGINS, 'until' => $now + self::LOCK_DURATION, 'id' => $id, 'now' => $now] as $k => $v) {
             $st->bindValue($k, $v, PDO::PARAM_INT);
         }
         $st->execute();
-        // Keine Zeile: Sperre ist inzwischen aktiv, Antwort wie bei richtigem Passwort.
+        // No row: the block is active by now, answer as for a correct password.
         return AuthError::of($st->rowCount() === 0 ? AuthError::LOCKED : AuthError::BAD_CREDENTIALS, $id);
     }
 
     /**
-     * In der Schreibtransaktion: Ist inzwischen eine Sperre aktiv, LOCKED. Ist das Konto gesperrt oder hat sich
-     * der Hash seit der Prüfung geändert (Reset oder Passwortwechsel dazwischen), BAD_CREDENTIALS wie bei falschem
-     * Passwort, damit nichts mit dem alten Passwort gelingt. Sonst wird der Fehlerzähler zurückgesetzt (null).
-     * Liefert den Grund statt zu werfen: Der Aufrufer wirft ihn erst nach der Transaktion, die normal endet (vor
-     * dem Grund ist nichts geschrieben). Database::tx rollte bei einer Exception ebenso sauber zurück.
+     * Inside the write transaction: if a block is active by now, LOCKED. If the account is blocked or the
+     * hash has changed since the check (a reset or password change in between), BAD_CREDENTIALS as for a wrong
+     * password, so that nothing succeeds with the old password. Otherwise the error counter is reset (null).
+     * Returns the reason instead of throwing: the caller throws it only after the transaction, which ends normally
+     * (nothing is written before the reason). Database::tx would roll back cleanly on an exception as well.
      */
     private static function resetFailures(PDO $pdo, int $id, string $checkedHash, int $now): ?string
     {
@@ -392,9 +392,9 @@ final class Sessions implements SessionResolver
     }
 
     /**
-     * Fester Hash für unbekannte Nutzer mit denselben Parametern wie Password::hash, fest eingetragen,
-     * weil jede PHP-Anfrage neu beginnt und ein frisch berechneter Hash den Aufwand verdoppeln würde. In den Tests
-     * (Password::useTestCostInTests) einmal je Prozess mit den kleinen Test-Parametern berechnet.
+     * Fixed hash for unknown users with the same parameters as Password::hash, hard-coded,
+     * because every PHP request starts fresh and a freshly computed hash would double the effort. In the tests
+     * (Password::useTestCostInTests) it is computed once per process with the small test parameters.
      */
     private static function dummyHash(): string
     {

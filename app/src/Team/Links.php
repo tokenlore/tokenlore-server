@@ -15,45 +15,45 @@ use Tokenlore\Email\Addresses;
 use Tokenlore\Mail\MailText;
 use Tokenlore\Util\Sql;
 
-// Einladungen (Tabelle account_links, Umstellung 0010). Der Admin gibt Adresse und Sprache ein; den Link verschickt
-// Team\Invitations per Mail an diese Adresse. Wer ihn öffnet, sieht die Adresse, wählt Benutzernamen und Passwort und
-// ist danach angemeldet; das neue Konto hat die Adresse bestätigt.
+// Invitations (table account_links, migration 0010). The admin enters address and language; Team\Invitations sends
+// the link by email to that address. Whoever opens it sees the address, picks a username and password and
+// is then logged in; the new account has the address confirmed.
 //
-// Gespeichert ist nur der Prüfwert des Tokens; das Token selbst steht nur in der Mail (Rückgabe von invite und renew).
-// Ungültig wird eine Einladung durch Einlösen (Eintrag sofort gelöscht), Ablauf, Zurückziehen, „Erneut senden“ (dieselbe
-// Zeile mit neuem Token) oder dadurch, dass die Adresse inzwischen an einem Konto hängt (TAKEN; festgestellt beim
-// Prüfen, Einlösen, Erneut senden und in der Liste). Ungültig gewordene stehen KEEP_ENDED Sekunden in der Liste des
-// Admins, danach löscht purge() sie beim nächsten Aufruf von Liste, Anlegen, Prüfen oder Einlösen, ohne Cron; „Entfernen“
-// (remove) löscht sie sofort.
+// Only the check value of the token is stored; the token itself appears only in the mail (return value of invite and renew).
+// An invitation becomes invalid by redeeming (entry deleted right away), expiry, withdrawing, "Erneut senden" (the same
+// row with a new token) or by the address being attached to an account in the meantime (TAKEN; determined when
+// checking, redeeming, sending again and in the list). Ones that became invalid stay KEEP_ENDED seconds in the admin's
+// list, after that purge() deletes them on the next call of list, create, check or redeem, without cron; "Entfernen"
+// (remove) deletes them right away.
 //
-// Je Adresse (ohne Groß/Klein) gibt es höchstens eine Einladung: eine offene lehnt invite ab (LinkError INVITE_OPEN mit
-// ihrer ID, die Seite weist auf „Erneut senden“ hin), eine ungültig gewordene ersetzt sie.
+// Per address (ignoring case) there is at most one invitation: invite rejects an open one (LinkError INVITE_OPEN with
+// its ID, the page points to "Erneut senden"), and replaces one that became invalid.
 final class Links
 {
     public const INVITE_TTL = 7 * 86400;
-    /** So lange (Sekunden) steht eine ungültig gewordene Einladung noch in der Liste. */
+    /** How long (seconds) an invitation that became invalid still stays in the list. */
     public const KEEP_ENDED = 7 * 86400;
 
     public const OPEN = 'open';
     public const EXPIRED = 'expired';
     public const REVOKED = 'revoked';
-    /** Die Adresse hängt inzwischen an einem Konto. */
+    /** The address is now attached to an account. */
     public const TAKEN = 'taken';
 
     private const TOKEN_PATTERN = '/^[A-Za-z0-9_-]{43}\z/';
 
     private readonly Closure $clock;
 
-    /** @param (callable(): int)|null $clock Unix-Sekunden (Standard: time()) */
+    /** @param (callable(): int)|null $clock Unix seconds (default: time()) */
     public function __construct(private readonly Database $db, ?callable $clock = null)
     {
         $this->clock = $clock === null ? time(...) : Closure::fromCallable($clock);
     }
 
     /**
-     * Neue Einladung für $email (getrimmt) in der Sprache $lang. Eine ungültig gewordene Einladung derselben Adresse wird
-     * ersetzt. Fehler: AddressError INVALID, TAKEN (Adresse hängt an einem Konto); LinkError INVITE_OPEN (offene
-     * Einladung für diese Adresse, mit ihrer ID).
+     * New invitation for $email (trimmed) in the language $lang. An invitation that became invalid for the same
+     * address is replaced. Errors: AddressError INVALID, TAKEN (address attached to an account); LinkError INVITE_OPEN
+     * (open invitation for this address, with its ID).
      *
      * @return array{id:int,email:string,lang:string,token:string,expires_at:int}
      */
@@ -92,9 +92,9 @@ final class Links
     }
 
     /**
-     * „Erneut senden“ für die Einladung $id, auch wenn sie schon ungültig ist: neues Token, volle Frist; der alte Link
-     * gilt nicht mehr. Adresse und Sprache bleiben. Fehler: LinkError UNKNOWN; AddressError TAKEN, wenn die Adresse
-     * inzwischen an einem Konto hängt (die Einladung gilt dann als ungültig, TAKEN).
+     * "Erneut senden" for the invitation $id, even if it is already invalid: new token, full period; the old link
+     * is no longer valid. Address and language stay. Errors: LinkError UNKNOWN; AddressError TAKEN if the address
+     * is now attached to an account (the invitation then counts as invalid, TAKEN).
      *
      * @return array{id:int,email:string,lang:string,token:string,expires_at:int}
      */
@@ -125,7 +125,7 @@ final class Links
             $st->execute();
             return ['email' => (string) $link['email'], 'lang' => (string) $link['lang']];
         });
-        // Geworfen erst nach der Transaktion: Database::tx rollte sonst das Markieren als TAKEN zurück.
+        // Thrown only after the transaction: Database::tx would otherwise roll back the marking as TAKEN.
         if ($result === LinkError::UNKNOWN) {
             throw new LinkError(LinkError::UNKNOWN);
         }
@@ -136,8 +136,8 @@ final class Links
     }
 
     /**
-     * Löscht die Einladung $id, solange sie noch das Token $token trägt: die Mail mit diesem Token ging nicht raus
-     * (Team\Invitations::invite). Eine inzwischen erneuerte Einladung bleibt.
+     * Deletes the invitation $id as long as it still carries the token $token: the email with this token did not go
+     * out (Team\Invitations::invite). An invitation renewed in the meantime stays.
      */
     public function discard(int $id, string $token): void
     {
@@ -149,7 +149,7 @@ final class Links
         });
     }
 
-    /** „Zurückziehen“: die offene Einladung $id gilt nicht mehr. Fehler: LinkError UNKNOWN, NOT_OPEN (schon ungültig). */
+    /** "Zurückziehen": the open invitation $id is no longer valid. Errors: LinkError UNKNOWN, NOT_OPEN (already invalid). */
     public function revoke(int $id): void
     {
         $now = ($this->clock)();
@@ -169,9 +169,9 @@ final class Links
     }
 
     /**
-     * „Entfernen“: löscht die ungültig gewordene Einladung $id sofort. false, wenn es sie schon nicht mehr gibt (in einem
-     * anderen Tab entfernt, aufgeräumt oder ersetzt): Das Ziel ist dann erreicht, kein Fehler. Fehler: LinkError
-     * STILL_OPEN, wenn sie gilt, etwa weil sie inzwischen erneut verschickt wurde.
+     * "Entfernen": deletes the invitation $id that became invalid right away. false if it no longer exists (removed in
+     * another tab, cleaned up or replaced): the goal is reached then, not an error. Errors: LinkError
+     * STILL_OPEN if it is valid, for example because it has been sent again in the meantime.
      */
     public function remove(int $id): bool
     {
@@ -194,9 +194,9 @@ final class Links
     }
 
     /**
-     * Alle Einladungen für die Seite Mitglieder (räumt vorher auf und markiert offene, deren Adresse inzwischen an einem
-     * Konto hängt, als TAKEN), nach Anlegedatum. status: open, expired, revoked oder taken; ended_at: seit wann ungültig
-     * (bei expired der Ablauf), null wenn offen. Zeiten als RFC 3339 in UTC.
+     * All invitations for the members page (cleans up first and marks open ones whose address is now attached to an
+     * account as TAKEN), by creation date. status: open, expired, revoked or taken; ended_at: invalid since when
+     * (for expired the expiry), null if open. Times as RFC 3339 in UTC.
      *
      * @return list<array{id:int,email:string,lang:string,status:string,created_at:string,expires_at:string,ended_at:?string}>
      */
@@ -236,9 +236,9 @@ final class Links
     }
 
     /**
-     * Was die Seite des Links zeigt: die eingeladene Adresse. Räumt vorher auf. Fehler: LinkError GONE, für jeden
-     * ungültigen oder unbekannten Link gleich; EMAIL_TAKEN, wenn die Adresse inzwischen an einem Konto hängt (die
-     * Einladung ist danach ungültig).
+     * What the page of the link shows: the invited address. Cleans up first. Errors: LinkError GONE, the same for
+     * every invalid or unknown link; EMAIL_TAKEN if the address is now attached to an account (the invitation
+     * is invalid afterwards).
      *
      * @return array{email:string}
      */
@@ -264,14 +264,15 @@ final class Links
     }
 
     /**
-     * Löst die Einladung ein: legt das Konto $username als Mitglied mit der eingeladenen Adresse an (bestätigt), löscht
-     * die Einladung und legt eine Sitzung an (wie Sessions::login), alles in einer Transaktion.
+     * Redeems the invitation: creates the account $username as a member with the invited address (confirmed), deletes
+     * the invitation and creates a session (like Sessions::login), all in one transaction.
      *
-     * Reihenfolge: Link gültig (sonst GONE), dann Form von Name und Passwort (AuthError INVALID_USERNAME,
-     * PASSWORD_TOO_SHORT), dann die Adresse (inzwischen an einem Konto: EMAIL_TAKEN, die Einladung ist danach ungültig),
-     * erst dann der teure Passwort-Hash und zuletzt der Name (AuthError USERNAME_TAKEN; die Einladung bleibt gültig).
+     * Order: link valid (otherwise GONE), then the form of name and password (AuthError INVALID_USERNAME,
+     * PASSWORD_TOO_SHORT), then the address (now attached to an account: EMAIL_TAKEN, the invitation is invalid
+     * afterwards), only then the expensive password hash and lastly the name (AuthError USERNAME_TAKEN; the
+     * invitation stays valid).
      *
-     * @param string|null $userAgent Kopfzeile User-Agent für die neue Sitzung
+     * @param string|null $userAgent User-Agent header for the new session
      * @return array{uid:int,token:string,csrf:string}
      */
     public function redeem(string $token, string $username, string $password, ?string $userAgent = null): array
@@ -282,8 +283,8 @@ final class Links
         $hash = Password::hash($password);
         $now = ($this->clock)();
         $result = $this->db->tx(static function (PDO $pdo) use ($token, $now, $username, $hash, $userAgent): array|string {
-            // Erneut in der Schreibtransaktion: zwei gleichzeitige Einlösungen gelingen nur einmal, und ein inzwischen
-            // erneuerter, zurückgezogener oder abgelaufener Link gilt nicht mehr.
+            // Checked again in the write transaction: two simultaneous redemptions succeed only once, and a link
+            // renewed, withdrawn or expired in the meantime is no longer valid.
             $link = self::findOpen($pdo, $token, $now);
             if ($link === null) {
                 return LinkError::GONE;
@@ -303,7 +304,7 @@ final class Links
         return $result;
     }
 
-    /** Löscht Einladungen, die seit mindestens KEEP_ENDED Sekunden ungültig sind. */
+    /** Deletes invitations that have been invalid for at least KEEP_ENDED seconds. */
     public function purge(): void
     {
         $now = ($this->clock)();
@@ -317,7 +318,7 @@ final class Links
         $st->execute();
     }
 
-    /** @return array{id:int,email:string}|null die offene Einladung zu $token; null, wenn sie nicht gilt */
+    /** @return array{id:int,email:string}|null the open invitation for $token; null if it is not valid */
     private static function findOpen(PDO $pdo, string $token, int $now): ?array
     {
         if (preg_match(self::TOKEN_PATTERN, $token) !== 1) {
@@ -332,7 +333,7 @@ final class Links
         return $row === false ? null : ['id' => (int) $row['id'], 'email' => (string) $row['email']];
     }
 
-    /** Hängt $email (ohne Groß/Klein) an einem Konto, bestätigt oder vom Admin gesetzt? */
+    /** Is $email (ignoring case) attached to an account, confirmed or set by the admin? */
     private static function accountHas(PDO $pdo, string $email): bool
     {
         $st = $pdo->prepare('select 1 from users where email = ? collate nocase');

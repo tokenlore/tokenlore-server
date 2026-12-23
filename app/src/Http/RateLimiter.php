@@ -4,12 +4,12 @@ declare(strict_types=1);
 
 namespace Tokenlore\Http;
 
-// Schnittstelle zur Ratenbegrenzung; Umsetzung: RateLimit\Limiter (Token-Bucket in SQLite).
+// Interface for rate limiting; implementation: RateLimit\Limiter (token bucket in SQLite).
 interface RateLimiter
 {
-    /** true: die Anfrage darf durch; verbraucht dabei einen Token des Buckets. */
+    /** true: the request may pass; it consumes a token from the bucket while doing so. */
     public function allow(string $bucket, float $perSecond, int $burst): bool;
 
-    /** true: der Bucket hat gerade ein Token; verbraucht nichts und legt nichts an. */
+    /** true: the bucket currently has a token; consumes nothing and creates nothing. */
     public function peek(string $bucket, float $perSecond, int $burst): bool;
 }

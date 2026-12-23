@@ -12,40 +12,40 @@ use Tokenlore\Auth\Users;
 use Tokenlore\Config\Paths;
 use Tokenlore\Db\Database;
 
-// Notfall-Zugang, wenn kein Admin mehr hinein kommt. start() gibt einen Einmal-Code aus (in der Datenbank
-// steht nur sha256(code)). Wer Dateien im Datenordner ablegen kann (FTP), legt den Code als reset-admin.txt
-// dorthin; erst dann setzt finish() das Passwort eines Kontos, macht es zum Admin und entsperrt es.
+// Emergency access, when no admin can get in anymore. start() issues a one-time code (only sha256(code)
+// is stored in the database). Whoever can put files in the data folder (FTP) puts the code there as reset-admin.txt;
+// only then does finish() set the password of an account, make it an admin and unlock it.
 //
-// Der Besitz des Datenordners ist der eigentliche Nachweis, der Code bindet die Datei an genau diesen Vorgang:
-// Eine liegengebliebene Datei nützt einem Fremden nichts, weil er den Code nicht kennt, und einen selbst
-// geholten Code kann er nicht in den Datenordner legen. Code und Datei gelten höchstens TTL Sekunden.
+// Owning the data folder is the actual proof, the code ties the file to exactly this operation:
+// a file left behind is of no use to a stranger, because they do not know the code, and a code they
+// got themselves they cannot put into the data folder. Code and file are valid for at most TTL seconds.
 final class Recovery
 {
     public const FILE = 'reset-admin.txt';
     public const TTL = 3600;
-    /** So viele gültige Codes höchstens (Schutz der Tabelle). */
+    /** At most this many valid codes (protection of the table). */
     public const MAX_CODES = 1000;
     /**
-     * Erst ein Code, der älter als so viele Sekunden ist, darf einem neuen weichen, wenn MAX_CODES erreicht sind.
-     * Sonst verdrängte eine Flut von start-Aufrufen (verteilt auf viele IPs) den Code des Berechtigten; jetzt
-     * bekommt sie 429 (RecoveryBusy), und der frische Code bleibt gültig.
+     * Only a code older than this many seconds may give way to a new one, when MAX_CODES is reached.
+     * Otherwise a flood of start calls (spread over many IPs) would displace the code of the authorized person; now
+     * they get 429 (RecoveryBusy), and the fresh code stays valid.
      */
     public const MIN_AGE = 600;
-    /** 24 Zufallsbytes base64url: 32 Zeichen. */
+    /** 24 random bytes base64url: 32 characters. */
     private const CODE_PATTERN = '/^[A-Za-z0-9_-]{32}\z/';
 
     private readonly Closure $clock;
 
-    /** @param (callable(): int)|null $clock Unix-Sekunden (Standard: time()) */
+    /** @param (callable(): int)|null $clock Unix seconds (default: time()) */
     public function __construct(private readonly Database $db, private readonly Paths $paths, ?callable $clock = null)
     {
         $this->clock = $clock === null ? time(...) : Closure::fromCallable($clock);
     }
 
     /**
-     * Gibt einen neuen Code aus. Ältere Codes bleiben gültig: ein Fremder, der start aufruft, macht den Code
-     * des Berechtigten nicht ungültig. Sind schon MAX_CODES gültige Codes da, weicht der älteste einem neuen nur,
-     * wenn er älter als MIN_AGE Sekunden ist; sonst RecoveryBusy (nichts wird gelöscht oder angelegt).
+     * Issues a new code. Older codes stay valid: a stranger who calls start does not invalidate the code
+     * of the authorized person. If MAX_CODES valid codes are already there, the oldest gives way to a new one only
+     * if it is older than MIN_AGE seconds; otherwise RecoveryBusy (nothing is deleted or created).
      *
      * @return array{code:string,expires_at:int}
      */
@@ -61,14 +61,14 @@ final class Recovery
 
             $count = (int) $pdo->query('select count(*) from recovery_codes')->fetchColumn();
             if ($count >= self::MAX_CODES) {
-                // Ein Code entstand bei expires_at - TTL; "älter als MIN_AGE" heißt also expires_at < now - MIN_AGE + TTL.
+                // A code came into being at expires_at - TTL; "older than MIN_AGE" therefore means expires_at < now - MIN_AGE + TTL.
                 $oldEnough = $now - self::MIN_AGE + self::TTL;
                 $need = $count - self::MAX_CODES + 1;
                 $st = $pdo->prepare('select count(*) from recovery_codes where expires_at < ?');
                 $st->bindValue(1, $oldEnough, PDO::PARAM_INT);
                 $st->execute();
                 if ((int) $st->fetchColumn() < $need) {
-                    // Voll mit frischen Codes: nichts verdrängen. Der älteste wird in (Alter bis MIN_AGE + 1) frei.
+                    // Full with fresh codes: displace nothing. The oldest becomes free in (age until MIN_AGE + 1).
                     $oldest = (int) $pdo->query('select min(expires_at) from recovery_codes')->fetchColumn();
                     return max(1, $oldest - self::TTL + self::MIN_AGE + 1 - $now);
                 }
@@ -95,9 +95,9 @@ final class Recovery
     }
 
     /**
-     * „Datei prüfen“: Liegt die Datei mit genau diesem Code im Datenordner, und gilt der Code noch? Sonst
-     * RecoveryDenied, ohne zu unterscheiden, ob gar keine Datei liegt. Verbraucht weder Code noch Datei; finish prüft
-     * beides beim Abschicken noch einmal. Fragt nach keinem Konto und verrät daher nichts über Konten.
+     * "Check file": is the file with exactly this code in the data folder, and is the code still valid? Otherwise
+     * RecoveryDenied, without telling whether no file is there at all. Uses up neither code nor file; finish checks
+     * both once more on submission. Does not ask about any account and therefore reveals nothing about accounts.
      */
     public function check(string $code): void
     {
@@ -108,16 +108,16 @@ final class Recovery
     }
 
     /**
-     * Schließt den Vorgang ab: setzt das Passwort von $username (Benutzername oder E-Mail-Adresse, Users::loginMatch), macht das Konto zum einzigen Admin (der bisherige
-     * Admin wird Mitglied und behält seine Sitzungen), entsperrt es (auch die Sperre nach Fehlversuchen), beendet alle
-     * seine Sitzungen und löscht alle Notfall-Codes und die Datei.
-     * Fehler: AuthError PASSWORD_TOO_SHORT (zuerst, verrät nichts), RecoveryDenied, AuthError UNKNOWN_USER (erst
-     * nach bestandener Prüfung von Datei und Code, sonst wäre es ein Orakel für Benutzernamen).
-     * Ein falscher Code ändert nichts: weder der gespeicherte Code noch die Datei werden verbraucht.
+     * Finishes the operation: sets the password of $username (user name or email address, Users::loginMatch), makes the account the only admin (the previous
+     * admin becomes a member and keeps its sessions), unlocks it (also the block after failed attempts), ends all
+     * its sessions and deletes all emergency codes and the file.
+     * Errors: AuthError PASSWORD_TOO_SHORT (first, reveals nothing), RecoveryDenied, AuthError UNKNOWN_USER (only
+     * after file and code have passed the check, otherwise it would be an oracle for user names).
+     * A wrong code changes nothing: neither the stored code nor the file are used up.
      *
-     * Gibt das Konto zurück: ID (für das Sicherheitsprotokoll), Benutzername und Adresse (users.email, mit der man sich
-     * auch anmelden kann; nie email_pending, null ohne Adresse), damit die Seite nennt, wer jetzt Admin ist, statt der
-     * Eingabe in ihrer Schreibung.
+     * Returns the account: ID (for the security log), user name and address (users.email, with which you can
+     * also sign in; never email_pending, null without an address), so the page can name who is admin now instead of the
+     * input as it was typed.
      *
      * @return array{id:int,username:string,email:?string}
      */
@@ -137,19 +137,19 @@ final class Recovery
         }
         $id = (int) $row['id'];
         $hash = Password::hash($password);
-        // In der Schreibtransaktion erneut prüfen: zwei gleichzeitige Abschlüsse mit demselben Code gelingen
-        // nur einmal. Geschrieben wird erst nach allen Prüfungen; der Fehler fällt nach der Transaktion (die
-        // dann nichts geschrieben hat; Database::tx rollte bei einer Exception ebenso zurück).
+        // Check again in the write transaction: two concurrent finishes with the same code succeed
+        // only once. Writing happens only after all checks; the error comes after the transaction (which
+        // then has written nothing; Database::tx would roll back on an exception as well).
         $result = $this->db->tx(static function (PDO $pdo) use ($code, $id, $hash, $now): string {
             if (!self::codeExists($pdo, $code, $now)) {
                 return 'denied';
             }
-            // Genau ein Admin: erst den bisherigen herabstufen, dann dieses Konto hoch (Index users_one_admin).
+            // Exactly one admin: first demote the previous one, then promote this account (index users_one_admin).
             $pdo->prepare("update users set role = 'member' where role = 'admin' and id <> ?")->execute([$id]);
             $st = $pdo->prepare("update users set pw_hash = ?, role = 'admin', disabled_at = null, failed_logins = 0, locked_until = null where id = ?");
             $st->execute([$hash, $id]);
             if ($st->rowCount() === 0) {
-                // Werfen statt zurückgeben: Database::tx rollt so auch die Herabstufung oben zurück.
+                // Throw instead of returning: Database::tx then also rolls back the demotion above.
                 throw AuthError::of(AuthError::UNKNOWN_USER);
             }
             $pdo->prepare('delete from web_sessions where user_id = ?')->execute([$id]);
@@ -159,7 +159,7 @@ final class Recovery
         if ($result === 'denied') {
             throw new RecoveryDenied();
         }
-        // Scheitert das Löschen, ist die Datei trotzdem wertlos: ihr Code steht nicht mehr in der Datenbank.
+        // If the deletion fails, the file is worthless anyway: its code is no longer in the database.
         $this->removeFile();
         return ['id' => $id, 'username' => (string) $row['username'], 'email' => $row['email'] === null ? null : (string) $row['email']];
     }
@@ -174,13 +174,13 @@ final class Recovery
         return $this->paths->dataDir() . '/' . self::FILE;
     }
 
-    /** Form des Codes, Datei mit genau diesem Code und gültiger Code in der Datenbank (gemeinsam für check und finish). */
+    /** Form of the code, file with exactly this code and valid code in the database (shared by check and finish). */
     private function proofValid(string $code, int $now): bool
     {
         return preg_match(self::CODE_PATTERN, $code) === 1 && $this->fileMatches($code, $now) && self::codeExists($this->db->pdo(), $code, $now);
     }
 
-    /** Gibt es den Code (nur sein Hash steht in der Tabelle) und gilt er zum Zeitpunkt $now noch? */
+    /** Is the code there (only its hash is in the table) and is it still valid at the point in time $now? */
     private static function codeExists(PDO $pdo, string $code, int $now): bool
     {
         $st = $pdo->prepare('select 1 from recovery_codes where code_hash = ? and expires_at > ?');
@@ -192,7 +192,7 @@ final class Recovery
         return $found;
     }
 
-    /** Die Datei enthält genau den Code und ist jünger als TTL (siehe ProofFile); eine zu alte Datei wird gelöscht. */
+    /** The file contains exactly the code and is younger than TTL (see ProofFile); a file that is too old is deleted. */
     private function fileMatches(string $code, int $now): bool
     {
         if (ProofFile::matches($this->path(), $code, $now, self::TTL)) {
@@ -202,7 +202,7 @@ final class Recovery
         return false;
     }
 
-    /** Löscht eine liegengebliebene Datei, die älter als TTL ist. */
+    /** Deletes a file left behind that is older than TTL. */
     private function removeIfStale(int $now): void
     {
         if (ProofFile::stale($this->path(), $now, self::TTL)) {
@@ -210,7 +210,7 @@ final class Recovery
         }
     }
 
-    /** Löscht die Datei, wenn sie ein reguläres File ist; ein Symlink oder sein Ziel bleiben unberührt. */
+    /** Deletes the file if it is a regular file; a symlink or its target stay untouched. */
     private function removeFile(): void
     {
         ProofFile::remove($this->path());

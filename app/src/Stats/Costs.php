@@ -11,38 +11,38 @@ use PDO;
 use Tokenlore\Db\Database;
 use Tokenlore\Util\Sql;
 
-// Geschätzte API-Kosten eines Zeitraums für die Seite „Kosten“: was die Token über die API von Anthropic nach Liste
-// (Prices) gekostet hätten. GET /api/stats/costs (ein Nutzer), GET /api/team/costs (Team\Overview::costs).
+// Estimated API costs of a time range for the page "Kosten": what the tokens would have cost through Anthropic's API at list
+// price (Prices). GET /api/stats/costs (one user), GET /api/team/costs (Team\Overview::costs).
 //
-// Die Datenbank liefert nur Token, gruppiert nach allem, was den Preis bestimmt (Modell, Preisklasse, Zeitraum gleicher
-// Preise), und nach dem Tag des Betrachters; den Preis dazu rechnet PHP. Alle Beträge bleiben bis zur Antwort ganze
-// Zahlen (Prices::UNIT), deshalb ergeben Tage, Modelle und Token-Arten genau die Summe des Zeitraums.
+// The database returns only tokens, grouped by everything that determines the price (model, price class, time range of equal
+// prices) and by the viewer's day; PHP computes the price for them. All amounts stay whole numbers until the response
+// (Prices::UNIT), so days, models and token kinds add up to exactly the total of the time range.
 //
-// Zeitraum, der gleich lange davor und die Monate der Balken bestehen aus ganzen Tagen des Betrachters. Deshalb liest eine
-// Abfrage je zusammenhängendem Stück (windows) alle Tage, und erst PHP verteilt sie; überschneiden dürfen sie sich.
+// The time range, the equally long one before it and the months of the bars consist of whole days of the viewer. So one query
+// per contiguous stretch (windows) reads all days, and PHP distributes them afterwards; they may overlap.
 //
-// Drei Sorten Modelle: mit Preis (zählen), Claude ohne Preis in der Liste (unknown, macht die Summe unvollständig), nicht
-// von Anthropic (foreign, zählt nicht mit). Nur die erste macht einen Tag aktiv.
+// Three sorts of models: with a price (count), Claude without a price in the list (unknown, makes the total incomplete), not
+// from Anthropic (foreign, not counted). Only the first makes a day active.
 final class Costs
 {
-    /** Höchstzahl der Monate in months. */
+    /** Maximum number of months in months. */
     public const MONTHS = 12;
-    /** Token-Arten der Antwort. */
+    /** Token kinds of the response. */
     public const KINDS = ['input', 'output', 'cache_create', 'cache_read'];
-    /** Summe ohne Anfragen (add, sumOut). */
+    /** Total without requests (add, sumOut). */
     private const NOTHING = ['cost' => 0, 'requests' => 0, 'incomplete' => false];
 
     private readonly Closure $clock;
     private readonly Prices $prices;
 
-    /** Ob die letzte Auswertung aus den Summen (Summaries) rechnete; für Tests. */
+    /** Whether the last analysis computed from the totals (Summaries); for tests. */
     public bool $usedSummaries = false;
 
     /**
-     * @param (callable(): int)|null $clock Unix-Sekunden (Standard: time())
-     * @param bool $summaries false: immer aus den Einzelanfragen rechnen (Vergleich in Tests)
-     * @param Prices|null $prices andere Preisliste (nur in Tests); ihre Grenzen für große Anfragen gelten nicht, die Preisklasse
-     *                            kommt immer aus der mitgelieferten Liste
+     * @param (callable(): int)|null $clock Unix seconds (default: time())
+     * @param bool $summaries false: always compute from the individual requests (comparison in tests)
+     * @param Prices|null $prices another price list (only in tests); its limits for large requests do not apply, the price class
+     *                            always comes from the bundled list
      */
     public function __construct(private readonly Database $db, ?callable $clock = null, private readonly bool $summaries = true, ?Prices $prices = null)
     {
@@ -51,14 +51,14 @@ final class Costs
     }
 
     /**
-     * Kosten der Nutzer zusammen im Zeitraum und mit den Filtern von GET /api/stats (Stats::parseQuery). Wirft ParamError
-     * bei ungültigen Parametern.
+     * Costs of the users together in the time range and with the filters of GET /api/stats (Stats::parseQuery). Throws ParamError
+     * on invalid parameters.
      *
      * @param list<int> $uids
      * @param array<array-key,mixed> $query
-     * @param bool $byUser zusätzlich by_user: Kosten des Zeitraums je Nutzer
-     * @param bool $legacyDays zusätzlich legacy_days: die einzelnen Tage im Zeitraum, an denen es nur Altbestand gibt. Nur
-     *                         für die eigenen Kosten; von anderen sind bloß Zeitraum und Summe des Altbestands sichtbar.
+     * @param bool $byUser additionally by_user: costs of the time range per user
+     * @param bool $legacyDays additionally legacy_days: the individual days in the time range that have only legacy data. Only
+     *                         for one's own costs; of others only the time range and total of the legacy data are visible.
      * @return array<string,mixed>
      */
     public function forUsers(array $uids, array $query, bool $byUser = false, bool $legacyDays = false): array
@@ -79,18 +79,18 @@ final class Costs
     {
         $today = self::day($now, $zone);
         $current = substr($today, 0, 7);
-        // Der Zeitraum als Tage: von (null = offen, „Alles“) bis exklusiv (null = offen, bis jetzt).
+        // The time range as days: from (null = open, "Alles") to exclusive (null = open, until now).
         $from = $f['from'] === null ? null : self::day((int) $f['from'], $zone);
         $to = $f['to'] === null ? null : self::day((int) $f['to'], $zone);
         $end = $to ?? self::addDays($today, 1);
-        // Gleich viele Kalendertage direkt davor; bei „Alles“ gibt es kein Davor.
+        // The same number of calendar days directly before; with "Alles" there is no before.
         $before = $from === null ? null : [self::addDays($from, -self::daysBetween($from, $end)), $from];
         $single = $from !== null && self::addDays($from, 1) === $end;
 
         $unfiltered = ['from' => null, 'to' => null] + $f;
         $firstSec = $this->firstRequest($pdo, $uids, $unfiltered);
         $first = $firstSec === null ? null : self::day($firstSec, $zone);
-        // Balken: die letzten zwölf Monate, frühestens ab dem ersten mit Anfragen.
+        // Bars: the last twelve months, at the earliest from the first one with requests.
         $months = [];
         if ($first !== null) {
             for ($m = max(substr($first, 0, 7), self::addMonths($current, 1 - self::MONTHS)); $m <= $current; $m = self::addMonths($m, 1)) {
@@ -179,7 +179,7 @@ final class Costs
                 'rows' => $this->prices->rows(array_map(static fn(array $u): array => array_values(array_intersect(['token', 'fast', 'large'], array_keys($u))),
                     array_replace($models, $used)), gmdate('Y-m-d', $priceFrom), gmdate('Y-m-d', min(($f['to'] ?? PHP_INT_MAX) - 1, max($priceFrom, $now)))),
             ],
-            // Ohne Gerät; hängt nicht am gewählten Zeitraum.
+            // Without a device; does not depend on the chosen time range.
             'legacy' => $legacy === null ? null : ['first' => $legacy['first'], 'last' => $legacy['last'], 'tokens' => $legacy['tokens']],
         ];
         if ($legacyDays) {
@@ -193,8 +193,8 @@ final class Costs
     }
 
     /**
-     * Kosten des Zeitraums je Stunde des Betrachters (0 bis 23), wie hourly_kinds in Stats: Kommt eine Stunde bei der
-     * Zeitumstellung zweimal vor, zählt sie zusammen.
+     * Costs of the time range per hour of the viewer (0 to 23), like hourly_kinds in Stats: if an hour occurs twice at the
+     * clock change, it counts together.
      *
      * @param list<int> $uids
      * @param array<string,mixed> $f
@@ -215,7 +215,7 @@ final class Costs
     }
 
     /**
-     * Kosten des Zeitraums je Nutzer, auch ohne Anfragen (0), der teuerste zuerst, bei Gleichstand nach Name.
+     * Costs of the time range per user, even without requests (0), the most expensive first, on a tie by name.
      *
      * @param list<int> $uids
      * @param array<string,mixed> $f
@@ -236,12 +236,12 @@ final class Costs
     }
 
     /**
-     * Token und Suchen der Tage $first bis $end (exklusiv, null = offen), gruppiert nach $group, Modell, Preisklasse und
-     * Zeitraum gleicher Preise (price_day: ein Tag darin, UTC).
+     * Tokens and searches of the days $first to $end (exclusive, null = open), grouped by $group, model, price class and
+     * time range of equal prices (price_day: a day in it, UTC).
      *
      * @param list<int> $uids
      * @param array<string,mixed> $f
-     * @param string $group SQL-Ausdruck für g; {ms} steht für den Zeitpunkt, z.o für den Versatz der Zeitzone
+     * @param string $group SQL expression for g; {ms} stands for the point in time, z.o for the offset of the time zone
      * @return iterable<array<string,mixed>>
      */
     private function rows(PDO $pdo, array $uids, array $f, DateTimeZone $zone, string $first, ?string $end, int $now, string $group): iterable
@@ -249,7 +249,7 @@ final class Costs
         $from = self::midnight($first, $zone);
         $to = $end === null ? null : self::midnight($end, $zone);
         $f = ['from' => $from, 'to' => $to] + $f;
-        // Offen endet auch der letzte Abschnitt; eine Uhr, die etwas vorgeht, fällt also nicht heraus.
+        // With an open end the last section is open too; so requests from a clock that runs a little fast do not drop out.
         $segments = $this->segments($zone, $from * 1000, ($to ?? max($now, $from) + 1) * 1000 - 1);
         $src = $this->source($pdo, $f, $uids, $segments);
         $this->usedSummaries = $src->sum;
@@ -261,7 +261,7 @@ final class Costs
             array_push($args, ...$s);
         }
         $g = str_replace('{ms}', $src->ms, $group);
-        // cross join hält SQLite davon ab, die Anfragen je Abschnitt einmal ganz zu lesen.
+        // cross join keeps SQLite from reading all the requests once per section.
         return Sql::run($pdo, 'with z(s, e, o, p) as (values ' . implode(', ', array_fill(0, count($segments), '(?, ?, ?, ?)')) . ")
                 select $g as g, r.model as model, {$src->class} as class, z.p as price_day, {$src->n} as n,
                        {$src->col('input')} as input, {$src->col('output')} as output,
@@ -272,8 +272,8 @@ final class Costs
     }
 
     /**
-     * Abschnitte wie Stats::segments, zusätzlich an jedem Preiswechsel geteilt, mit einem Tag (UTC) aus dem Abschnitt:
-     * [von ms, bis ms exklusiv, Versatz in Sekunden, Tag].
+     * Sections like Stats::segments, additionally split at every price change, with a day (UTC) from the section:
+     * [from ms, to ms exclusive, offset in seconds, day].
      *
      * @return list<array{int,int,int,string}>
      */
@@ -307,7 +307,7 @@ final class Costs
     }
 
     /**
-     * Kosten einer Zeile aus rows() in Einheiten von Prices; cost ist null, wenn das Modell nicht zählt.
+     * Costs of a row from rows() in units of Prices; cost is null if the model does not count.
      *
      * @param array<string,mixed> $row
      * @return array<string,mixed>
@@ -325,7 +325,7 @@ final class Costs
         if ($rate === null) {
             return $out;
         }
-        // Was keiner Dauer zugeordnet ist, zählt als 5 Minuten (Vorgabe der API).
+        // What is assigned to no duration counts as 5 minutes (default of the API).
         $hour = (int) $row['write_1h'];
         $out['kinds'] = [
             'input' => (int) $row['input'] * $rate['input'],
@@ -340,11 +340,11 @@ final class Costs
     }
 
     /**
-     * Zeitpunkt der ersten Anfrage im Filter in Unix-Sekunden, gleich welches Modell (aus den Summen: Beginn ihrer
-     * Viertelstunde); null ohne Anfragen.
+     * Time of the first request in the filter in Unix seconds, whatever the model (from the totals: start of its
+     * quarter hour); null without requests.
      *
      * @param list<int> $uids
-     * @param array<string,mixed> $f Filter ohne Zeitraum
+     * @param array<string,mixed> $f filter without the time range
      */
     private function firstRequest(PDO $pdo, array $uids, array $f): ?int
     {
@@ -353,7 +353,7 @@ final class Costs
         [$fc, $fa] = $src->conds($f);
         $order = $src->sum ? 'r.q' : 'r.ts';
         $first = null;
-        // Je Nutzer die erste Zeile im Index (user_id, Zeit).
+        // Per user the first row in the index (user_id, time).
         foreach ($uids as $uid) {
             $ms = Sql::run($pdo, "select {$src->ms} from {$src->from} where " . implode(' and ', ['r.user_id = ?', ...$fc])
                 . " order by $order limit 1", array_merge([$uid], $fa))->fetchColumn();
@@ -365,8 +365,8 @@ final class Costs
     }
 
     /**
-     * Fasst Spannen von Tagen [von, bis exklusiv] (null = offen), die sich überschneiden oder berühren, zusammen, damit kein
-     * Tag zweimal gelesen wird. Vor dem Tag der ersten Anfrage $first gibt es nichts zu lesen; ohne ihn (null) gar nichts.
+     * Merges spans of days [from, to exclusive] (null = open) that overlap or touch, so that no
+     * day is read twice. Before the day of the first request $first there is nothing to read; without it (null) nothing at all.
      *
      * @param list<array{?string,?string}> $parts
      * @return list<array{string,?string}>
@@ -391,7 +391,7 @@ final class Costs
         return $out;
     }
 
-    /** Beginn des Tages (JJJJ-MM-TT) in der Zeitzone, in Unix-Sekunden. */
+    /** Start of the day (YYYY-MM-DD) in the time zone, in Unix seconds. */
     private static function midnight(string $day, DateTimeZone $zone): int
     {
         return (new DateTimeImmutable($day . ' 00:00:00', $zone))->getTimestamp();
@@ -414,7 +414,7 @@ final class Costs
         return (new DateTimeImmutable($day, new DateTimeZone('UTC')))->modify(sprintf('%+d days', $n))->format('Y-m-d');
     }
 
-    /** Kalendertage von $from bis $to (exklusiv). */
+    /** Calendar days from $from to $to (exclusive). */
     private static function daysBetween(string $from, string $to): int
     {
         $utc = new DateTimeZone('UTC');
@@ -428,10 +428,10 @@ final class Costs
     }
 
     /**
-     * Zählt eine Zeile zu einem Tag oder einer Stunde.
+     * Adds a row to a day or an hour.
      *
      * @param array{cost:int,kinds:array<string,int>,models:array<string,int>} $sum
-     * @param array<string,mixed> $c Ergebnis von price() mit Preis
+     * @param array<string,mixed> $c result of price() with a price
      * @return array{cost:int,kinds:array<string,int>,models:array<string,int>}
      */
     private static function addSplit(array $sum, array $c): array
@@ -454,7 +454,7 @@ final class Costs
     }
 
     /**
-     * Schlüssel des teuersten Eintrags, bei Gleichstand der erste; null, wenn es keinen gibt oder alles nichts kostet.
+     * Key of the most expensive entry, on a tie the first; null if there is none or everything costs nothing.
      *
      * @template K of array-key
      * @param array<K,array{cost:int,...}> $rows
@@ -473,7 +473,7 @@ final class Costs
 
     /**
      * @param array{cost:int,requests:int,incomplete:bool} $sum
-     * @param array<string,mixed> $c Ergebnis von price()
+     * @param array<string,mixed> $c result of price()
      * @return array{cost:int,requests:int,incomplete:bool}
      */
     private static function add(array $sum, array $c): array

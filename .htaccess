@@ -1,10 +1,10 @@
-# tokenlore-Server (Apache): Einstieg, Sperren, Umschreiben und Header.
-# Ohne mod_rewrite geht alles weiter über index.php/… (z. B. …/index.php/api/me).
+# tokenlore server (Apache): entry point, blocks, rewriting and headers.
+# Without mod_rewrite everything still goes on through index.php/… (e.g. …/index.php/api/me).
 
 DirectoryIndex index.php
 
-# Der Geräteschlüssel (Authorization: Bearer) erreicht PHP bei CGI/FastCGI sonst nicht, auch ohne mod_rewrite.
-# PHP liest HTTP_AUTHORIZATION oder REDIRECT_HTTP_AUTHORIZATION.
+# Under CGI/FastCGI the device key (Authorization: Bearer) would otherwise not reach PHP, even without mod_rewrite.
+# PHP reads HTTP_AUTHORIZATION or REDIRECT_HTTP_AUTHORIZATION.
 <IfModule mod_setenvif.c>
     SetEnvIf Authorization "(.*)" HTTP_AUTHORIZATION=$1
 </IfModule>
@@ -17,30 +17,30 @@ DirectoryIndex index.php
 <IfModule mod_rewrite.c>
     RewriteEngine On
 
-    # Der Geräteschlüssel (Authorization: Bearer) erreicht PHP bei CGI/FastCGI nur über die Umgebung.
+    # Under CGI/FastCGI the device key (Authorization: Bearer) reaches PHP only through the environment.
     RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
 
-    # Code, Daten, Tests und Skripte nie ausliefern (zusätzlich sperrt je eine .htaccess in app/ und tests/).
+    # Never serve code, data, tests and scripts (an .htaccess in app/ and tests/ blocks them as well).
     RewriteRule ^(app|data|tests|vendor|scripts)(/|$) - [F,L]
 
-    # Versteckte Pfade (.git, .env, jedes Segment mit führendem Punkt) nie ausliefern, außer .well-known.
-    # Ohne mod_rewrite sperren sie die Blöcke weiter unten (FilesMatch, RedirectMatch).
+    # Never serve hidden paths (.git, .env, any segment with a leading dot), except .well-known.
+    # Without mod_rewrite the blocks further down (FilesMatch, RedirectMatch) block them.
     RewriteRule (^|/)\.(?!well-known(/|$)) - [F,L]
 
-    # index.html nie direkt ausliefern: Apache gäbe sie ohne CSP heraus. index.php liefert sie mit CSP.
+    # Never serve index.html directly: Apache would hand it out without CSP. index.php serves it with CSP.
     RewriteRule ^index\.html$ index.php [L]
 
     RewriteRule ^api/ index.php [L]
     RewriteRule ^healthz$ index.php [L]
 
-    # Alles andere, was keine Datei und kein Ordner ist (etwa alte Seitenadressen wie /models), an index.php:
-    # die Webseite leitet es auf die Hash-Route um. Die Sperren oben greifen vorher.
+    # Everything else that is neither a file nor a directory (such as old page addresses like /models) goes to index.php:
+    # the website redirects it to the hash route. The blocks above take effect first.
     RewriteCond %{REQUEST_FILENAME} !-f
     RewriteCond %{REQUEST_FILENAME} !-d
     RewriteRule ^ index.php [L]
 </IfModule>
 
-# Ohne mod_rewrite: index.html sperren (sie bekäme sonst keine CSP). Die Startseite kommt über index.php.
+# Without mod_rewrite: block index.html (it would otherwise get no CSP). The start page comes through index.php.
 <IfModule !mod_rewrite.c>
     <Files "index.html">
         <IfModule mod_authz_core.c>
@@ -53,8 +53,8 @@ DirectoryIndex index.php
     </Files>
 </IfModule>
 
-# Versteckte Dateien (.env, .htpasswd, …) nie ausliefern, mit und ohne mod_rewrite (.well-known ist ein Ordner und
-# keine Datei, die hier greift).
+# Never serve hidden files (.env, .htpasswd, …), with and without mod_rewrite (.well-known is a directory and
+# not a file, so this does not apply).
 <FilesMatch "^\.(?!well-known$)">
     <IfModule mod_authz_core.c>
         Require all denied
@@ -65,17 +65,17 @@ DirectoryIndex index.php
     </IfModule>
 </FilesMatch>
 
-# Ohne mod_rewrite: auch Dateien in versteckten Ordnern (.git/config) sperren. FilesMatch sieht nur den Dateinamen;
-# RedirectMatch prüft den ganzen Pfad. 404 statt 403 verrät nicht, ob es den Ordner gibt.
-# Fehlen mod_rewrite UND mod_alias, ist ein Ordner wie .git/ offen (nur Dateien mit führendem Punkt sperrt FilesMatch):
-# solche Ordner nie hochladen (docs/betrieb.md, Abschnitt 3).
+# Without mod_rewrite: also block files in hidden directories (.git/config). FilesMatch only sees the file name;
+# RedirectMatch checks the whole path. 404 instead of 403 does not reveal whether the directory exists.
+# If mod_rewrite AND mod_alias are both missing, a directory like .git/ stays open (FilesMatch blocks only files
+# with a leading dot): never upload such directories (docs/betrieb.md, section 3).
 <IfModule !mod_rewrite.c>
     <IfModule mod_alias.c>
         RedirectMatch 404 "(^|/)\.(?!well-known(/|$))"
     </IfModule>
 </IfModule>
 
-# Datenbankdateien (auch WAL und Sicherungen) nie ausliefern, wo auch immer sie liegen.
+# Never serve database files (including WAL and backups), wherever they are.
 <FilesMatch "\.(sqlite3?|db)(-wal|-shm|-journal)?$|\.bak$">
     <IfModule mod_authz_core.c>
         Require all denied
@@ -86,9 +86,9 @@ DirectoryIndex index.php
     </IfModule>
 </FilesMatch>
 
-# Lokale Einstellungen nie ausliefern: mail.local.php hält das SMTP-Passwort. Als PHP liefe die Datei nur und gäbe nichts
-# aus, eine Kopie mit anderer Endung (mail.local.php.bak, …~) gäbe Apache aber als Text heraus. Dasselbe für
-# config.local.php. Mit und ohne mod_rewrite.
+# Never serve local settings: mail.local.php holds the SMTP password. As PHP the file would only run and give back nothing,
+# but Apache would hand out a copy with a different extension (mail.local.php.bak, …~) as text. The same applies to
+# config.local.php. With and without mod_rewrite.
 <FilesMatch "(?i)^(mail|config)\.local\.php">
     <IfModule mod_authz_core.c>
         Require all denied
@@ -100,10 +100,10 @@ DirectoryIndex index.php
 </FilesMatch>
 
 <IfModule mod_headers.c>
-    # Sicherheits-Header für Dateien, die Apache selbst ausliefert (alles außer *.php). Antworten von
-    # index.php bekommen sie vom Kernel; hier noch einmal gesetzt, stünden sie doppelt in der Antwort
-    # („always“ schreibt in eine eigene Tabelle neben den Headern von PHP). Die CSP setzt nur PHP
-    # (HTML-Antworten brauchen Hashes für Inline-Skripte).
+    # Security headers for files Apache serves itself (everything except *.php). Responses from
+    # index.php get them from the kernel; set here a second time, they would appear twice in the response
+    # ("always" writes into a table of its own, next to the headers from PHP). Only PHP sets the CSP
+    # (HTML responses need hashes for inline scripts).
     <FilesMatch "(?i)^(?!.*\.php$)">
         Header set Strict-Transport-Security "max-age=31536000"
         Header set X-Content-Type-Options "nosniff"
@@ -112,7 +112,7 @@ DirectoryIndex index.php
         Header set Permissions-Policy "camera=(), microphone=(), geolocation=()"
     </FilesMatch>
 
-    # Dateien mit Hash im Namen ändern sich nie (wie _app/immutable/ in web.go).
+    # Files with a hash in the name never change (like _app/immutable/ in web.go).
     <IfModule mod_setenvif.c>
         SetEnvIf Request_URI "/_app/immutable/" TL_IMMUTABLE
         Header set Cache-Control "public, max-age=31536000, immutable" env=TL_IMMUTABLE

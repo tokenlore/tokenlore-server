@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-// Autoloader ohne Composer: Tokenlore\Foo\Bar liegt in app/src/Foo/Bar.php.
+// Autoloader without Composer: Tokenlore\Foo\Bar lives in app/src/Foo/Bar.php.
 spl_autoload_register(static function (string $class): void {
     $prefix = 'Tokenlore\\';
     if (!str_starts_with($class, $prefix) || str_starts_with($class, 'Tokenlore\\Tests\\')) {
@@ -14,8 +14,8 @@ spl_autoload_register(static function (string $class): void {
     }
 });
 
-// Warnungen und Hinweise werden zu Ausnahmen, damit kein Fehler still durchrutscht. Hinweise auf veraltete
-// Sprachmittel (E_DEPRECATED) nur ins Protokoll: eine neuere PHP-Version soll die Seite nicht lahmlegen.
+// Warnings and notices become exceptions so that no error slips through silently. Notices about deprecated
+// language features (E_DEPRECATED) go only to the log: a newer PHP version should not take down the site.
 set_error_handler(static function (int $severity, string $message, string $file, int $line): bool {
     if (!(error_reporting() & $severity)) {
         return false;

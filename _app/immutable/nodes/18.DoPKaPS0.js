@@ -1,0 +1,1 @@
+import"../chunks/vlzQd-3n.js";import"../chunks/BAQ9mqAS.js";import{t as e}from"../chunks/CP67FSum.js";function t(t){e(t,{tab:`security`})}export{t as component};

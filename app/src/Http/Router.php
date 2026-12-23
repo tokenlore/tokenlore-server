@@ -4,11 +4,11 @@ declare(strict_types=1);
 
 namespace Tokenlore\Http;
 
-// Verteilt Anfragen nach Methode und Pfadmuster ({id} steht für genau ein Pfadsegment).
-// Ein Handler ist callable(Request, array<string,string> $params): Response.
+// Dispatches requests by method and path pattern ({id} stands for exactly one path segment).
+// A handler is callable(Request, array<string,string> $params): Response.
 final class Router
 {
-    /** @var list<array{string, list<string|array{string}>, callable}> Methode, Segmente (Text oder [Parametername]), Handler */
+    /** @var list<array{string, list<string|array{string}>, callable}> method, segments (text or [parameter name]), handler */
     private array $routes = [];
     /** @var callable|null */
     private $fallback = null;
@@ -20,9 +20,9 @@ final class Router
         if ($method !== strtoupper($method) || $pattern === '' || $pattern[0] !== '/') {
             throw new \InvalidArgumentException('Invalid route');
         }
-        // Segmentweise wie der Mux des Go-Servers: Ein {name} ist ein ganzes Segment. Verglichen wird mit den einzeln
-        // dekodierten Segmenten der Anfrage (Request::segments()), damit %2F in einem Segment bleibt und nicht zum
-        // Trenner wird (/api/admin/users/1%2Fdisable ist kein /api/admin/users/1/disable).
+        // Segment by segment like the Mux of the Go server: a {name} is a whole segment. Compared are the individually
+        // decoded segments of the request (Request::segments()), so that %2F stays inside a segment and does not become a
+        // separator (/api/admin/users/1%2Fdisable is not /api/admin/users/1/disable).
         $segments = [];
         foreach (explode('/', substr($pattern, 1)) as $part) {
             if (preg_match('/^\{([A-Za-z_][A-Za-z0-9_]*)\}\z/', $part, $m) === 1) {
@@ -37,7 +37,7 @@ final class Router
     }
 
     /**
-     * Passt der Pfad zum Muster, kommen die Parameter heraus, sonst null.
+     * If the path matches the pattern, the parameters come out, otherwise null.
      *
      * @param list<string|array{string}> $pattern
      * @param list<string> $segments
@@ -62,13 +62,13 @@ final class Router
         return $params;
     }
 
-    /** Handler für alle Pfade außerhalb von /api/, die keine Route treffen (z. B. die Webseite). */
+    /** Handler for all paths outside /api/ that match no route (e.g. the website). */
     public function fallback(callable $handler): void
     {
         $this->fallback = $handler;
     }
 
-    /** Handler für Pfade unter /api/ ohne passende Route (z. B. 503, solange die Einrichtung fehlt). */
+    /** Handler for paths under /api/ without a matching route (e.g. 503, as long as the setup is missing). */
     public function apiFallback(callable $handler): void
     {
         $this->apiFallback = $handler;

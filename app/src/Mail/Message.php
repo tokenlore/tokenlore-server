@@ -6,22 +6,22 @@ namespace Tokenlore\Mail;
 
 use InvalidArgumentException;
 
-// Eine Mail als reiner Text in UTF-8 (kein HTML: robust, landet seltener im Spam). Baut die Kopfzeilen selbst (Date,
-// Message-ID, From, To, Subject kodiert nach RFC 2047, MIME) und den Text in Quoted-Printable mit CRLF. Jeder Wert aus
-// einer Eingabe wird vorher geprüft: Ein Zeilenumbruch in Adresse oder Betreff würde sonst eigene Kopfzeilen
-// einschleusen (etwa Bcc); create() lehnt das ab, statt still zu kürzen.
+// A mail as plain text in UTF-8 (no HTML: robust, less often spam). Builds the headers itself (Date,
+// Message-ID, From, To, Subject encoded per RFC 2047, MIME) and the text in Quoted-Printable with CRLF. Every value from
+// input is checked first: a line break in address or subject would otherwise smuggle in its own headers
+// (such as Bcc); create() rejects that instead of quietly truncating.
 //
-// from ist der sichtbare Absender, bounceTo die Rücksendeadresse für den Umschlag (SMTP MAIL FROM, -f bei mail()); sie
-// steht in keiner Kopfzeile. Eine Antwortadresse (Reply-To) gibt es absichtlich nicht: Wer antwortet, antwortet an from.
-// Auto-Submitted und X-Auto-Response-Suppress halten Abwesenheitsnotizen und ähnliche automatische Antworten ab
-// (RFC 3834; die zweite Zeile beachtet Exchange).
+// from is the visible sender, bounceTo the return address for the envelope (SMTP MAIL FROM, -f with mail()); it
+// appears in no header. A reply address (Reply-To) deliberately does not exist: whoever answers replies to from.
+// Auto-Submitted and X-Auto-Response-Suppress keep out out-of-office notes and similar automatic replies
+// (RFC 3834; the second line is the one Exchange looks at).
 final class Message
 {
-    /** Anzeigename im From; fest, damit kein Wert aus einer Eingabe dort landet. */
+    /** Display name in From; fixed, so no value from input ends up there. */
     public const FROM_NAME = 'tokenlore';
     private const MAX_SUBJECT = 200;
     private const MAX_ADDRESS = 254;
-    // Bytes je kodiertem Wort: 45 Bytes ergeben 60 Zeichen Base64, mit =?UTF-8?B?…?= unter den 75 aus RFC 2047.
+    // Bytes per encoded word: 45 bytes give 60 Base64 characters, with =?UTF-8?B?…?= under the 75 from RFC 2047.
     private const WORD_BYTES = 45;
 
     /** @param array<string,string> $headers */
@@ -36,9 +36,9 @@ final class Message
     }
 
     /**
-     * @param int|null $now Unix-Sekunden für Date (Standard: jetzt)
-     * @param string|null $bounceTo Rücksendeadresse des Umschlags (Standard: $from)
-     * @throws InvalidArgumentException bei ungültiger Adresse, Steuerzeichen im Betreff oder ungültigem UTF-8
+     * @param int|null $now Unix seconds for Date (default: now)
+     * @param string|null $bounceTo envelope return address (default: $from)
+     * @throws InvalidArgumentException on an invalid address, control characters in the subject or invalid UTF-8
      */
     public static function create(string $from, string $to, string $subject, string $text, ?int $now = null, ?string $bounceTo = null): self
     {
@@ -72,8 +72,8 @@ final class Message
     }
 
     /**
-     * Gültige Adresse für Kopfzeile und SMTP: nur ASCII nach filter_var (ohne Leer-, Steuer- und Klammerzeichen),
-     * höchstens 254 Zeichen. Internationale Adressen (SMTPUTF8) werden nicht unterstützt.
+     * Valid address for header and SMTP: only ASCII, valid per filter_var (without space, control and bracket characters),
+     * at most 254 characters. International addresses (SMTPUTF8) are not supported.
      */
     public static function validAddress(string $address): bool
     {
@@ -83,20 +83,20 @@ final class Message
             && filter_var($address, FILTER_VALIDATE_EMAIL) !== false;
     }
 
-    /** @return array<string,string> die Kopfzeilen in ihrer Reihenfolge, Werte schon kodiert */
+    /** @return array<string,string> the headers in their order, values already encoded */
     public function headers(): array
     {
         return $this->headers;
     }
 
-    /** Der Text in Quoted-Printable, Zeilenenden CRLF. */
+    /** The text in Quoted-Printable, line endings CRLF. */
     public function encodedBody(): string
     {
         $text = str_replace(["\r\n", "\r"], "\n", $this->text);
         return quoted_printable_encode(str_replace("\n", "\r\n", $text));
     }
 
-    /** Die ganze Nachricht für SMTP DATA (ohne Punkt-Verdopplung, die macht der Versandweg). */
+    /** The whole message for SMTP DATA (without dot doubling, the delivery path does that). */
     public function toString(): string
     {
         $lines = '';
@@ -107,8 +107,8 @@ final class Message
     }
 
     /**
-     * Kopfzeilenwert nach RFC 2047: reines ASCII bleibt, sonst kodierte Wörter (Base64), getrennt durch Zeilenumbruch
-     * plus Leerzeichen, nie mitten in einem UTF-8-Zeichen geteilt.
+     * Header value per RFC 2047: pure ASCII stays, otherwise encoded words (Base64), separated by a line break
+     * plus space, never split in the middle of a UTF-8 character.
      */
     public static function encodeHeader(string $value): string
     {

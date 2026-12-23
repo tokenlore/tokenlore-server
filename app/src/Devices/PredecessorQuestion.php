@@ -4,15 +4,15 @@ declare(strict_types=1);
 
 namespace Tokenlore\Devices;
 
-// Frage nach dem Vorgänger beim Koppeln (protocol/doc.md, „Predecessor“): Der Rechner ist neu, sein Konfigurationsordner
-// stammt aber von Gerät A desselben Benutzers, und für das Paar gibt es noch keine Antwort. Antwort 409
-// {"error":"predecessor_question","predecessor":{…},"recommended":…}; nichts wird geändert, der Code bleibt gültig.
+// Question about the predecessor when pairing (protocol/doc.md, "Predecessor"): the computer is new, but its configuration folder
+// comes from device A of the same user, and there is no answer yet for the pair. Answer 409
+// {"error":"predecessor_question","predecessor":{…},"recommended":…}; nothing is changed, the code stays valid.
 final class PredecessorQuestion extends \RuntimeException
 {
     /**
-     * @param int $userId Benutzer des Codes (für das Sicherheitsprotokoll)
+     * @param int $userId user of the code (for the security log)
      * @param array{device_id:int, name:string, last_seen_at:string|null, os:string, arch:string, recent:bool, sign_key_match:bool} $predecessor
-     *        Angaben zu A, Feldnamen wie im Protokoll
+     *        details about A, field names as in the protocol
      * @param 'same'|'new' $recommended
      */
     public function __construct(

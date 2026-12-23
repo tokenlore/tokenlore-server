@@ -6,24 +6,24 @@ namespace Tokenlore\Http;
 
 use Tokenlore\Util\GoJson;
 
-// Antwort des Servers. Unveränderlich: with*() liefert eine Kopie.
+// Response of the server. Immutable: with*() returns a copy.
 //
-// Der Inhalt steht im Speicher ($body im Konstruktor) oder in einer Datei ($file), die send() mit readfile()
-// ausgibt, ohne sie ganz zu laden (große Dateien der Webseite). Gelesen wird er in beiden Fällen als $r->body; bei
-// einer Datei liest erst dieser Zugriff sie (nur Tests und Aufrufer, die den Text brauchen, tun das).
+// The content is in memory ($body in the constructor) or in a file ($file), which send() outputs with readfile()
+// without loading it entirely (large files of the website). In both cases it is read as $r->body;
+// a file is not read until this access (only tests and callers that need the text do that).
 //
-// Arbeit nach der Antwort (withAfter, etwa der Versand einer Code-Mail) führt Http\AfterResponse aus, nachdem die
-// Antwort beim Browser ist; send() allein führt sie nicht aus.
+// Work after the response (withAfter, such as sending a code mail) is run by Http\AfterResponse once the
+// response has reached the browser; send() alone does not run it.
 //
 // @property-read string $body
 final class Response
 {
-    // \z statt $: ein Zeilenumbruch am Ende darf nicht durchrutschen.
+    // \z instead of $: a newline at the end must not slip through.
     private const TOKEN = '/^[A-Za-z0-9!#$%&\'*+.^_`|~-]+\z/';
     private const COOKIE_VALUE = '/^[\x21\x23-\x2B\x2D-\x3A\x3C-\x5B\x5D-\x7E]*\z/';
     private const COOKIE_PATH = '/^\/[\x21\x23-\x3A\x3C-\x7E]*\z/';
 
-    /** @var array<string, array{string, string}> kleingeschriebener Name => [Name, Wert] */
+    /** @var array<string, array{string, string}> lowercased name => [name, value] */
     private array $headers = [];
     /** @var list<string> */
     private array $cookies = [];
@@ -32,7 +32,7 @@ final class Response
 
     private readonly string $text;
 
-    /** @param string|null $file Pfad der Datei, die statt $body ausgegeben wird (der Aufrufer prüft sie vorher) */
+    /** @param string|null $file path of the file that is output instead of $body (the caller checks it first) */
     public function __construct(public readonly int $status = 200, string $body = '', private readonly ?string $file = null)
     {
         $this->text = $body;
@@ -55,13 +55,13 @@ final class Response
         return $name === 'body';
     }
 
-    /** JSON-Antwort in der Schreibweise von Go (Umlaute und Schrägstriche lesbar, < > & maskiert, Zahlen wie Go): siehe GoJson. */
+    /** JSON response in Go's style (umlauts and slashes readable, < > & escaped, numbers like Go): see GoJson. */
     public static function json(int $status, mixed $data): self
     {
         return (new self($status, GoJson::encode($data) . "\n"))->withHeader('Content-Type', 'application/json');
     }
 
-    /** Fehlerantwort `{"error": msg}`. */
+    /** Error response `{"error": msg}`. */
     public static function error(int $status, string $msg): self
     {
         return self::json($status, ['error' => $msg]);
@@ -72,13 +72,13 @@ final class Response
         return (new self($status, $body))->withHeader('Content-Type', 'text/plain; charset=utf-8');
     }
 
-    /** Antwort ohne Inhalt (Standard 204). */
+    /** Response without content (default 204). */
     public static function empty(int $status = 204): self
     {
         return new self($status);
     }
 
-    /** Setzt den Header (ersetzt einen gleichnamigen). Zeilenumbrüche und ungültige Namen werden abgelehnt. */
+    /** Sets the header (replaces one with the same name). Newlines and invalid names are rejected. */
     public function withHeader(string $name, string $value): self
     {
         if (!preg_match(self::TOKEN, $name) || preg_match('/[\x00-\x08\x0A-\x1F\x7F]/', $value)) {
@@ -90,8 +90,8 @@ final class Response
     }
 
     /**
-     * Fügt ein Set-Cookie hinzu. Optionen: path ('/'), maxAge (ohne: Sitzungscookie; 0 löscht),
-     * secure (true), httpOnly (true), sameSite ('Strict'; auch 'Lax' oder 'None').
+     * Adds a Set-Cookie. Options: path ('/'), maxAge (without: session cookie; 0 deletes),
+     * secure (true), httpOnly (true), sameSite ('Strict'; also 'Lax' or 'None').
      *
      * @param array{path?:string,maxAge?:int,secure?:bool,httpOnly?:bool,sameSite?:string} $opts
      */
@@ -120,9 +120,9 @@ final class Response
     }
 
     /**
-     * Hängt Arbeit an, die erst nach dem Senden der Antwort läuft (Http\AfterResponse). Die Antwort selbst darf davon
-     * nichts verraten: Wer gleich schnell antworten will, ob Arbeit folgt oder nicht, hängt auch eine leere an. Sie
-     * braucht einen Inhalt: Eine 204 kommt unter Apache mit mod_php erst nach der Arbeit an (Http\AfterResponse).
+     * Attaches work that only runs after the response is sent (Http\AfterResponse). The response itself must not
+     * reveal anything about it: whoever wants to answer equally fast whether work follows or not also attaches an empty one. It
+     * needs content: under Apache with mod_php a 204 arrives only after the work (Http\AfterResponse).
      *
      * @param \Closure(): void $job
      */
@@ -133,19 +133,19 @@ final class Response
         return $c;
     }
 
-    /** @return list<\Closure(): void> die Arbeit nach der Antwort, in der Reihenfolge von withAfter */
+    /** @return list<\Closure(): void> the work after the response, in the order of withAfter */
     public function afterJobs(): array
     {
         return $this->after;
     }
 
-    /** Wert eines Headers (Name ohne Beachtung der Schreibung) oder null. */
+    /** Value of a header (name is case-insensitive) or null. */
     public function header(string $name): ?string
     {
         return $this->headers[strtolower($name)][1] ?? null;
     }
 
-    /** @return array<string,string> Name => Wert, wie gesendet */
+    /** @return array<string,string> name => value, as sent */
     public function headerLines(): array
     {
         $out = [];
@@ -155,13 +155,13 @@ final class Response
         return $out;
     }
 
-    /** @return list<string> Set-Cookie-Werte */
+    /** @return list<string> Set-Cookie values */
     public function cookieLines(): array
     {
         return $this->cookies;
     }
 
-    /** Gibt Status, Header, Cookies und (außer bei HEAD: $withBody = false) den Inhalt aus. */
+    /** Outputs status, headers, cookies and (except for HEAD: $withBody = false) the content. */
     public function send(bool $withBody = true): void
     {
         http_response_code($this->status);
@@ -176,7 +176,7 @@ final class Response
         }
     }
 
-    /** Gibt den Inhalt aus; eine Datei Stück für Stück (readfile), nicht ganz im Speicher. */
+    /** Outputs the content; a file piece by piece (readfile), not entirely in memory. */
     public function writeBody(): void
     {
         if ($this->file !== null) {

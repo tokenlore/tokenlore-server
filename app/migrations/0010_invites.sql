@@ -1,17 +1,17 @@
--- Einladungen per Mail (Team\Links) statt Links mit Code (0008). Der Admin gibt nur Adresse und Sprache ein; der Server
--- schickt den Link an diese Adresse. Wer ihn öffnet, wählt Namen und Passwort; das Konto bekommt die Adresse bestätigt.
--- Zurücksetzen per Link gibt es nicht mehr (dafür „Passwort vergessen?“ mit Code per Mail, Email\Codes).
+-- Invitations by mail (Team\Links) instead of links with a code (0008). The admin only enters address and language; the server
+-- sends the link to that address. Whoever opens it chooses name and password; the account gets the address confirmed.
+-- Resetting by link no longer exists (instead "Passwort vergessen?" with a code by mail, Email\Codes).
 --
--- Alle alten Links (Einladungen und Zurücksetzen, offen oder ungültig geworden) entfallen: Sie trugen einen Code, den
--- es nicht mehr gibt, und Einladungen hatten keine Adresse. users.password_reset_at bleibt.
+-- All old links (invitations and resets, open or no longer valid) are gone: they carried a code that
+-- no longer exists, and invitations had no address. users.password_reset_at stays.
 --
--- Gespeichert ist nur token_hash = sha256(Token); das Token steht nur in der Mail. Eingelöste Einladungen löscht der
--- Server sofort, ungültig gewordene 7 Tage nach dem Ungültigwerden (beim nächsten passenden Aufruf, ohne Cron).
+-- Only token_hash = sha256(token) is stored; the token is only in the mail. The server deletes redeemed invitations
+-- immediately, ones that became invalid 7 days after they became invalid (at the next matching call, without cron).
 --
--- autoincrement: Die ID einer gelöschten Einladung wird nie neu vergeben (die Seite des Admins nennt sie per ID).
--- lang: Sprache der Mail, auch für „Erneut senden“.
--- ended_at/ended_reason: wann und warum die Einladung vor ihrem Ablauf ungültig wurde (zurückgezogen; Adresse
--- inzwischen an ein Konto vergeben); eine abgelaufene hat beides leer und gilt ab expires_at als ungültig.
+-- autoincrement: the ID of a deleted invitation is never reused (the admin page refers to it by ID).
+-- lang: language of the mail, also for "Erneut senden".
+-- ended_at/ended_reason: when and why the invitation became invalid before its expiry (withdrawn; address
+-- meanwhile assigned to an account); an expired one has both empty and counts as invalid from expires_at on.
 drop table account_links;
 create table account_links (
     id integer primary key autoincrement,
@@ -25,6 +25,6 @@ create table account_links (
     ended_reason text check (ended_reason in ('revoked', 'taken')),
     check ((ended_at is null) = (ended_reason is null))
 );
--- Höchstens eine Einladung je Adresse (ohne Groß/Klein): eine neue ersetzt eine ungültig gewordene, eine offene lehnt
--- Team\Links::invite ab.
+-- At most one invitation per address (ignoring upper/lower case): a new one replaces one that became invalid;
+-- while one is still open, Team\Links::invite rejects a new one.
 create unique index account_links_email on account_links (email collate nocase);

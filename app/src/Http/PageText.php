@@ -4,23 +4,23 @@ declare(strict_types=1);
 
 namespace Tokenlore\Http;
 
-// Sprache und Texte der PHP-Seiten, die nicht die Webseite sind: Einrichtung (app/templates/setup.php) und alte
-// Datenbank (app/templates/old-database.php), dazu die Klartext-Fehler aus ErrorCode::text.
+// Language and texts of the PHP pages that are not the website: setup (app/templates/setup.php) and old
+// database (app/templates/old-database.php), plus the plain-text errors from ErrorCode::text.
 //
-// Sprache: ?lang=de|en schlägt das Cookie tl_lang, das Cookie schlägt Accept-Language (deutsch, wenn Deutsch
-// bevorzugt, sonst englisch, wie die Webseite). Ein gültiges ?lang setzt das Cookie (finish), damit Neuladen und das
-// POST des Formulars die Wahl behalten; ein ungültiger Wert zählt nicht.
+// Language: ?lang=de|en overrides the cookie tl_lang, the cookie overrides Accept-Language (German, if German
+// is preferred, otherwise English, like the website). A valid ?lang sets the cookie (finish), so that reloading and the
+// POST of the form keep the choice; an invalid value does not count.
 //
-// Texte: je Sprache eine Tabelle mit denselben Schlüsseln (ein Test prüft das). {name} steht für einen Wert.
-// Schlüssel mit req., error. und plain. sind Klartext (get, beim Ausgeben escapt); alle anderen sind festes HTML (html, Werte
-// darin werden escapt).
+// Texts: one table per language with the same keys (a test checks that). {name} stands for a value.
+// Keys with req., error. and plain. are plain text (get, escaped on output); all others are fixed HTML (html, values
+// inside them are escaped).
 final class PageText
 {
     public const LANGS = ['de', 'en'];
     public const COOKIE = 'tl_lang';
     private const COOKIE_TTL = 31536000;
 
-    /** Die Sprache der Anfrage: de oder en. */
+    /** The language of the request: de or en. */
     public static function lang(Request $r): string
     {
         $query = $r->query['lang'] ?? null;
@@ -35,32 +35,61 @@ final class PageText
     }
 
     /**
-     * Vary für jede Antwort, deren Sprache von der Anfrage abhängt; bei gültigem ?lang dazu das Cookie (nur die Wahl,
-     * kein Kennzeichen; Pfad der Anwendung, HttpOnly, SameSite=Lax, Secure bei https).
+     * Vary for every response whose language depends on the request; plus the cookie for a valid ?lang. For the PHP
+     * pages; the website uses renewChoice.
      */
     public static function finish(Request $r, Response $response, bool $https): Response
     {
+        return self::withChoice($r, $response, $https, $r->query['lang'] ?? null);
+    }
+
+    /**
+     * For the start page of the website: sets a valid cookie of the request again with the same value. That replaces an
+     * HttpOnly cookie, which JavaScript cannot overwrite; the request does not show whether it is one, hence every
+     * time. ?lang does not count here: after the setup it stays in the address of the website and would undo a choice
+     * made there on every reload.
+     */
+    public static function renewChoice(Request $r, Response $response, bool $https): Response
+    {
+        return self::withChoice($r, $response, $https, $r->cookie(self::COOKIE));
+    }
+
+    /**
+     * Vary, plus the cookie if $choice is a valid language (only the choice, no identifier; path of the application,
+     * SameSite=Lax, Secure on https). Not HttpOnly: the website reads and sets the cookie itself, with the same path and
+     * flags (web/src/lib/i18n/cookie.ts), so that all pages show the same language.
+     */
+    private static function withChoice(Request $r, Response $response, bool $https, mixed $choice): Response
+    {
         $response = $response->withHeader('Vary', 'Accept-Language, Cookie');
-        $query = $r->query['lang'] ?? null;
-        if (!is_string($query) || !in_array($query, self::LANGS, true)) {
+        if (!is_string($choice) || !in_array($choice, self::LANGS, true)) {
             return $response;
         }
-        return $response->withCookie(self::COOKIE, $query, [
-            'path' => $r->scriptBase === '' ? '/' : $r->scriptBase,
+        return $response->withCookie(self::COOKIE, $choice, [
+            'path' => self::cookiePath($r),
             'maxAge' => self::COOKIE_TTL,
             'secure' => $https,
-            'httpOnly' => true,
+            'httpOnly' => false,
             'sameSite' => 'Lax',
         ]);
     }
 
-    /** Klartext: {name} durch den Wert ersetzt, unescapt. Unbekannter Schlüssel: LogicException. */
+    /**
+     * Path of the application for a cookie. Every cookie with this path takes it from here. A semicolon would end the
+     * attribute (Response::withCookie rejects it).
+     */
+    public static function cookiePath(Request $r): string
+    {
+        return $r->scriptBase === '' ? '/' : str_replace(';', '%3B', BasePath::of($r));
+    }
+
+    /** Plain text: {name} replaced by the value, unescaped. Unknown key: LogicException. */
     public static function get(string $lang, string $key, array $vars = []): string
     {
         return strtr(self::raw($lang, $key), self::vars($vars, false));
     }
 
-    /** HTML: der Text aus der Tabelle unverändert, die Werte escapt. */
+    /** HTML: the text from the table unchanged, the values escaped. */
     public static function html(string $lang, string $key, array $vars = []): string
     {
         return strtr(self::raw($lang, $key), self::vars($vars, true));
@@ -71,13 +100,13 @@ final class PageText
         return isset(self::table($lang)[$key]);
     }
 
-    /** @return list<string> die Schlüssel einer Sprache (für den Test auf gleiche Schlüssel) */
+    /** @return list<string> the keys of a language (for the test on equal keys) */
     public static function keys(string $lang): array
     {
         return array_keys(self::table($lang));
     }
 
-    /** Umschalter DE/EN für die Seiten; die aktuelle Sprache ist markiert, nicht verlinkt. */
+    /** DE/EN switch for the pages; the current language is marked, not linked. */
     public static function switcher(string $lang): string
     {
         $out = '<nav class="lang-switch" aria-label="' . self::html($lang, 'lang.label') . '">';
@@ -129,7 +158,7 @@ final class PageText
         'badge.unclear' => 'Unklar',
         'badge.open' => 'Offen',
 
-        // Einrichtung
+        // Setup
         'setup.title.done' => 'Einrichtung abgeschlossen',
         'setup.title.form' => 'tokenlore einrichten',
         'setup.exposed.title' => 'Ernste Warnung: Die Datenbank ist von außen abrufbar',
@@ -199,7 +228,7 @@ final class PageText
         'setup.submit' => 'Einrichtung abschließen',
         'setup.submitNote' => 'Mit dem Abschluss wird die Datenbank angelegt und das Konto erstellt. Danach ist diese Seite dauerhaft gesperrt.',
 
-        // Fehler im Formular (Klartext)
+        // Errors in the form (plain text)
         'error.csrf' => 'Die Sicherheitsprüfung ist fehlgeschlagen (das Formular war zu lange offen oder Cookies sind gesperrt). Bitte prüf die Eingaben und schick das Formular noch einmal ab.',
         'error.blocking' => 'Die Einrichtung ist erst möglich, wenn die als „Fehler“ markierten Punkte behoben sind.',
         'error.exposed' => 'Der Datenordner ist von außen abrufbar. Die Einrichtung ist erst möglich, wenn das behoben ist (Anleitung unten).',
@@ -210,7 +239,7 @@ final class PageText
         'error.auth.username_taken' => 'Benutzername schon vergeben',
         'error.auth.other' => 'Das Konto ließ sich nicht anlegen.',
 
-        // Voraussetzungen (Klartext, Setup\Requirements)
+        // Requirements (plain text, Setup\Requirements)
         'req.php.name' => 'PHP-Version',
         'req.php.ok' => 'PHP {version} ist aktuell genug.',
         'req.php.fail' => 'PHP {version} ist zu alt, nötig ist PHP 8.2 oder neuer. Beim Hoster lässt sich die PHP-Version meist im Kundenbereich umstellen (in Plesk unter „PHP-Einstellungen“).',
@@ -250,7 +279,7 @@ final class PageText
         'req.post.ok' => 'Mindestens 8 MB je Lieferung sind erlaubt.',
         'req.post.fail' => 'Das Limit für eine Anfrage liegt unter 8 MB. Große Lieferungen der Plugins würden abgelehnt. Beim Hoster lässt sich „post_max_size“ meist in den PHP-Einstellungen anheben.',
 
-        // Alte Datenbank
+        // Old database
         'old.title' => 'tokenlore: Datenbank neu einrichten',
         'old.h1' => 'Die Datenbank stammt von einer älteren Version',
         'old.whatTitle' => 'Was los ist',
@@ -261,7 +290,7 @@ final class PageText
         'old.step3' => '<strong>Neu einrichten:</strong> Lade diese Seite neu. Es erscheint die Einrichtung wie beim ersten Mal; du legst dein Konto neu an. Konten, Geräte und Zahlen der alten Datenbank sind danach auf dem Server weg, in deiner Sicherung bleiben sie erhalten.',
         'old.step4' => '<strong>Rechner neu koppeln:</strong> Hol auf der Webseite für jeden Rechner einen Kopplungscode und koppel ihn neu. Das Plugin schickt danach alles aus seinem Archiv auf dem Rechner erneut, auch die Zahlen von früher.',
 
-        // Klartext-Fehler (ErrorCode::text)
+        // Plain-text errors (ErrorCode::text)
         'plain.not_found' => 'Nicht gefunden',
         'plain.method_not_allowed' => 'Methode nicht erlaubt',
         'plain.request_too_large' => 'Anfrage zu groß',

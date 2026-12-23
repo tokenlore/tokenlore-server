@@ -7,27 +7,27 @@ namespace Tokenlore\Stats;
 use PDO;
 use Tokenlore\Db\Database;
 
-// Quelle einer Auswertung (Alias r): die Einzelanfragen (requests) oder ihre Summen je Viertelstunde (sum_requests,
-// Summaries). Dieselbe Abfrage mit den Bausteinen dieser Klasse liefert aus beiden Quellen dieselben Zahlen, solange
-// alle Zeitgrenzen auf Viertelstunden liegen (aligned).
+// Source of an analysis (alias r): the individual requests (requests) or their totals per quarter hour (sum_requests,
+// Summaries). The same query with the building blocks of this class returns the same numbers from both sources, as long as
+// all time boundaries lie on quarter hours (aligned).
 final class Src
 {
-    /** Tabelle mit Alias r. */
+    /** Table with alias r. */
     public readonly string $from;
-    /** Zahl der Anfragen (Aggregat). */
+    /** Number of requests (aggregate). */
     public readonly string $n;
-    /** Summe der Token aller Arten (Aggregat, NULL ohne Zeilen). */
+    /** Sum of the tokens of all kinds (aggregate, NULL without rows). */
     public readonly string $tokens;
-    /** Lokaler Tag der Arbeit (JJJJ-MM-TT) je Zeile. */
+    /** Local day of work (YYYY-MM-DD) per row. */
     public readonly string $localDay;
-    /** Ortszeit der Arbeit in Unix-Sekunden je Zeile. */
+    /** Local time of work in Unix seconds per row. */
     public readonly string $localSec;
-    /** Zeitpunkt in Millisekunden je Zeile, für die Abschnitte der Zeitzone (bei den Summen der Beginn der Viertelstunde). */
+    /** Point in time in milliseconds per row, for the segments of the time zone (with the totals, the start of the quarter hour). */
     public readonly string $ms;
-    /** Erste und letzte Anfrage (Aggregat, Millisekunden). */
+    /** First and last request (aggregate, milliseconds). */
     public readonly string $first;
     public readonly string $last;
-    /** Preisklasse je Zeile (Prices::classSql). */
+    /** Price class per row (Prices::classSql). */
     public readonly string $class;
 
     private function __construct(public readonly bool $sum)
@@ -49,12 +49,12 @@ final class Src
     }
 
     /**
-     * Die Summen, wenn sie für die Nutzer $uids nutzbar sind (Summaries::usable) und der Zeitraum des Filters auf
-     * Viertelstunden liegt; sonst die Einzelanfragen. $allow false: immer die Einzelanfragen. Innerhalb der
-     * Lesetransaktion aufrufen.
+     * The totals, if they are usable for the users $uids (Summaries::usable) and the time range of the filter lies on
+     * quarter hours; otherwise the individual requests. $allow false: always the individual requests. Call within the
+     * read transaction.
      *
-     * @param array<string,mixed> $f Filter wie Stats::NO_FILTER
-     * @param list<int> $uids die Nutzer der Auswertung
+     * @param array<string,mixed> $f filter like Stats::NO_FILTER
+     * @param list<int> $uids the users of the analysis
      */
     public static function pick(PDO $pdo, array $f, bool $allow, array $uids): self
     {
@@ -67,7 +67,7 @@ final class Src
         return $allow && Summaries::usable($pdo, $uids) ? new self(true) : self::raw();
     }
 
-    /** Rechnet die Summen vor einer Auswertung weiter (Summaries::prepare), wenn $allow. */
+    /** Continues computing the totals before an analysis (Summaries::prepare), if $allow. */
     public static function prepare(Database $db, bool $allow): void
     {
         if ($allow) {
@@ -76,9 +76,9 @@ final class Src
     }
 
     /**
-     * Kennzahlen, die je Anfrage aus mehreren Werten entstehen (Alias r = requests), auch für Summaries::recompute:
-     * searches und fetches sind Aufrufe der Werkzeuge WebSearch und WebFetch plus die in usage gemeldeten des Servers;
-     * cache_1h_over ist, was cache_1h über cache_create hinaus hat (nur bei widersprüchlichen Angaben, sonst 0).
+     * Metrics that arise from several values per request (alias r = requests), also for Summaries::recompute:
+     * searches and fetches are calls of the tools WebSearch and WebFetch plus those of the server reported in usage;
+     * cache_1h_over is what cache_1h has beyond cache_create (only for contradictory values, otherwise 0).
      */
     public const PER_REQUEST = [
         'searches' => "(coalesce(r.web_search, 0) + coalesce((select t.count from request_tools t where t.message_id = r.message_id"
@@ -89,8 +89,8 @@ final class Src
     ];
 
     /**
-     * Summe einer Spalte der Einzelanfragen (input, output, cache_create, cache_read, cache_1h, cache_5m, thinking) oder
-     * einer Kennzahl aus PER_REQUEST, 0 ohne Zeilen.
+     * Sum of a column of the individual requests (input, output, cache_create, cache_read, cache_1h, cache_5m, thinking) or
+     * of a metric from PER_REQUEST, 0 without rows.
      */
     public function col(string $c): string
     {
@@ -102,7 +102,7 @@ final class Src
     }
 
     /**
-     * Bedingungen des Filters ohne die Nutzerbedingung (Alias r); Werte nur als Parameter.
+     * Conditions of the filter without the user condition (alias r); values only as parameters.
      *
      * @param array<string,mixed> $f
      * @return array{0: list<string>, 1: list<int|string>}
@@ -142,8 +142,8 @@ final class Src
     }
 
     /**
-     * Ob die Abschnitte der Zeitzone (Stats::segments: von ms, bis ms, Versatz s) auf Viertelstunden liegen; sonst
-     * rechnen die Abfragen in der Zeit des Betrachters aus den Einzelanfragen.
+     * Whether the segments of the time zone (Stats::segments: from ms, to ms, offset s) lie on quarter hours; otherwise
+     * the queries compute from the individual requests in the time of the viewer.
      *
      * @param list<array{int,int,int}> $segments
      */

@@ -6,9 +6,9 @@ namespace Tokenlore\Config;
 
 use RuntimeException;
 
-// Wo der Server seine Dateien ablegt: Installationsordner und Datenordner.
-// Der Datenordner ist standardmäßig <install>/data; eine Datei <install>/config.local.php mit
-// `return ['data_dir' => '/pfad'];` verlegt ihn (z. B. außerhalb des Webroots).
+// Where the server puts its files: install folder and data folder.
+// The data folder is <install>/data by default; a file <install>/config.local.php with
+// `return ['data_dir' => '/path'];` moves it (e.g. outside the webroot).
 final class Paths
 {
     private function __construct(
@@ -33,7 +33,7 @@ final class Paths
                     throw new RuntimeException('data_dir in config.local.php must be a non-empty path.');
                 }
                 $dir = self::trimSeparator($config['data_dir']);
-                // Relative Angaben gelten ab dem Installationsordner, nicht ab dem Arbeitsordner des Prozesses.
+                // Relative entries apply from the install folder, not from the process working folder.
                 $data = self::isAbsolute($dir) ? $dir : $install . '/' . $dir;
             }
         }
@@ -51,7 +51,7 @@ final class Paths
         return $this->dataDir;
     }
 
-    // Die eine Datenbankdatei tokenlore-*.sqlite im Datenordner; null, wenn es keine gibt.
+    // The one database file tokenlore-*.sqlite in the data folder; null if there is none.
     public function databaseFile(): ?string
     {
         if (!is_dir($this->dataDir)) {
@@ -71,8 +71,8 @@ final class Paths
         return $found === [] ? null : $this->dataDir . '/' . $found[0];
     }
 
-    // Pfad für eine neue Datenbank. Der Zufallsanteil macht den Namen unratbar, falls der
-    // Datenordner doch einmal über das Web erreichbar wäre.
+    // Path for a new database. The random part makes the name unguessable, in case the
+    // data folder ever becomes reachable over the web.
     public function newDatabaseFile(): string
     {
         return $this->dataDir . '/tokenlore-' . bin2hex(random_bytes(16)) . '.sqlite';

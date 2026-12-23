@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Tokenlore\Ingest;
 
-// Lieferung eines Plugins älter als die Mindestversion (Limits::MIN_PLUGIN_VERSION): der Handler antwortet mit 426
-// {"error":"plugin_outdated","min_plugin_version":…} (Abschnitt „Minimum version“ in protocol/doc.md).
+// Delivery of a plugin older than the minimum version (Limits::MIN_PLUGIN_VERSION): the handler answers with 426
+// {"error":"plugin_outdated","min_plugin_version":…} (section "Minimum version" in protocol/doc.md).
 final class PluginOutdated extends \RuntimeException
 {
 }

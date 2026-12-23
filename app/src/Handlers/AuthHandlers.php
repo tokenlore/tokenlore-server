@@ -18,15 +18,15 @@ use Tokenlore\Http\Router;
 use Tokenlore\Http\SessionCookie;
 use Tokenlore\Stats\Stats;
 
-// Anmeldung, Abmeldung, eigenes Konto, Passwortwechsel, eigener Benutzername, Liste der eigenen Sitzungen und ihr Widerruf (einzeln oder
-// alle anderen); Verhalten, Status
-// und Texte wie internal/httpapi/auth_handlers.go und account_handlers.go. Die Grenze je IP für Login,
-// Passwortwechsel und Namenswechsel ist limitIp('login'); eine Grenze gleichzeitiger Anmeldungen (MaxLogins) gibt es nicht.
+// Sign-in, sign-out, the user's own account, password change, change of one's own username, list of one's own sessions and their revocation (individually or
+// all others); behaviour, status
+// and texts like internal/httpapi/auth_handlers.go and account_handlers.go. The limit per IP for login,
+// password change and name change is limitIp('login'); there is no limit for simultaneous sign-ins (MaxLogins).
 final class AuthHandlers
 {
     private readonly Closure $clock;
 
-    /** @param callable(): int $clock Unix-Sekunden */
+    /** @param callable(): int $clock Unix seconds */
     private function __construct(
         private readonly Sessions $sessions,
         private readonly Users $users,
@@ -41,12 +41,12 @@ final class AuthHandlers
     }
 
     /**
-     * @param (callable(): int)|null $clock Unix-Sekunden (Standard: time()); dieselbe Uhr wie die Middleware
-     * @param Audit|null $audit Sicherheitsprotokoll (Standard: error_log)
-     * @param string|null $serverVersion Version aus VERSION (ServerVersion::read); null = unbekannt
-     * @param Stats|null $stats für data_since in /api/me; null = ohne (immer null)
-     * @param Duty|null $duty Pflicht vor allem anderen (Mailversand, bestätigte Adresse) für /api/me; null = ohne
-     *        (Tests): duty, mail_ready und mail_error sind dann null
+     * @param (callable(): int)|null $clock Unix seconds (default: time()); same clock as the middleware
+     * @param Audit|null $audit security log (default: error_log)
+     * @param string|null $serverVersion version from VERSION (ServerVersion::read); null = unknown
+     * @param Stats|null $stats for data_since in /api/me; null = without (always null)
+     * @param Duty|null $duty duty that comes before everything else (mail sending, confirmed address) for /api/me; null = without
+     *        (tests): duty, mail_ready and mail_error are then null
      */
     public static function register(
         Router $router,
@@ -60,13 +60,13 @@ final class AuthHandlers
         ?Duty $duty = null,
     ): void {
         $h = new self($sessions, $users, $clock ?? time(...), $audit ?? new Audit(), $serverVersion, $stats, $duty);
-        // /api/me und Abmelden gehen auch, solange eine Pflicht greift: Die Webseite liest daraus, welche Pflicht-Seite sie
-        // zeigt.
+        // /api/me and sign-out also work as long as a duty applies: the website reads from it which duty page it
+        // shows.
         $anyDuty = [Duty::MAIL, Duty::EMAIL];
         $router->add('POST', '/api/login', Middleware::chain($h->login(...), $mw->limitIp('login'), $mw->jsonOnly(), $mw->maxBody(4096)));
         $router->add('POST', '/api/logout', Middleware::chain($h->logout(...), $mw->requireSession(...$anyDuty), $mw->requireCsrf()));
         $router->add('GET', '/api/me', Middleware::chain($h->me(...), $mw->requireSession(...$anyDuty), $mw->requireCsrf()));
-        // Passwort ändern: Login-Grenze wie die Anmeldung (Argon2id, Fehlversuche zählen).
+        // Change password: login limit like the sign-in (Argon2id, failed attempts count).
         $router->add('POST', '/api/password', Middleware::chain(
             $h->changePassword(...),
             $mw->requireSession(),
@@ -75,7 +75,7 @@ final class AuthHandlers
             $mw->jsonOnly(),
             $mw->maxBody(4096),
         ));
-        // Eigenen Benutzernamen ändern: dieselbe Grenze, denn auch hier wird das aktuelle Passwort geprüft.
+        // Change one's own username: same limit, because here too the current password is checked.
         $router->add('POST', '/api/username', Middleware::chain(
             $h->changeUsername(...),
             $mw->requireSession(),
@@ -98,9 +98,9 @@ final class AuthHandlers
         try {
             $s = $this->sessions->login($req['username'], $req['password'], ($this->clock)(), $r->header('user-agent'));
         } catch (AuthError $e) {
-            // Nutzer-ID null: unbekannter Benutzername oder unbekannte Adresse (die Eingabe selbst wird nie protokolliert).
-            // Gesperrt nach Fehlversuchen antwortet wie falsch: Sonst verriete die Anmeldung mit Adresse, ob es zu
-            // einer Adresse ein Konto gibt. Nur das Protokoll unterscheidet (login_locked).
+            // User ID null: unknown username or unknown address (the input itself is never logged).
+            // Blocked after failed attempts answers as wrong: otherwise the sign-in with an address would reveal whether
+            // there is an account for an address. Only the log distinguishes (login_locked).
             return match ($e->reason) {
                 AuthError::LOCKED => $this->audited($r, 'login_locked', $e->uid, ErrorCode::response(401, 'login_failed')),
                 AuthError::BAD_CREDENTIALS => $this->audited($r, 'login_failed', $e->uid, ErrorCode::response(401, 'login_failed')),
@@ -134,13 +134,13 @@ final class AuthHandlers
         if ($user === null) {
             return ErrorCode::response(401, 'not_logged_in');
         }
-        // Schlüssel alphabetisch wie die Go-Antwort (map), ergänzt um Rolle und Serverversion (nur angemeldet sichtbar).
-        // team_view: ob das Konto die Team-Seite sieht (Admin immer, Mitglied mit Schalter an; Middleware liest den
-        // Schalter je Anfrage frisch). data_since: erster Tag mit Daten, für den Kalender; wer die Team-Seite sieht,
-        // bekommt ihn über alle Nutzer.
-        // duty: die Pflicht-Seite, die die Webseite vor allem anderen zeigt (Email\Duty), oder null. email: die Adresse des
-        // Kontos (address, auch vom Admin gesetzt und unbestätigt), ob bestätigt, und eine ausstehende neue (pending).
-        // mail_error: der letzte gescheiterte Versand (Hinweis „Mailversand gestört“), nur für den Admin.
+        // Keys alphabetically like the Go response (map), plus role and server version (only visible when signed in).
+        // team_view: whether the account sees the team page (admin always, member with the switch on; the middleware reads the
+        // switch freshly on every request). data_since: first day with data, for the calendar; whoever sees the team page
+        // gets it across all users.
+        // duty: the duty page that the website shows before everything else (Email\Duty), or null. email: the address of the
+        // account (address, also set by the admin and unconfirmed), whether confirmed, and a pending new one (pending).
+        // mail_error: the last failed sending (notice "Mailversand gestört"), only for the admin.
         $admin = $user['role'] === 'admin';
         $team = $admin || $r->attr('team_view') === true;
         return Response::json(200, [
@@ -158,8 +158,8 @@ final class AuthHandlers
     }
 
     /**
-     * Ein falsches aktuelles Passwort zählt wie ein Fehlversuch bei der Anmeldung; während einer Sperre
-     * wird es nicht geprüft (kein Passwort-Orakel).
+     * A wrong current password counts like a failed attempt at the sign-in; during a block
+     * it is not checked (no password oracle).
      */
     private function changePassword(Request $r): Response
     {
@@ -177,7 +177,7 @@ final class AuthHandlers
             $this->sessions->changePassword($uid, $req['current'], $req['new'], Sessions::hashToken($token), ($this->clock)());
         } catch (AuthError $e) {
             return match ($e->reason) {
-                // path "new": die Webseite zeigt den Fehler am Feld „Neues Passwort“.
+                // path "new": the website shows the error at the "Neues Passwort" field.
                 AuthError::PASSWORD_TOO_SHORT => $e->response(400, ['path' => 'new']),
                 AuthError::LOCKED => $this->audited($r, 'login_locked', $uid, ErrorCode::response(423, 'account_locked'), $way),
                 AuthError::BAD_CREDENTIALS => $this->audited($r, 'login_failed', $uid, ErrorCode::response(403, 'wrong_password'), $way),
@@ -189,8 +189,8 @@ final class AuthHandlers
     }
 
     /**
-     * Ändert den Benutzernamen des angemeldeten Kontos; fremde Namen sind nicht erreichbar (nur die eigene uid).
-     * Das aktuelle Passwort zählt wie bei changePassword. Name und alter Name kommen nie ins Sicherheitsprotokoll.
+     * Changes the username of the signed-in account; other users' names are not reachable (only one's own uid).
+     * The current password counts as in changePassword. Name and old name never go into the security log.
      */
     private function changeUsername(Request $r): Response
     {
@@ -225,8 +225,8 @@ final class AuthHandlers
     }
 
     /**
-     * Meldet eine andere eigene Sitzung ab. Die eigene laufende lehnt der Server ab (409, Abmelden geht über
-     * /api/logout); fremde und unbekannte Kennungen sehen gleich aus (404).
+     * Signs out another of the user's own sessions. The server rejects the current one (409, sign-out goes through
+     * /api/logout); other users' and unknown identifiers look the same (404).
      *
      * @param array<string,string> $params
      */

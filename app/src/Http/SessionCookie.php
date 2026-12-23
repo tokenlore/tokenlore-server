@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace Tokenlore\Http;
 
-// Name und Wert des Sitzungs-Cookies. Der Name ist __Host-tl_ plus die ersten 8 Hex-Zeichen von
-// sha256(scriptBase): __Host- erzwingt Path=/ ohne Domain, der Name trennt zwei Installationen auf
-// demselben Host. Kommt der Name in der Anfrage mehrfach vor (etwa ein untergeschobenes Cookie),
-// gilt sie als nicht angemeldet.
+// Name and value of the session cookie. The name is __Host-tl_ plus the first 8 hex characters of
+// sha256(scriptBase): __Host- enforces Path=/ without domain, the name separates two installations on
+// the same host. If the name occurs several times in the request (say a slipped-in cookie),
+// it counts as not logged in.
 final class SessionCookie
 {
     public static function name(Request $r): string
@@ -15,12 +15,12 @@ final class SessionCookie
         return '__Host-tl_' . substr(hash('sha256', $r->scriptBase), 0, 8);
     }
 
-    /** Wert des Sitzungs-Cookies; null, wenn es fehlt oder mehrfach vorkommt. Die Form prüft der Aufrufer. */
+    /** Value of the session cookie; null if it is missing or occurs several times. The caller checks the format. */
     public static function token(Request $r): ?string
     {
         $name = self::name($r);
         $found = null;
-        // Roh aus dem Header: Request::cookies behält bei doppeltem Namen nur den ersten.
+        // Raw from the header: Request::cookies keeps only the first one for a duplicate name.
         foreach (explode(';', $r->header('cookie') ?? '') as $part) {
             $eq = strpos($part, '=');
             if ($eq === false || trim(substr($part, 0, $eq)) !== $name) {
@@ -38,7 +38,7 @@ final class SessionCookie
         return $found;
     }
 
-    /** Setzt das Cookie für $maxAge Sekunden (0 löscht es). */
+    /** Sets the cookie for $maxAge seconds (0 deletes it). */
     public static function set(Response $response, Request $r, string $token, int $maxAge): Response
     {
         return $response->withCookie(self::name($r), $token, [

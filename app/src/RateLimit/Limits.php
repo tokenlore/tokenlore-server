@@ -4,64 +4,64 @@ declare(strict_types=1);
 
 namespace Tokenlore\RateLimit;
 
-// Die Grenzen der Routen, Werte wie ratelimit.Config.WithDefaults im Go-Server.
-// *_PER_* ist die Rate in Anfragen je Sekunde, *_BURST die Menge, die auf einmal durchgeht.
-// MaxLogins/LoginWait des Go-Servers (gleichzeitige Passwortprüfungen) sind keine Ratengrenzen
-// und stehen hier nicht.
+// The limits of the routes, values like ratelimit.Config.WithDefaults in the Go server.
+// *_PER_* is the rate in requests per second, *_BURST the amount that goes through at once.
+// MaxLogins/LoginWait of the Go server (concurrent password checks) are not rate limits
+// and are not listed here.
 final class Limits
 {
-    // Ingest: je Gerät und je IP (die IP-Grenze greift vor der Authentifizierung).
+    // Ingest: per device and per IP (the IP limit applies before authentication).
     public const INGEST_PER_KEY = 10.0;
     public const INGEST_PER_KEY_BURST = 20;
     public const INGEST_PER_IP = 20.0;
     public const INGEST_PER_IP_BURST = 40;
 
-    // Login und Pair: je IP 1 Versuch alle 6 s (10 je Minute), Burst 5.
+    // Login and Pair: per IP 1 attempt every 6 s (10 per minute), burst 5.
     public const LOGIN_PER_IP = 1.0 / 6.0;
     public const LOGIN_BURST = 5;
     public const PAIR_PER_IP = 1.0 / 6.0;
     public const PAIR_BURST = 5;
 
-    // Notfall-Zugang (start und finish): wie Login, aber ein eigener Topf (Bucket), damit Recovery-Spam die
-    // Anmeldung nicht sperrt und umgekehrt.
+    // Emergency access (start and finish): like Login, but its own bucket, so recovery spam does not
+    // block the login, and the other way round.
     public const RECOVERY_PER_IP = 1.0 / 6.0;
     public const RECOVERY_BURST = 5;
 
-    // Einladungslinks (prüfen und einlösen, ohne Anmeldung): wie Login, eigener Topf.
+    // Invitation links (check and redeem, without login): like Login, but its own bucket.
     public const LINK_PER_IP = 1.0 / 6.0;
     public const LINK_BURST = 5;
 
-    // „Passwort vergessen?“ (Code anfordern und einlösen, ohne Anmeldung): wie Login, eigener Topf. Dazu die Grenzen je
-    // Konto und für den Server (RESET_CODE_*, CODE_MAILS_PER_HOUR) und Codes::MAX_FAILURES je Code.
+    // "Forgot your password?" (request and redeem the code, without login): like Login, but its own bucket. Plus the limits
+    // per account and for the server (RESET_CODE_*, CODE_MAILS_PER_HOUR) and Codes::MAX_FAILURES per code.
     public const FORGOT_PER_IP = 1.0 / 6.0;
     public const FORGOT_BURST = 5;
 
-    // Abruf des öffentlichen CA-Zertifikats (ohne Anmeldung): je IP 1 alle 2 s (30 je Minute), Burst 10.
+    // Fetch of the public CA certificate (without login): per IP 1 every 2 s (30 per minute), burst 10.
     public const CA_PER_IP = 0.5;
     public const CA_BURST = 10;
 
-    // Abruf der Server-Kennung vor dem Koppeln (ohne Anmeldung): wie der CA-Abruf, eigener Topf.
+    // Fetch of the server identifier before pairing (without login): like the CA fetch, but its own bucket.
     public const INFO_PER_IP = 0.5;
     public const INFO_BURST = 10;
 
-    // Alle Sitzungsrouten je IP, vor der Sitzungsprüfung.
+    // All session routes per IP, before the session check.
     public const SESSION_PER_IP = 20.0;
     public const SESSION_BURST = 60;
 
-    // Code-Mails (Email\CodeQuota), in Sekunden und Anzahl; gezählt werden nur gelungene Versände, damit sich niemand
-    // mit falschen Mail-Angaben aussperrt. Codes zum Bestätigen einer Adresse und zum Zurücksetzen („Passwort
-    // vergessen?“, „Code neu senden“): je Konto und Zweck 1 je Minute, 5 am Tag; ein neuer Code ersetzt den alten. Für
-    // den ganzen Server höchstens 20 Code-Mails je Stunde, alle Arten zusammen.
+    // Code mails (Email\CodeQuota), in seconds and count; only successful sends are counted, so nobody
+    // locks itself out with wrong mail settings. Codes for confirming an address and for the password reset
+    // ("Forgot your password?", "Send a new code"): per account and purpose 1 per minute, 5 per day; a new code
+    // replaces the old one. For the whole server at most 20 code mails per hour, all kinds together.
     public const CONFIRM_CODE_INTERVAL = 60;
     public const CONFIRM_CODES_PER_DAY = 5;
     public const RESET_CODE_INTERVAL = 60;
     public const RESET_CODES_PER_DAY = 5;
     public const CODE_MAILS_PER_HOUR = 20;
 
-    // Rate und Burst der IPv6-/48-Sammelgrenze gegenüber der Grenze je /64 (ratelimit.AggregateFactor).
+    // Rate and burst of the IPv6 /48 aggregate limit compared to the limit per /64 (ratelimit.AggregateFactor).
     public const AGGREGATE_FACTOR = 16;
 
-    // Grenzen je Client-IP für Http\Middleware::limitIp: Name => [Rate je Sekunde, Burst].
+    // Limits per client IP for Http\Middleware::limitIp: name => [rate per second, burst].
     public const PER_IP = [
         'login' => [self::LOGIN_PER_IP, self::LOGIN_BURST],
         'pair' => [self::PAIR_PER_IP, self::PAIR_BURST],
@@ -74,7 +74,7 @@ final class Limits
         'ingest_ip' => [self::INGEST_PER_IP, self::INGEST_PER_IP_BURST],
     ];
 
-    // Rundungsspielraum: 1 / (1/6) ergibt in Gleitkomma knapp über 6.
+    // Rounding leeway: 1 / (1/6) comes out just above 6 in floating point.
     private const EPSILON = 1e-9;
 
     private function __construct()
@@ -82,8 +82,8 @@ final class Limits
     }
 
     /**
-     * Wartezeit bis zum nächsten Token in ganzen Sekunden, mindestens 1, für den Retry-After-Header
-     * der 429-Antwort (wie RetryAfter im Go-Server: aus der Rate, nicht aus dem Füllstand).
+     * Wait time until the next token in whole seconds, at least 1, for the Retry-After header
+     * of the 429 response (like RetryAfter in the Go server: from the rate, not from the fill level).
      */
     public static function retryAfter(float $perSecond): int
     {

@@ -22,22 +22,22 @@ use Tokenlore\Protocol\Limits;
 use Tokenlore\RateLimit\Limits as RateLimits;
 use Tokenlore\Stats\Summaries;
 
-// Datenannahme vom Plugin: POST /api/plugin/ingest (ingest_handler.go). Reihenfolge wie im Go-Server: Grenze je IP,
-// Geräteschlüssel, Grenze je Gerät, Content-Type, Sperre je Gerät, Rumpfgrenze, Dekodieren mit Mindestversion,
-// Prüfen samt Signatur je Zeile, Speichern.
-// Die Gleichzeitigkeits-Grenzen des Go-Servers (globale Plätze, gelesene Rümpfe) entfallen laut Design;
-// SQLite regelt die Last. Die Sperre je Gerät liegt in device_locks.
+// Data intake from the plugin: POST /api/plugin/ingest (ingest_handler.go). Order as in the Go server: limit per IP,
+// device key, limit per device, content type, lock per device, body limit, decoding with minimum version,
+// checking including the signature per line, storing.
+// The Go server's concurrency limits (global slots, bodies read) are dropped by design;
+// SQLite handles the load. The lock per device lives in device_locks.
 final class IngestHandlers
 {
-    /** Wie lange eine Sperre höchstens gilt. Nach einem Absturz läuft sie ab, statt das Gerät dauerhaft zu blockieren. */
+    /** How long a lock lasts at most. After a crash it expires instead of blocking the device permanently. */
     public const LOCK_TTL_MS = 120_000;
 
     private readonly Closure $nowMs;
     private readonly Audit $audit;
 
     /**
-     * @param (callable(): int)|null $nowMs Uhr in Millisekunden (Standard: Systemzeit)
-     * @param Audit|null $audit Sicherheitsprotokoll (Standard: error_log)
+     * @param (callable(): int)|null $nowMs clock in milliseconds (default: system time)
+     * @param Audit|null $audit security log (default: error_log)
      */
     public function __construct(
         private readonly Database $db,
@@ -51,7 +51,7 @@ final class IngestHandlers
         $this->audit = $audit ?? new Audit();
     }
 
-    /** Trägt die Route ein. */
+    /** Adds the route. */
     public static function register(Router $router, Middleware $mw, Database $db, RateLimiter $limiter, ?callable $nowMs = null, ?Audit $audit = null): void
     {
         $h = new self($db, $limiter, $nowMs, $audit);
@@ -66,7 +66,7 @@ final class IngestHandlers
         ));
     }
 
-    /** Liest den Geräteschlüssel aus "Authorization: Bearer <key>"; die Form wird vor der Datenbank geprüft. */
+    /** Reads the device key from "Authorization: Bearer <key>"; the format is checked before the database. */
     public static function bearerKey(Request $r): ?string
     {
         $h = $r->header('authorization') ?? '';
@@ -78,9 +78,9 @@ final class IngestHandlers
     }
 
     /**
-     * Prüft den Geräteschlüssel vor allem anderen; Nutzer (uid), Gerät (device) und Schlüssel-Hash (key_hash) kommen
-     * nur von hier. Gültig nur, wenn weder Schlüssel noch Gerät noch das Konto (users.disabled_at) gesperrt sind.
-     * Sonst 401 mit Grund (siehe unauthorized). Hash: rohe SHA-256-Bytes als BLOB (Devices::hashKey).
+     * Checks the device key before anything else; the user (uid), the device (device) and the key hash (key_hash) come
+     * only from here. Valid only if neither the key nor the device nor the account (users.disabled_at) is blocked.
+     * Otherwise 401 with a reason (see unauthorized). Hash: raw SHA-256 bytes as BLOB (Devices::hashKey).
      */
     private function requireDeviceKey(): Closure
     {
@@ -99,9 +99,9 @@ final class IngestHandlers
     }
 
     /**
-     * Zustand eines Schlüssels: [[uid, Gerät], ''] wenn er gilt, sonst [null, Grund]. Grund: 'unknown' (Schlüssel
-     * unbekannt), 'repaired' (Schlüssel gesperrt, weil das Gerät neu gekoppelt wurde), 'revoked' (Schlüssel oder
-     * Gerät in der Geräte-Ansicht gesperrt oder Konto gesperrt).
+     * State of a key: [[uid, device], ''] if it is valid, otherwise [null, reason]. Reason: 'unknown' (key
+     * unknown), 'repaired' (key blocked because the device was paired anew), 'revoked' (key or
+     * device blocked in the device view, or account blocked).
      *
      * @return array{0: array{0:int, 1:int}|null, 1: string}
      */
@@ -127,13 +127,13 @@ final class IngestHandlers
         return [[(int) $row[0], (int) $row[1]], ''];
     }
 
-    /** 401 beim Liefern mit Grund, laut Protokoll {"error":"unauthorized","reason":…}. */
+    /** 401 on delivery with a reason, per the protocol {"error":"unauthorized","reason":…}. */
     private static function unauthorized(string $reason): Response
     {
         return Response::json(401, ['error' => 'unauthorized', 'reason' => $reason]);
     }
 
-    /** Ratengrenze je Gerät (IngestPerKey im Go-Server); nach requireDeviceKey. */
+    /** Rate limit per device (IngestPerKey in the Go server); after requireDeviceKey. */
     private function limitDevice(): Closure
     {
         return fn(callable $next): Closure => function (Request $r, array $p) use ($next): Response {
@@ -146,9 +146,9 @@ final class IngestHandlers
     }
 
     /**
-     * Höchstens eine Lieferung je Gerät gleichzeitig. Die Sperre ist eine Zeile in device_locks mit Ablaufzeit:
-     * belegt wird sie nur, wenn keine da ist oder die vorhandene abgelaufen ist; freigegeben wird nur die eigene.
-     * Belegt: 429 mit Retry-After 5, wie MaxPerDevice im Go-Server.
+     * At most one delivery per device at a time. The lock is a row in device_locks with an expiry time:
+     * it is taken only when there is none or the existing one has expired; only your own is released.
+     * Taken: 429 with Retry-After 5, like MaxPerDevice in the Go server.
      */
     private function lockDevice(): Closure
     {
@@ -180,9 +180,9 @@ final class IngestHandlers
     }
 
     /**
-     * Nimmt ein Lieferpaket an: Schlüssel, Typ und Größe sind schon geprüft. Danach Mindestversion (426), Paketform,
-     * Signatur je Zeile gegen die Signaturschlüssel des Geräts (zuerst der am liefernden Geräteschlüssel) und
-     * Inhaltszeilen (je 400 mit Pfad), dann Speichern.
+     * Accepts a delivery batch: key, type and size are already checked. Then minimum version (426), batch shape,
+     * signature per line against the signing keys of the device (first the one of the delivering device key) and
+     * content lines (each 400 with path), then storing.
      */
     private function handle(Request $r, array $p): Response
     {
@@ -190,14 +190,14 @@ final class IngestHandlers
         $hash = (string) $r->attr('key_hash');
         try {
             $b = Decoder::decode($r->body);
-            // Über den Schlüssel, nicht über das Gerät: wurde das Gerät inzwischen zusammengelegt, gelten die Schlüssel
-            // des verbliebenen Geräts (dorthin speichert auch der Rückfall unten).
+            // Via the key, not via the device: if the device has been merged in the meantime, the keys
+            // of the remaining device apply (the fallback below also stores there).
             $keys = (new Devices($this->db))->signKeysOfKey($hash);
             $b = Decoder::validate($b, $now, $keys);
         } catch (PluginOutdated) {
             return Response::json(426, ['error' => 'plugin_outdated', 'min_plugin_version' => Limits::MIN_PLUGIN_VERSION]);
         } catch (IngestError $e) {
-            // Nur Pfad und feste Meldung, nie Inhalte aus dem Paket (auch nicht im Protokoll).
+            // Only path and a fixed message, never content from the batch (not even in the log).
             $this->audit->request($r, 'batch_rejected', (int) $r->attr('uid'), [
                 'device' => (int) $r->attr('device'), 'path' => $e->path, 'message' => $e->msg,
             ]);
@@ -211,12 +211,12 @@ final class IngestHandlers
         try {
             $res = $store->save((int) $r->attr('uid'), (int) $r->attr('device'), $b, $now, $hash);
         } catch (DeviceRevoked) {
-            // Zwischen Schlüsselprüfung und Speichern gesperrt oder neu gekoppelt; der Grund steht jetzt am Schlüssel.
+            // Blocked or paired anew between the key check and storing; the reason is now on the key.
             [$row, $reason] = $this->keyState($hash);
             if ($row === null || $row[1] === (int) $r->attr('device')) {
                 return self::unauthorized($reason === '' ? 'revoked' : $reason);
             }
-            // Der Schlüssel gilt, gehört aber inzwischen einem anderen Gerät (zusammengelegt): einmal dorthin speichern.
+            // The key is valid, but now belongs to a different device (merged): store there once.
             try {
                 $res = $store->save($row[0], $row[1], $b, $now, $hash);
             } catch (DeviceRevoked) {
@@ -224,9 +224,9 @@ final class IngestHandlers
                 return self::unauthorized($reason === '' ? 'revoked' : $reason);
             }
         }
-        // Summen der Auswertung weiterrechnen, solange sie nicht fertig sind (ohne Cron: jedes Liefern hilft mit).
+        // Keep computing the totals for the analysis while they are not finished yet (without cron: every delivery helps).
         (new Summaries($this->db))->prepare();
-        // Schlüssel sortiert wie die Go-Map.
+        // Keys sorted like the Go map.
         return Response::json(200, [
             'accounts' => $res['accounts'],
             'elsewhere_requests' => $res['elsewhere_requests'],

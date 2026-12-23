@@ -7,12 +7,12 @@ namespace Tokenlore\Util;
 use PDO;
 use PDOStatement;
 
-// Kurzform für Abfragen mit Parametern.
+// Short form for queries with parameters.
 final class Sql
 {
     /**
-     * Führt eine Abfrage mit Parametern aus; ganze Zahlen werden als Zahl gebunden (nicht als Text),
-     * damit Vergleiche und Rechnungen in SQLite ohne Umwandlung laufen.
+     * Runs a query with parameters; integers are bound as a number (not as text),
+     * so comparisons and arithmetic in SQLite work without conversion.
      *
      * @param list<int|string|null> $args
      */

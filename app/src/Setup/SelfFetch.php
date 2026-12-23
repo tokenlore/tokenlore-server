@@ -6,37 +6,37 @@ namespace Tokenlore\Setup;
 
 use Tokenlore\Http\Request;
 
-// Ein einziger, eng begrenzter HTTP-Abruf des Servers an sich selbst, für die Prüfungen der Einrichtung
-// (Ist der Datenordner von außen abrufbar? Wirken die Umschreibregeln?).
+// A single, tightly limited HTTP fetch of the server to itself, for the checks of setup
+// (is the data folder reachable from outside? do the rewrite rules work?).
 //
-// Die Adresse in der URL stammt aus dem Host-Header des Besuchers und ist damit nicht vertrauenswürdig.
-// Deshalb gilt (gegen SSRF): Verbunden wird NIE mit dem Ziel aus der URL, sondern mit der eigenen
-// Serveradresse (SERVER_ADDR und SERVER_PORT, nicht vom Client bestimmbar; Rückfall 127.0.0.1 und der
-// Standardport). Den Namen aus der URL sendet der Abruf nur als Host-Header (und bei https als SNI-Name)
-// mit, damit der richtige virtuelle Host antwortet. Es gibt keine DNS-Auflösung. Weitere Schranken:
-//  - nur http und https in der URL, kein Benutzerteil, keine Steuerzeichen;
-//  - ein Port in der URL (er geht nur in den Host-Header) muss der eigene Port, 80 oder 443 sein;
-//  - zusätzliche Header nur geprüft (kein Zeilenumbruch, Host nicht überschreibbar);
-//  - genau eine Anfrage, GET, HTTP/1.0, keine Weiterleitungen, höchstens $timeout Sekunden für alles, nur der
-//    Anfang der Antwort wird gelesen;
-//  - der Aufrufer zeigt nie Antworttext oder Fehlerursache an, nur eine Ja/Nein/Unklar-Aussage.
-// Die Verschlüsselung (tls) richtet sich nach dem Server (hört er auf https?), nicht nach der Adresse in der URL;
-// das Zertifikat wird nicht geprüft (es geht nur um „antwortet die Adresse mit der Datei“, es wird nichts Geheimes
-// gesendet, und frische Installationen haben oft noch kein gültiges). Grenze: Der Abruf trifft den Server selbst.
-// Steht davor ein Proxy, der Dateien selbst ausliefert, sieht er dessen Regeln nicht.
+// The address in the URL comes from the host header of the visitor and is therefore not trustworthy.
+// So (against SSRF): a connection is NEVER made to the target from the URL, but to the server's own
+// address (SERVER_ADDR and SERVER_PORT, not settable by the client; fallback 127.0.0.1 and the
+// default port). The name from the URL the fetch sends along only as a host header (and as SNI name with https),
+// so that the right virtual host answers. There is no DNS resolution. Further limits:
+//  - only http and https in the URL, no user part, no control characters;
+//  - a port in the URL (it only goes into the host header) must be the server's own port, 80 or 443;
+//  - extra headers only checked (no line break, host not overwritable);
+//  - exactly one request, GET, HTTP/1.0, no redirects, at most $timeout seconds for everything, only the
+//    start of the response is read;
+//  - the caller never shows response text or the cause of an error, only a yes/no/unclear statement.
+// The encryption (tls) depends on the server (does it listen on https?), not on the address in the URL;
+// the certificate is not checked (it is only about "does the address answer with the file", nothing secret is
+// sent, and fresh installations often do not have a valid one yet). Limit: the fetch hits the server itself.
+// If a proxy in front delivers the files itself, the fetch does not see the proxy's rules.
 final class SelfFetch
 {
-    /** Länge des gelesenen Anfangs der Antwort in Bytes. */
+    /** Length of the read start of the response in bytes. */
     public const HEAD_BYTES = 256;
 
-    /** User-Agent jedes Abrufs; SetupHandlers prüft bei solchen Anfragen nicht noch einmal (keine Rekursion). */
+    /** User-Agent of every fetch; SetupHandlers does not check again for such requests (no recursion). */
     public const USER_AGENT = 'tokenlore-setup';
 
     /**
-     * @param string $address eigene Serveradresse (IP); alles andere ergibt nie einen Abruf
-     * @param int $port eigener Port
-     * @param bool $tls mit TLS verbinden (der Server hört auf https)
-     * @param float $timeout Obergrenze in Sekunden für Verbindung und Antwort zusammen
+     * @param string $address the server's own address (IP); nothing else ever results in a fetch
+     * @param int $port the server's own port
+     * @param bool $tls connect with TLS (the server listens on https)
+     * @param float $timeout upper limit in seconds for connection and response together
      */
     public function __construct(
         private readonly string $address,
@@ -47,8 +47,8 @@ final class SelfFetch
     }
 
     /**
-     * Abrufer für die eigene Anfrage: SERVER_ADDR und SERVER_PORT, bei unbrauchbaren Angaben 127.0.0.1 und der
-     * Standardport (80, bei https 443). https heißt hier: der Server selbst sprach https (nicht ein Proxy davor).
+     * Fetcher for a request to the server itself: SERVER_ADDR and SERVER_PORT, with unusable details 127.0.0.1 and the
+     * default port (80, with https 443). https means here: the server itself spoke https (not a proxy in front).
      */
     public static function forRequest(Request $r): self
     {
@@ -73,13 +73,13 @@ final class SelfFetch
     }
 
     /**
-     * Ruft Pfad und Abfrage der URL bei der eigenen Serveradresse ab (Host aus der URL nur als Host-Header).
-     * null, wenn nicht abgerufen wurde oder werden durfte (ungeeignete URL, fremder Port, keine gültige eigene
-     * Adresse, Verbindungsfehler, Zeitüberschreitung, keine lesbare Antwort).
+     * Fetches path and query of the URL at the server's own address (host from the URL only as host header).
+     * null if nothing was fetched or may not be fetched (unsuitable URL, a port that is not allowed, no valid own
+     * address, connection error, timeout, no readable response).
      *
-     * @param array<string,string> $headers zusätzliche Header (etwa Authorization für die Prüfung, ob er bei PHP
-     *        ankommt); Name als Token, Wert nur druckbares ASCII, Host und die festen Header nicht überschreibbar
-     * @return array{status:int, head:string}|null Statuscode und erste Bytes des Inhalts
+     * @param array<string,string> $headers extra headers (such as Authorization for the check whether it
+     *        reaches PHP); name as a token, value only printable ASCII, host and the fixed headers not overwritable
+     * @return array{status:int, head:string}|null status code and first bytes of the content
      */
     public function __invoke(string $url, array $headers = []): ?array
     {
@@ -101,7 +101,7 @@ final class SelfFetch
         if (!in_array(strtolower($parts['scheme']), ['http', 'https'], true)) {
             return null;
         }
-        // Der Port der URL geht nur in den Host-Header; zugelassen sind der eigene Port und die Standardports.
+        // The port of the URL only goes into the host header; allowed are the server's own port and the default ports.
         if (isset($parts['port']) && !in_array($parts['port'], [$this->port, 80, 443], true)) {
             return null;
         }
@@ -130,7 +130,7 @@ final class SelfFetch
             'verify_peer' => false,
             'verify_peer_name' => false,
         ]]);
-        // @: Fehlschläge (Verbindung verweigert, Zeitüberschreitung) sind hier der Normalfall, der Rückgabewert genügt.
+        // @: failures (connection refused, timeout) are the normal case here, the return value is enough.
         $stream = @stream_socket_client($target, $errno, $errstr, $this->timeout, STREAM_CLIENT_CONNECT, $context);
         if ($stream === false) {
             return null;

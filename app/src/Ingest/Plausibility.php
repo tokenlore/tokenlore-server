@@ -6,10 +6,10 @@ namespace Tokenlore\Ingest;
 
 use Tokenlore\Db\Database;
 
-// Markiert Sitzungen mit auffällig vielen Anfragen, lehnt aber nichts ab (plausibility.go).
+// Flags sessions with noticeably many requests, but rejects nothing (plausibility.go).
 final class Plausibility
 {
-    // Standardwerte der Tabelle settings, falls dem Nutzer die Zeile fehlt.
+    // Default values of the settings table, in case the user is missing the row.
     private const DEFAULT_PER_SECOND = 50;
     private const DEFAULT_PER_MINUTE = 500;
 
@@ -18,13 +18,13 @@ final class Plausibility
     }
 
     /**
-     * Gezählt werden alle gespeicherten Anfragen der Sitzung (Subagenten tragen dieselbe session_id) je Sekunde und
-     * je Minute in UTC (ts in Millisekunden, Kalendergrenzen). Ab flag_per_second bzw. flag_per_minute des Nutzers
-     * (Zahl ≥ Grenze) wird flagged gesetzt, Grund '≥50/s' bzw. '≥500/min'; bei beiden gewinnt die Sekunde.
-     * Eine gesetzte Markierung wird nie entfernt. Fehlt die Sitzungszeile noch, wird sie ohne device_id angelegt;
-     * die Zeile eines anderen Benutzers bleibt unberührt (Store übergibt nur eigene Sitzungen).
-     * Zurück kommen alle aktuell markierten Sitzungen unter den geprüften (neu oder schon vorher), sortiert.
-     * Läuft in der Transaktion des Aufrufers (Store), öffnet selbst keine.
+     * Counted are all stored requests of the session (subagents carry the same session_id) per second and
+     * per minute in UTC (ts in milliseconds, calendar boundaries). From flag_per_second or flag_per_minute of the user
+     * (count ≥ limit) flagged is set, reason '≥50/s' or '≥500/min'; if both apply, the per-second reason wins.
+     * A set flag is never removed. If the session row is still missing, it is created without device_id;
+     * the row of another user stays untouched (Store passes only the user's own sessions).
+     * Returned are all currently flagged sessions among the checked ones (new or already there before), sorted.
+     * Runs in the caller's transaction (Store), does not open one itself.
      *
      * @param list<string> $sessionIds
      * @return list<string>
@@ -36,7 +36,7 @@ final class Plausibility
             return [];
         }
         sort($ids, SORT_STRING);
-        // Als JSON-Liste übergeben (json_each): keine Grenze für die Zahl der Platzhalter.
+        // Passed as a JSON list (json_each): no limit on the number of placeholders.
         $json = json_encode($ids, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         $pdo = $this->db->pdo();
         $st = $pdo->prepare(<<<'SQL'

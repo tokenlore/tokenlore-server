@@ -4,12 +4,12 @@ declare(strict_types=1);
 
 namespace Tokenlore\Mail;
 
-// Die geprüften Angaben aus mail.local.php (MailFile::load liest und prüft sie). Bei transport mail sind host, port,
-// encryption, username und password leer bzw. 0: mail() nutzt den Versand des Hosters.
+// The checked values from mail.local.php (MailFile::load reads and checks them). With transport mail, host, port,
+// encryption, username and password are empty or 0: mail() uses the hoster's sending.
 //
-// from ist der sichtbare Absender (Kopfzeile From); er darf eine Adresse ohne Postfach sein (etwa tokenlore-noreply@…),
-// dann kommen Antworten beim Antwortenden als Fehler zurück. bounceTo ist die Rücksendeadresse im Umschlag (MAIL FROM
-// bzw. -f): Dorthin schicken Mailserver Meldungen über nicht zustellbare Mails, sie muss ein echtes Postfach sein.
+// from is the visible sender (From header); it may be an address without a mailbox (such as tokenlore-noreply@…),
+// then replies come back to the responder as errors. bounceTo is the return address in the envelope (MAIL FROM
+// or -f): mail servers send messages about undeliverable mail there, so it must be a real mailbox.
 final class MailConfig
 {
     public const SMTP = 'smtp';
@@ -18,14 +18,14 @@ final class MailConfig
     public const STARTTLS = 'starttls';
     public const TLS = 'tls';
 
-    // Prüfwert der Angaben (fingerprint): PBKDF2 statt eines einfachen Hashes, weil das Passwort darin steckt. Wer die
-    // Datenbank erbeutet, soll ein schwaches SMTP-Passwort nicht mit wenigen Rechnern durchprobieren können. Mehr
-    // Durchläufe kosten jede Anfrage, die den Stand des Mailversands prüft (gemessen: 20 000 ≈ 4 ms). Das Salz ist je
-    // Prüfung zufällig und steht vor dem Wert: Vorberechnete Tabellen helfen nicht über mehrere erbeutete Datenbanken
-    // hinweg. Es entsteht ohne Datenbank, denn die Einrichtung prüft, bevor es eine gibt.
+    // Check value of the settings (fingerprint): PBKDF2 instead of a simple hash, because the password is in it. Whoever
+    // has captured the database should not be able to try out a weak SMTP password with a few machines. More
+    // rounds cost every request that checks the state of mail sending (measured: 20 000 ≈ 4 ms). The salt is random
+    // per check and stands in front of the value: precomputed tables do not help across several captured databases.
+    // It is created without a database, since the setup checks before there is one.
     private const FINGERPRINT_CONTEXT = 'tokenlore-mail-settings:';
     private const FINGERPRINT_ROUNDS = 20000;
-    /** Ab dieser Länge wird ein Wert in redact() auch mitten im Wort entfernt. */
+    /** From this length on, a value is removed in redact() even in the middle of a word. */
     private const REDACT_ANYWHERE = 8;
 
     public function __construct(
@@ -41,16 +41,16 @@ final class MailConfig
     }
 
     /**
-     * Prüfwert aller Angaben samt Passwort: „<Salz, 32 Hex-Zeichen>:<PBKDF2, 64 Hex-Zeichen>“. Der Server speichert
-     * ihn nach einer gelungenen Prüfung; ändert sich eine Angabe, passt er nicht mehr (matchesFingerprint), und der
-     * Versand gilt wieder als nicht geprüft.
+     * Check value of all settings including the password: "<salt, 32 hex characters>:<PBKDF2, 64 hex characters>". The server stores
+     * it after a successful check; if a setting changes, it no longer matches (matchesFingerprint), and sending
+     * counts as unchecked again.
      *
-     * Ohne bounceTo: Die Prüfung schickt kein MAIL FROM, eine neue Rücksendeadresse verlangt also keine neue Prüfung.
-     * Die übrigen Angaben gehen in derselben Form wie vor diesem Feld ein, sonst passte nach dem Update kein
-     * gespeicherter Prüfwert mehr.
+     * Without bounceTo: the check sends no MAIL FROM, so a new return address does not require a new check.
+     * The other values go in the same form as before this field, otherwise no
+     * stored check value would have matched after the update.
      *
-     * @param string|null $salt 32 Hex-Zeichen (klein); null: ein neues, zufälliges
-     * @throws \InvalidArgumentException bei ungültigem Salz
+     * @param string|null $salt 32 hex characters (lowercase); null: a new, random one
+     * @throws \InvalidArgumentException on invalid salt
      */
     public function fingerprint(?string $salt = null): string
     {
@@ -63,7 +63,7 @@ final class MailConfig
         return $salt . ':' . hash_pbkdf2('sha256', $canonical, self::FINGERPRINT_CONTEXT . $salt, self::FINGERPRINT_ROUNDS);
     }
 
-    /** Passt ein gespeicherter Prüfwert zu diesen Angaben? Ein Wert in anderer Form passt nie. */
+    /** Does a stored check value match these values? A value in a different form never matches. */
     public function matchesFingerprint(string $stored): bool
     {
         if (preg_match('/^([0-9a-f]{32}):[0-9a-f]{64}\z/', $stored, $m) !== 1) {
@@ -73,7 +73,7 @@ final class MailConfig
     }
 
     /**
-     * Was der Admin sehen darf (Art, Server, Port, Absender, Rücksendeadresse): nie Benutzer oder Passwort.
+     * What the admin may see (type, server, port, sender, return address): never user or password.
      *
      * @return array{transport:string, host:?string, port:?int, encryption:?string, from:string, bounce_to:string}
      */
@@ -91,10 +91,10 @@ final class MailConfig
     }
 
     /**
-     * Entfernt Zugangsdaten aus einem Text (Antwort des Mailservers, Fehlermeldung von PHP): Benutzer und Passwort,
-     * auch Base64-kodiert, wie sie bei AUTH über die Leitung gingen. Die Meldungen sieht nur der angemeldete Admin;
-     * Server und Adressen bleiben deshalb stehen. Werte unter REDACT_ANYWHERE Zeichen nur als ganzes Wort. Grenze: Ein
-     * kurzes Passwort, das der Server an ein Wort geklebt zitiert, bleibt stehen.
+     * Removes credentials from a text (answer of the mail server, error message from PHP): user and password,
+     * also Base64-encoded, as they went over the line during AUTH. Only the logged-in admin sees the messages;
+     * server and addresses therefore stay. Values under REDACT_ANYWHERE characters only as a whole word. Limit: a
+     * short password that the server quotes glued to a word stays.
      */
     public function redact(string $text): string
     {
@@ -108,11 +108,11 @@ final class MailConfig
         if ($this->username !== '' || $this->password !== '') {
             $secrets[] = base64_encode("\0" . $this->username . "\0" . $this->password);
         }
-        // Längste zuerst, damit kein Teil eines längeren Werts stehen bleibt.
+        // Longest first, so that no part of a longer value is left.
         usort($secrets, static fn(string $a, string $b): int => strlen($b) <=> strlen($a));
         foreach ($secrets as $secret) {
-            // Kurze Werte (etwa der Benutzer „info“) nur als ganzes Wort: sonst zerstückeln sie die Antwort
-            // („…rmation“). Grenze sind Buchstaben und Ziffern in ASCII; ohne /u, damit kaputtes UTF-8 nichts verhindert.
+            // Short values (such as the user "info") only as a whole word: otherwise they would chop up the answer
+            // ("…rmation"). ASCII letters and digits decide the word boundary; without /u, so that broken UTF-8 does not prevent the removal.
             $text = strlen($secret) >= self::REDACT_ANYWHERE
                 ? str_ireplace($secret, '…', $text)
                 : (string) preg_replace('/(?<![A-Za-z0-9])' . preg_quote($secret, '/') . '(?![A-Za-z0-9])/i', '…', $text);

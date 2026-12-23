@@ -4,11 +4,11 @@ declare(strict_types=1);
 
 namespace Tokenlore\RateLimit;
 
-// Einordnung von IP-Adressen (öffentlich oder reserviert), neben IpKey, das die Adressen normalisiert.
-// Genutzt für den Proxy-Vorschlag der Einrichtung (Setup::proxySuggested).
+// Classification of IP addresses (public or reserved), next to IpKey, which normalizes the addresses.
+// Used for the proxy suggestion of setup (Setup::proxySuggested).
 final class Network
 {
-    // Nicht öffentliche Bereiche (RFC 6890 u. a.), unabhängig von den Filter-Flags der PHP-Version.
+    // Not-public ranges (RFC 6890 and others), regardless of the filter flags of the PHP version.
     private const BLOCKED = [
         '0.0.0.0/8', '10.0.0.0/8', '100.64.0.0/10', '127.0.0.0/8', '169.254.0.0/16', '172.16.0.0/12',
         '192.0.0.0/24', '192.0.2.0/24', '192.88.99.0/24', '192.168.0.0/16', '198.18.0.0/15',
@@ -21,7 +21,7 @@ final class Network
     {
     }
 
-    /** true nur für Adressen im öffentlichen Internet; alles Unlesbare und jeder reservierte Bereich ist false. */
+    /** true only for addresses in the public internet; everything unreadable and every reserved range is false. */
     public static function isPublicAddress(string $ip): bool
     {
         $normal = IpKey::normalize($ip);

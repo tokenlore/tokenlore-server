@@ -9,11 +9,11 @@ use Tokenlore\Auth\AuthError;
 use Tokenlore\Db\Database;
 use Tokenlore\Email\Codes;
 
-// Mitgliederliste und die Änderungen, die „genau ein Admin“ berühren: Rolle übergeben und sperren. Die Datenbank
-// lässt höchstens einen Admin zu (Index users_one_admin, Umstellung 0007); dass es mindestens einer bleibt, sichert
-// dieser Code: Sperren trifft den Admin nie, und die Übergabe stuft in einer Transaktion herab und hoch. Wer gesperrt
-// wird, verliert in derselben Transaktion seine Codes per Mail (Email\Codes::drop). Entsperren macht Users; Konten
-// entstehen über Einladungen (Links).
+// Member list and the changes that touch "exactly one admin": handing over the role and blocking. The database
+// allows at most one admin (index users_one_admin, migration 0007); that at least one remains is ensured by
+// this code: blocking never affects the admin, and the handover demotes and promotes in one transaction. Whoever is
+// blocked loses their emailed codes in the same transaction (Email\Codes::drop). Unblocking is done by Users; accounts
+// are created via invitations (Links).
 final class Members
 {
     public function __construct(private readonly Database $db)
@@ -21,12 +21,12 @@ final class Members
     }
 
     /**
-     * Alle Konten für die Verwaltung, nach ID. devices zählt die nicht widerrufenen Geräte, last_seen_at ist
-     * die letzte Datenlieferung irgendeines Geräts, password_reset_at das letzte Zurücksetzen des Passworts (früher per
-     * Link vom Admin, heute per Code aus „Passwort vergessen?“).
-     * email: die Adresse des Kontos (bestätigt oder vom Admin gesetzt), email_confirmed: ob bestätigt.
-     * team_view: der gespeicherte Schalter „Team-Übersicht“ (TeamView); beim Admin ohne Wirkung.
-     * Zeiten als RFC 3339 in UTC.
+     * All accounts for management, by ID. devices counts the devices that were not revoked, last_seen_at is
+     * the last data delivery of any device, password_reset_at the last password reset (earlier via
+     * link from the admin, today via code from "Passwort vergessen?").
+     * email: the address of the account (confirmed or set by the admin), email_confirmed: whether confirmed.
+     * team_view: the stored "Team-Übersicht" switch (TeamView); has no effect for the admin.
+     * Times as RFC 3339 in UTC.
      *
      * @return list<array{id:int,username:string,role:string,disabled:bool,created_at:string,devices:int,last_seen_at:?string,password_reset_at:?string,email:?string,email_confirmed:bool,team_view:bool}>
      */
@@ -63,8 +63,8 @@ final class Members
     }
 
     /**
-     * Namensliste der Team-Seite für Mitglieder mit Team-Übersicht: alle Konten nach ID, auch gesperrte (ihre Zahlen
-     * stehen in der Summe), nur ID und Benutzername; Rolle, Sperre, Adressen und Geräte gehören nicht hinein.
+     * Name list of the team page for members with team overview: all accounts by ID, including blocked ones (their
+     * numbers are in the sum), only ID and username; role, block, addresses and devices do not belong in it.
      *
      * @return list<array{id:int,username:string}>
      */
@@ -74,17 +74,17 @@ final class Members
             $this->db->pdo()->query('select id, username from users order by id')->fetchAll());
     }
 
-    /** @return list<int> alle Konten (auch gesperrte), für die Team-Summe */
+    /** @return list<int> all accounts (including blocked ones), for the team sum */
     public function ids(): array
     {
         return array_map('intval', $this->db->pdo()->query('select id from users order by id')->fetchAll(PDO::FETCH_COLUMN));
     }
 
     /**
-     * Übergibt die Admin-Rolle von $from an $to: danach ist $to Admin und $from Mitglied, in einer Transaktion (nie
-     * null oder zwei Admins). $username muss genau der Benutzername von $to sein (Bestätigung). Die Sitzungen bleiben:
-     * die Rolle liest die Middleware bei jeder Anfrage neu.
-     * Fehler: AdminRuleError NOT_ADMIN, TARGET_IS_ADMIN, TARGET_DISABLED, NAME_MISMATCH; AuthError UNKNOWN_USER.
+     * Hands over the admin role from $from to $to: afterwards $to is admin and $from is a member, in one transaction
+     * (never zero or two admins). $username must be exactly the username of $to (confirmation). The sessions stay:
+     * the middleware reads the role fresh on every request.
+     * Errors: AdminRuleError NOT_ADMIN, TARGET_IS_ADMIN, TARGET_DISABLED, NAME_MISMATCH; AuthError UNKNOWN_USER.
      */
     public function transfer(int $from, int $to, string $username): void
     {
@@ -110,15 +110,15 @@ final class Members
             if ($target['username'] !== $username) {
                 throw new AdminRuleError(AdminRuleError::NAME_MISMATCH);
             }
-            // Erst herab, dann hoch: der Index users_one_admin prüft jede Anweisung einzeln.
+            // Demote first, then promote: the index users_one_admin checks each statement individually.
             $pdo->prepare("update users set role = 'member' where id = ?")->execute([$from]);
             $pdo->prepare("update users set role = 'admin' where id = ?")->execute([$to]);
         });
     }
 
     /**
-     * Sperrt das Konto, beendet seine Sitzungen und löscht seine Codes per Mail (Email\Codes); ein erneutes Sperren
-     * behält den ersten Zeitpunkt. Fehler: AuthError UNKNOWN_USER, AdminRuleError ADMIN_PROTECTED beim Admin.
+     * Blocks the account, ends its sessions and deletes its emailed codes (Email\Codes); blocking again
+     * keeps the first point in time. Errors: AuthError UNKNOWN_USER, AdminRuleError ADMIN_PROTECTED for the admin.
      */
     public function disable(int $id, ?int $now = null): void
     {
@@ -139,7 +139,7 @@ final class Members
         });
     }
 
-    /** Unix-Sekunden als RFC 3339 in UTC (2026-10-25T08:00:00Z). */
+    /** Unix seconds as RFC 3339 in UTC (2026-10-25T08:00:00Z). */
     public static function iso(int $sec): string
     {
         return gmdate('Y-m-d\TH:i:s\Z', $sec);

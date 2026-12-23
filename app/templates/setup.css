@@ -1,5 +1,5 @@
-/* Einrichtungsseite (app/templates/setup.php). Eigene Datei, weil die CSP keinen Inline-Stil erlaubt.
-   Hell und dunkel nach Systemeinstellung; Zustände stehen immer auch als Text, nie nur als Farbe. */
+/* Setup page (app/templates/setup.php). Separate file because the CSP does not allow inline styles.
+   Light and dark per system setting; states are always also given as text, never only as colour. */
 
 :root {
     --bg: #ffffff;
@@ -142,7 +142,7 @@ pre code {
     padding: 0;
 }
 
-/* Meldungen */
+/* Messages */
 
 .alert {
     border: 1px solid var(--line);
@@ -180,7 +180,7 @@ pre code {
     color: var(--text);
 }
 
-/* Prüfliste */
+/* Checklist */
 
 .checks {
     list-style: none;
@@ -243,7 +243,7 @@ pre code {
     color: var(--note-text);
 }
 
-/* Formular */
+/* Form */
 
 .field {
     margin: 1.25rem 0;

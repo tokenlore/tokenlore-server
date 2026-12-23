@@ -1,9 +1,9 @@
--- Liste der Web-Anmeldungen unter Einstellungen → Sicherheit → Sitzungen.
--- public_id: zufällige Kennung (32 Hex) für Liste und Einzel-Abmelden; der Token-Hash verlässt den Server nie.
--- ua_browser, ua_system: Browser und System wie „Firefox“ und „Linux“, beim Anmelden aus dem User-Agent gelesen
--- (UserAgent::describe, nur Namen aus einer festen Liste); der User-Agent selbst und die IP werden nicht gespeichert.
--- Leer: unbekannt, auch bei Sitzungen von vor dieser Umstellung.
--- last_seen_at: zuletzt aktiv (Unix-Sekunden), höchstens alle paar Minuten nachgetragen; alte Sitzungen starten mit created_at.
+-- List of web sign-ins under Settings -> Security -> Sessions.
+-- public_id: random identifier (32 hex) for the list and single sign-out; the token hash never leaves the server.
+-- ua_browser, ua_system: browser and system like "Firefox" and "Linux", read from the user agent at sign-in
+-- (UserAgent::describe, only names from a fixed list); the user agent itself and the IP are not stored.
+-- Empty: unknown, also for sessions from before this migration.
+-- last_seen_at: last active (Unix seconds), recorded at most every few minutes; old sessions start with created_at.
 alter table web_sessions add column public_id text;
 alter table web_sessions add column ua_browser text not null default '';
 alter table web_sessions add column ua_system text not null default '';

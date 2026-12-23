@@ -16,24 +16,24 @@ use Tokenlore\Setup\RecoveryBusy;
 use Tokenlore\Setup\RecoveryDenied;
 use Tokenlore\Team\Members;
 
-// Notfall-Zugang ohne Anmeldung: POST /api/recovery/start, /api/recovery/check {"code"} (Datei prüfen, verbraucht nichts)
-// und /api/recovery/finish {"code", "username", "password"}; username nimmt Benutzername oder E-Mail-Adresse
-// (siehe Setup\Recovery), die Antwort nennt das Konto: {"username", "email"} (email null ohne Adresse). Alle mit einer Grenze je IP (limitIp('recovery'): Rate wie die Anmeldung, aber ein eigener Topf, damit Recovery-Spam
-// die Anmeldung nicht sperrt und umgekehrt), die vor jeder Arbeit greift.
-// Kein CSRF-Token: es gibt keine Sitzung, und check und finish verlangen application/json (fremde Seiten können das
-// nicht ohne CORS-Vorabfrage senden); der eigentliche Nachweis ist ohnehin die Datei im Datenordner.
-// Start, bestandene Prüfung, Abschluss und Ablehnung stehen im Sicherheitsprotokoll, nie mit Code, Name oder Passwort.
+// Emergency access without login: POST /api/recovery/start, /api/recovery/check {"code"} (check the file, consumes nothing)
+// and /api/recovery/finish {"code", "username", "password"}; username takes a username or an email address
+// (see Setup\Recovery), the response names the account: {"username", "email"} (email null without an address). All with a limit per IP (limitIp('recovery'): rate like the login, but its own bucket, so that recovery spam
+// does not block the login and vice versa), which applies before any work.
+// No CSRF token: there is no session, and check and finish require application/json (other sites cannot send that
+// without a CORS preflight); the actual proof is in any case the file in the data directory.
+// Start, passed check, completion and rejection are in the security log, never with the code, name or password.
 final class RecoveryHandlers
 {
     private function __construct(private readonly Recovery $recovery, private readonly Audit $audit)
     {
     }
 
-    /** @param Audit|null $audit Sicherheitsprotokoll (Standard: error_log) */
+    /** @param Audit|null $audit security log (default: error_log) */
     public static function register(Router $router, Middleware $mw, Recovery $recovery, ?Audit $audit = null): void
     {
         $h = new self($recovery, $audit ?? new Audit());
-        // start hat keinen Rumpf (die Webseite sendet auch keinen Content-Type).
+        // start has no body (the website does not send a content type either).
         $router->add('POST', '/api/recovery/start', Middleware::chain($h->start(...), $mw->limitIp('recovery'), $mw->maxBody(4096)));
         $router->add('POST', '/api/recovery/check', Middleware::chain($h->check(...), $mw->limitIp('recovery'), $mw->jsonOnly(), $mw->maxBody(4096)));
         $router->add('POST', '/api/recovery/finish', Middleware::chain($h->finish(...), $mw->limitIp('recovery'), $mw->jsonOnly(), $mw->maxBody(4096)));
@@ -44,9 +44,9 @@ final class RecoveryHandlers
         try {
             $s = $this->recovery->start();
         } catch (RecoveryBusy $e) {
-            // Alle Plätze belegt, keiner alt genug: der Code eines Berechtigten wird nicht verdrängt. Bewusst nicht im
-            // Sicherheitsprotokoll: Ein verteilter Angreifer (der Fall hier) bestimmte sonst die Zahl der Zeilen, und die
-            // Ratengrenze je IP begrenzt nur die einzelne Adresse. Die 429-Antwort selbst zeigt den Zustand.
+            // All slots taken, none old enough: the code of an authorized person is not displaced. Deliberately not in the
+            // security log: a distributed attacker (the case here) would otherwise determine the number of lines, and the
+            // rate limit per IP only limits the single address. The 429 response itself shows the state.
             return ErrorCode::response(429, 'recovery_busy')->withHeader('Retry-After', (string) $e->retryAfter);
         }
         $this->audit->request($r, 'recovery_started', null);
@@ -91,7 +91,7 @@ final class RecoveryHandlers
             };
         }
         $this->audit->request($r, 'recovery_completed', null, ['account' => $account['id']]);
-        // Name und Adresse erst nach bestandener Dateiprüfung: wer so weit kommt, hat Zugriff auf den Datenordner.
+        // Name and address only after the file check has passed: whoever gets that far has access to the data directory.
         return Response::json(200, ['username' => $account['username'], 'email' => $account['email']]);
     }
 }

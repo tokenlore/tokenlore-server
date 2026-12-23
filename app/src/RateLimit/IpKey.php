@@ -4,27 +4,27 @@ declare(strict_types=1);
 
 namespace Tokenlore\RateLimit;
 
-// Schlüssel einer Client-IP für die Ratengrenzen (wie limitKey, aggregateKey und normalizeAddr in
-// internal/httpapi/clientip.go). Die einzige Stelle, an der IP-Adressen gekürzt werden.
+// Key of a client IP for the rate limits (like limitKey, aggregateKey and normalizeAddr in
+// internal/httpapi/clientip.go). The only place where IP addresses are shortened.
 //
-// Jede Methode normalisiert selbst, auch wenn Request::clientIp das schon getan hat: Zone (%eth0)
-// weg, IPv4-in-IPv6 (::ffff:a.b.c.d) wird IPv4 (wie Go WithZone("").Unmap()). Sonst landeten alle
-// IPv4-Adressen hinter einem Dual-Stack-Socket im selben „/64“ (::/64).
+// Every method normalizes on its own, even if Request::clientIp already did: zone (%eth0)
+// off, IPv4-in-IPv6 (::ffff:a.b.c.d) becomes IPv4 (like Go WithZone("").Unmap()). Otherwise all
+// IPv4 addresses behind a dual-stack socket would land in the same "/64" (::/64).
 final class IpKey
 {
     private function __construct()
     {
     }
 
-    // Normalform der Adresse (auch für Request::clientIp); null für Unlesbares.
+    // Normal form of the address (also for Request::clientIp); null for unreadable.
     public static function normalize(string $ip): ?string
     {
         $packed = self::pack($ip);
         return $packed === null ? null : self::text($packed);
     }
 
-    // Schlüssel je IP: IPv4 voll, IPv6 auf das /64-Präfix gekürzt (Rotation im eigenen Präfix bringt
-    // nichts), z. B. "2001:db8:1:2::/64". Unlesbares bleibt unverändert.
+    // Key per IP: IPv4 in full, IPv6 shortened to the /64 prefix (rotation in your own prefix brings
+    // nothing), e.g. "2001:db8:1:2::/64". Unreadable stays as it is.
     public static function perIp(string $ip): string
     {
         $packed = self::pack($ip);
@@ -34,14 +34,14 @@ final class IpKey
         return strlen($packed) === 16 ? self::prefix($packed, 64) : self::text($packed);
     }
 
-    // Schlüssel der Sammelgrenze: das /48-Präfix einer IPv6-Adresse; IPv4 hat keine zweite Stufe (null).
+    // Key of the aggregate limit: the /48 prefix of an IPv6 address; IPv4 has no second level (null).
     public static function aggregate(string $ip): ?string
     {
         $packed = self::pack($ip);
         return $packed !== null && strlen($packed) === 16 ? self::prefix($packed, 48) : null;
     }
 
-    // Binärform (4 oder 16 Bytes) ohne Zone, IPv4-in-IPv6 als IPv4; null für Unlesbares.
+    // Binary form (4 or 16 bytes) without zone, IPv4-in-IPv6 as IPv4; null for unreadable.
     private static function pack(string $ip): ?string
     {
         $ip = explode('%', $ip, 2)[0];

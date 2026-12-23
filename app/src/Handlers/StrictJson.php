@@ -6,24 +6,24 @@ namespace Tokenlore\Handlers;
 
 use stdClass;
 
-// Strenges Lesen eines JSON-Rumpfs wie decodeStrict im Go-Server (encoding/json mit DisallowUnknownFields):
-// genau ein Objekt, nur bekannte Felder mit dem erwarteten Typ, kein Inhalt danach. Der einzige Leser
-// dieser Art; alle Handler nutzen ihn.
+// Strict reading of a JSON body like decodeStrict in the Go server (encoding/json with DisallowUnknownFields):
+// exactly one object, only known fields with the expected type, no content after it. The only reader
+// of this kind; all handlers use it.
 final class StrictJson
 {
     /**
-     * Liest genau ein JSON-Objekt. Feldnamen ohne Beachtung der Schreibung (wie Go), null und fehlende
-     * Felder bleiben weg, `null` als Rumpf ist ein leeres Objekt. Ungültiges UTF-8 wird wie in Go durch
-     * U+FFFD ersetzt. Fehler: 'syntax' (kein JSON oder überzähliger Inhalt), 'unknown' (unbekanntes Feld)
-     * oder 'type' (falscher Typ; $field ist das Feld oder '' für den ganzen Rumpf); der erste Fehler zählt.
+     * Reads exactly one JSON object. Field names are case-insensitive (like Go), null and missing
+     * fields are left out, `null` as the body is an empty object. Invalid UTF-8 is replaced, as in Go, by
+     * U+FFFD. Errors: 'syntax' (no JSON or surplus content), 'unknown' (unknown field)
+     * or 'type' (wrong type; $field is the field or '' for the whole body); the first error counts.
      *
-     * @param array<string,string> $spec Feld => 'string' | 'int' | 'bool' | 'string[]' (JSON-Liste nur aus Texten)
-     * @return array{0: array<string,mixed>|null, 1: ?string, 2: string} Werte, Fehlerart, Feld
+     * @param array<string,string> $spec field => 'string' | 'int' | 'bool' | 'string[]' (JSON list of text only)
+     * @return array{0: array<string,mixed>|null, 1: ?string, 2: string} values, error kind, field
      */
     public static function decode(string $body, array $spec): array
     {
         try {
-            // Ohne JSON_BIGINT_AS_STRING: zu große Zahlen werden float und damit ein Typfehler (wie Go), nie Text.
+            // Without JSON_BIGINT_AS_STRING: numbers that are too large become float and thus a type error (like Go), never text.
             $v = json_decode($body, false, 512, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE);
         } catch (\JsonException) {
             return [null, 'syntax', ''];
@@ -66,7 +66,7 @@ final class StrictJson
     }
 
     /**
-     * Kurzform für Rümpfe nur aus Text: liefert alle $fields (fehlend oder null: ''); null bei jedem Formfehler.
+     * Short form for bodies of text only: returns all $fields (missing or null: ''); null on any format error.
      *
      * @param list<string> $fields
      * @return array<string,string>|null

@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-// Seite bei einer Datenbank vom Stand vor dem Plugin-Archiv (siehe Handlers\OldDatabaseHandlers). Schlichtes HTML mit
-// setup.css, ohne Skript und ohne Inline-Stil (CSP). Alle Werte laufen durch $e(), die Texte (festes HTML) kommen aus
-// Http\PageText. Verfügbar ist nur $v.
+// Page for a database from before the plugin archive (see Handlers\OldDatabaseHandlers). Plain HTML with
+// setup.css, without script and without inline style (CSP). All values go through $e(), the texts (fixed HTML) come
+// from Http\PageText. Only $v is available.
 
 /** @var array<string,mixed> $v */
 

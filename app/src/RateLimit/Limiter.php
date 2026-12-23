@@ -8,43 +8,43 @@ use Closure;
 use Tokenlore\Db\Database;
 use Tokenlore\Http\RateLimiter;
 
-// Token-Bucket je Schlüssel in der Tabelle rate_limits (bucket, tokens, updated_ms), damit die
-// Grenzen über PHP-Anfragen hinweg gelten. Rate und Burst gibt der Aufrufer je Anfrage mit
-// (Werte siehe Limits); die Tabelle hält nur den Füllstand. Die Grenzen je Client-IP (mit der
-// IPv6-Kürzung aus IpKey) setzt Http\Middleware::limitIp darauf.
+// Token bucket per key in the rate_limits table (bucket, tokens, updated_ms), so the
+// limits hold across PHP requests. The caller passes rate and burst with each request
+// (see Limits for the values); the table only holds the fill level. The limits per client IP (with the
+// IPv6 shortening from IpKey) are put on top of that by Http\Middleware::limitIp.
 final class Limiter implements RateLimiter
 {
-    // So lange ungenutzte Einträge werden entfernt (ratelimit.IdleTTL).
+    // Unused entries are removed after this long (ratelimit.IdleTTL).
     public const IDLE_TTL_MS = 600_000;
 
-    // allow() räumt bei jedem SWEEP_ONE_IN-ten Aufruf im Mittel auf (1 %).
+    // allow() cleans up on average on every SWEEP_ONE_IN-th call (1 %).
     private const SWEEP_ONE_IN = 100;
 
-    // Höchstzahl der Einträge (ratelimit.MaxEntries); sweep() löscht darüber die ältesten.
+    // Maximum number of entries (ratelimit.MaxEntries); sweep() deletes the oldest beyond that.
     public const MAX_ENTRIES = 100_000;
 
-    // Längere Schlüssel landen nur als Hash in der Tabelle (beliebig lange Schlüssel blähen sie sonst auf).
+    // Longer keys end up in the table only as a hash (otherwise arbitrarily long keys would bloat it).
     private const MAX_KEY_LENGTH = 64;
 
-    // Rundungsspielraum: 6000 ms bei 1/6 je s ergeben in Gleitkomma knapp unter 1 Token.
+    // Rounding leeway: 6000 ms at 1/6 per s come out just under 1 token in floating point.
     private const EPSILON = 1e-9;
 
-    // Füllstand eines vorhandenen Buckets zum Zeitpunkt :now, höchstens :burst.
+    // Fill level of an existing bucket at the point in time :now, at most :burst.
     private const REFILLED = 'min(:burst, tokens + max(0, :now - updated_ms) * cast(:per_ms as real))';
 
-    // Bucket ist zum Zeitpunkt :now wieder voll (mit der gespeicherten Rate); Löschen ändert dann nichts.
-    // Überlauf-Buckets sind ausgenommen: sie werden nie verdrängt.
+    // The bucket is full again at the point in time :now (with the stored rate); deleting then changes nothing.
+    // Overflow buckets are exempt: they are never displaced.
     private const FULL = "(tokens + max(0, :now - updated_ms) * per_ms >= burst - " . self::EPSILON
         . " and bucket not like '" . self::OVERFLOW_PREFIX . "%')";
 
-    // Präfix der Überlauf-Buckets je Route (siehe allow()).
+    // Prefix of the overflow buckets per route (see allow()).
     private const OVERFLOW_PREFIX = 'overflow:';
 
     private readonly Closure $nowMs;
 
     /**
-     * @param callable():int $nowMs Uhr in Millisekunden (in Tests steuerbar)
-     * @param int $maxEntries Höchstzahl der Einträge (in Tests klein)
+     * @param callable():int $nowMs clock in milliseconds (controllable in tests)
+     * @param int $maxEntries maximum number of entries (small in tests)
      */
     public function __construct(
         private readonly Database $db,
@@ -55,15 +55,15 @@ final class Limiter implements RateLimiter
     }
 
     /**
-     * Verbraucht ein Token des Buckets, wenn eines da ist. Der Bucket füllt sich mit $perSecond je
-     * Sekunde bis höchstens $burst; ein neuer Bucket startet voll. Eine abgelehnte Anfrage schreibt
-     * nichts, verschiebt also den Nachschub nicht. Rate und Burst stehen mit in der Zeile, damit
-     * sweep() erkennt, welche Buckets wieder voll sind.
+     * Uses a token of the bucket if one is there. The bucket fills with $perSecond per
+     * second up to at most $burst; a new bucket starts full. A rejected request writes
+     * nothing, so it does not push back the refills. Rate and burst are in the row as well, so that
+     * sweep() can tell which buckets are full again.
      *
-     * Ist die Tabelle voll (maxEntries) und lässt sich kein voller Bucket verdrängen, bekommen neue
-     * Schlüssel keine eigene Zeile, sondern teilen sich den Überlauf-Bucket ihrer Route. Erschöpfte
-     * Buckets werden nie gelöscht: Sonst könnte ein Angreifer seinen eigenen mit einer Flut neuer
-     * Schlüssel verdrängen.
+     * If the table is full (maxEntries) and no full bucket can be displaced, new
+     * keys do not get a row of their own, but share the overflow bucket of their route. Exhausted
+     * buckets are never deleted: otherwise an attacker could displace their own with a flood of new
+     * keys.
      */
     public function allow(string $bucket, float $perSecond, int $burst): bool
     {
@@ -77,7 +77,7 @@ final class Limiter implements RateLimiter
             $this->sweep();
         }
 
-        // Vorhandener Bucket: nachfüllen und verbrauchen, wenn ein Token da ist.
+        // Existing bucket: refill and use, if a token is there.
         $pdo = $this->db->pdo();
         $st = $pdo->prepare(
             'update rate_limits set tokens = max(0.0, ' . self::REFILLED . ' - 1), updated_ms = :now,'
@@ -92,17 +92,17 @@ final class Limiter implements RateLimiter
         $st = $pdo->prepare('select 1 from rate_limits where bucket = ?');
         $st->execute([self::storageKey($bucket)]);
         if ($st->fetchColumn() !== false) {
-            return false; // vorhanden, aber leer
+            return false; // present, but empty
         }
 
-        // Neuer Bucket: Zählen, Verdrängen und Anlegen unter der Schreibsperre, damit das Maximum auch
-        // bei gleichzeitigen Anfragen hält. Läuft schon eine Transaktion, gilt deren Sperre.
+        // New bucket: count, displace and create under the write lock, so the maximum also
+        // holds with concurrent requests. If a transaction is already running, its lock applies.
         $create = function () use ($bucket, $perSecond, $burst): bool {
             $excess = $this->count() - $this->maxEntries + 1;
             if ($excess > 0 && $this->evictFull($excess) < $excess) {
-                // Kein Platz: alle neuen Schlüssel der Route teilen sich den Überlauf-Bucket mit
-                // AGGREGATE_FACTOR-facher Rate und Burst. Er wird nie verdrängt; der eigene (vielleicht
-                // erschöpfte) Bucket lässt sich so nicht zurücksetzen, und nicht alle sind ausgesperrt.
+                // No room: all new keys of the route share the overflow bucket with
+                // AGGREGATE_FACTOR times the rate and burst. It is never displaced; your own (maybe
+                // exhausted) bucket cannot be reset that way, and not everyone is locked out.
                 return $this->upsert(
                     self::OVERFLOW_PREFIX . self::route($bucket),
                     $perSecond * Limits::AGGREGATE_FACTOR,
@@ -114,7 +114,7 @@ final class Limiter implements RateLimiter
         return $this->db->inTransaction() ? $create() : (bool) $this->db->tx($create);
     }
 
-    // Legt den Bucket an (voll, ein Token verbraucht) oder verbraucht wie oben, falls es ihn schon gibt.
+    // Creates the bucket (full, one token used) or uses one as above, if it already exists.
     private function upsert(string $bucket, float $perSecond, int $burst): bool
     {
         $st = $this->db->pdo()->prepare(
@@ -129,10 +129,10 @@ final class Limiter implements RateLimiter
         return $st->rowCount() === 1;
     }
 
-    // Route eines Schlüssels für den Überlauf: Schlüssel haben die Form <art>:<route>:<subjekt>
-    // (z. B. "ip:login:192.0.2.7", das Subjekt darf Doppelpunkte enthalten) oder <route>:<subjekt>
-    // (z. B. "ingest-key:7"); ohne Doppelpunkt ist die Route leer. So bleibt die Zahl der
-    // Überlauf-Buckets klein.
+    // Route of a key for the overflow: keys have the form <kind>:<route>:<subject>
+    // (e.g. "ip:login:192.0.2.7", the subject may contain colons) or <route>:<subject>
+    // (e.g. "ingest-key:7"); without a colon the route is empty. This keeps the number of
+    // overflow buckets small.
     private static function route(string $bucket): string
     {
         $parts = explode(':', $bucket, 3);
@@ -144,8 +144,8 @@ final class Limiter implements RateLimiter
     }
 
     /**
-     * Wie allow(), aber ohne Verbrauch und ohne zu schreiben: true, wenn der Bucket gerade ein Token
-     * hat. Ein unbekannter Bucket gilt als voll.
+     * Like allow(), but without using a token and without writing: true if the bucket currently has a
+     * token. An unknown bucket counts as full.
      */
     public function peek(string $bucket, float $perSecond, int $burst): bool
     {
@@ -170,26 +170,26 @@ final class Limiter implements RateLimiter
         $st->bindValue(':per_ms', max(0.0, $perSecond) / 1000.0);
     }
 
-    // Schlüssel, wie er in der Tabelle steht: bis MAX_KEY_LENGTH Zeichen unverändert, länger als
-    // "sha256:<hex>". Ein kurzer Schlüssel kann so nie wie ein Hash aussehen (der ist 71 Zeichen lang).
+    // Key as it is stored in the table: up to MAX_KEY_LENGTH characters unchanged, longer as
+    // "sha256:<hex>". A short key can thus never look like a hash (that one is 71 characters long).
     private static function storageKey(string $bucket): string
     {
         return strlen($bucket) > self::MAX_KEY_LENGTH ? 'sha256:' . hash('sha256', $bucket) : $bucket;
     }
 
     /**
-     * Wartezeit für Retry-After, siehe Limits::retryAfter. $bucket ist unbenutzt und nur der Signatur
-     * wegen da.
+     * Wait time for Retry-After, see Limits::retryAfter. $bucket is unused and only there
+     * because of the signature.
      */
     public function retryAfter(string $bucket, float $perSecond): int
     {
         return Limits::retryAfter($perSecond);
     }
 
-    // Löscht Einträge, die seit IDLE_TTL_MS nicht mehr beschrieben wurden und wieder voll sind; ein
-    // neuer Eintrag ändert dann nichts. Sind danach noch mehr als maxEntries übrig, gehen weitere volle
-    // Buckets, die am längsten ungenutzten zuerst (wie MaxEntries im Go-Server, dort mit Stichprobe).
-    // Erschöpfte Buckets löscht sweep() nie: das höbe eine Sperre auf (fail open).
+    // Deletes entries that have not been written to for IDLE_TTL_MS and are full again; a
+    // new entry then changes nothing. If more than maxEntries are left afterwards, further full
+    // buckets go, the longest unused first (like MaxEntries in the Go server, there with a sample).
+    // sweep() never deletes exhausted buckets: that would lift a block (fail open).
     public function sweep(): void
     {
         $pdo = $this->db->pdo();
@@ -210,7 +210,7 @@ final class Limiter implements RateLimiter
         return (int) $this->db->pdo()->query('select count(*) from rate_limits')->fetchColumn();
     }
 
-    // Löscht bis zu $limit wieder volle Buckets, die am längsten ungenutzten zuerst; liefert die Anzahl.
+    // Deletes up to $limit buckets that are full again, the longest unused first; returns the count.
     private function evictFull(int $limit): int
     {
         $st = $this->db->pdo()->prepare(

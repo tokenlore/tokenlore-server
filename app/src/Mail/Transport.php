@@ -4,16 +4,16 @@ declare(strict_types=1);
 
 namespace Tokenlore\Mail;
 
-// Ein Versandweg: SMTP (SmtpTransport) oder die PHP-Funktion mail() (PhpMailTransport). Tests setzen einen eigenen
-// ein (Mailer nimmt eine Fabrik), damit sie Mails mitlesen oder Fehler vortäuschen können.
+// One delivery path: SMTP (SmtpTransport) or the PHP function mail() (PhpMailTransport). Tests set their own
+// (Mailer takes a factory), so they can inspect mails or fake errors.
 interface Transport
 {
-    /** @throws MailError wenn die Mail nicht angenommen wurde */
+    /** @throws MailError when the mail was not accepted */
     public function send(Message $message): void;
 
     /**
-     * Prüft ohne Versand, ob es klappen würde: bei SMTP Verbindung, Verschlüsselung und Anmeldung, bei mail(), ob es
-     * die Funktion gibt.
+     * Checks without sending whether it would work: for SMTP, connection, encryption and login; for mail(), whether the
+     * function exists.
      *
      * @throws MailError
      */

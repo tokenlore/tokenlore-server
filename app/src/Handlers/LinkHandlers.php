@@ -16,22 +16,22 @@ use Tokenlore\Http\SessionCookie;
 use Tokenlore\Team\LinkError;
 use Tokenlore\Team\Links;
 
-// Seite einer Einladung, ohne Anmeldung (Team\Links):
-//   POST /api/link         {"token"}                        → 200 {"email"}: die eingeladene Adresse
-//   POST /api/link/redeem  {"token", "username", "password"} → 204 mit Sitzungs-Cookie (angemeldet, Adresse bestätigt)
-// Das Token steht nur im Rumpf, nie in Pfad oder Abfrage, damit es nicht in Server-Logs landet (die Webseite trägt es
-// im Fragment #/link/<token>, das der Browser nicht sendet). Jeder ungültige oder unbekannte Link: 404 mit derselben
-// Meldung; hängt die Adresse inzwischen an einem Konto: 409 invite_email_taken, die Einladung gilt danach nicht mehr.
-// Beide Routen haben eine eigene Grenze je IP (limitIp('link'), Rate wie die Anmeldung).
-// Kein CSRF-Token: es gibt keine Sitzung, und beide verlangen application/json (fremde Seiten können das nicht ohne
-// CORS-Vorabfrage senden). Ins Sicherheitsprotokoll kommen nur IDs, nie Token, Adresse, Name oder Passwort.
+// Page for an invitation, without login (Team\Links):
+//   POST /api/link         {"token"}                        → 200 {"email"}: the invited address
+//   POST /api/link/redeem  {"token", "username", "password"} → 204 with session cookie (logged in, address confirmed)
+// The token is only in the body, never in the path or the query, so that it does not end up in server logs (the website carries it
+// in the fragment #/link/<token>, which the browser does not send). Every invalid or unknown link: 404 with the same
+// message; if the address now belongs to an account: 409 invite_email_taken, the invitation is no longer valid afterwards.
+// Both routes have their own limit per IP (limitIp('link'), rate like the login).
+// No CSRF token: there is no session, and both require application/json (other sites cannot send that without a
+// CORS preflight). Only IDs go into the security log, never tokens, addresses, names or passwords.
 final class LinkHandlers
 {
     private function __construct(private readonly Links $links, private readonly Audit $audit)
     {
     }
 
-    /** @param Audit|null $audit Sicherheitsprotokoll (Standard: error_log) */
+    /** @param Audit|null $audit security log (default: error_log) */
     public static function register(Router $router, Middleware $mw, Links $links, ?Audit $audit = null): void
     {
         $h = new self($links, $audit ?? new Audit());

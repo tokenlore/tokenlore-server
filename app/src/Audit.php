@@ -8,16 +8,16 @@ use Closure;
 use LogicException;
 use Tokenlore\Http\Request;
 
-// Sicherheitsereignisse ins Protokoll (wie internal/audit im Go-Server): je Ereignis eine Zeile
-// „security {JSON}“ mit Ereignisname, Nutzer-ID (0: unbekannt), IP und Objekt-IDs. Nie Passwörter,
-// Codes, Schlüssel, Token, Namen oder rohe Eingaben; Felder mit verräterischem Namen werden abgewiesen.
+// Security events to the log (like internal/audit on the Go server): one line per event
+// "security {JSON}" with event name, user ID (0: unknown), IP and object IDs. Never passwords,
+// codes, keys, tokens, names or raw input; fields with a telling name are rejected.
 final class Audit
 {
     private const SECRET_FIELD = '/pass|pw|code|key|token|secret|csrf/i';
 
     private readonly Closure $log;
 
-    /** @param (callable(string): void)|null $log Ziel der Zeilen (Standard: error_log) */
+    /** @param (callable(string): void)|null $log destination of the lines (default: error_log) */
     public function __construct(?callable $log = null)
     {
         $this->log = $log === null ? static function (string $line): void {
@@ -25,7 +25,7 @@ final class Audit
         } : Closure::fromCallable($log);
     }
 
-    /** @param array<string,int|string> $fields Objekt-IDs, Anzahlen, Wege – nichts Geheimes */
+    /** @param array<string,int|string> $fields object IDs, counts, ways (via) – nothing secret */
     public function event(string $name, ?int $uid, array $fields = []): void
     {
         foreach (array_keys($fields) as $key) {
@@ -33,14 +33,14 @@ final class Audit
                 throw new LogicException('Field not allowed in the security log: ' . $key);
             }
         }
-        // JSON maskiert Zeilenumbrüche: ein Ereignis bleibt eine Zeile.
+        // JSON escapes line breaks: one event stays one line.
         ($this->log)('security ' . json_encode(['event' => $name, 'user' => $uid ?? 0] + $fields,
             JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR));
     }
 
     /**
-     * Ereignis einer HTTP-Anfrage mit Client-IP. Die IP legt die Middleware ab (limitIp, requireSession; mit
-     * derselben Proxy-Regel wie die Ratengrenze), sonst gilt REMOTE_ADDR.
+     * Event of an HTTP request with client IP. The middleware sets the IP (limitIp, requireSession; with
+     * the same proxy rule as the rate limit), otherwise REMOTE_ADDR applies.
      *
      * @param array<string,int|string> $fields
      */

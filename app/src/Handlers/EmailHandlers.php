@@ -23,15 +23,15 @@ use Tokenlore\Http\Router;
 use Tokenlore\Mail\MailText;
 use Tokenlore\Util\Time;
 
-// E-Mail-Adressen der Konten (Email\Addresses):
-//   POST /api/email                     {"email", "password", "lang"} → 200 {"pending", "expires_at"}: Code an die neue Adresse
-//   POST /api/email/confirm             {"code", "lang"}              → 200 {"email"}: ausstehende Adresse bestätigen
-//   PUT  /api/admin/users/{id}/email    {"email", "lang"}             → 204: Admin setzt die Adresse eines Mitglieds
-// Die eigenen beiden sind die Endpunkte der Pflicht-Seite „Deine E-Mail-Adresse“ und gehen deshalb auch, solange das
-// Konto keine bestätigte Adresse hat (Email\Duty::EMAIL). Das aktuelle Passwort verlangt POST /api/email nur, wenn das
-// Konto schon eine bestätigte Adresse hat (Einstellungen → Sicherheit); es zählt wie bei der Anmeldung, deshalb die
-// Grenze limitIp('login') wie beim Passwortwechsel. lang: Sprache der Mails (de, en); fehlt sie, PageText::lang.
-// Ins Sicherheitsprotokoll kommen nur IDs, nie Adressen oder Codes.
+// Email addresses of the accounts (Email\Addresses):
+//   POST /api/email                     {"email", "password", "lang"} → 200 {"pending", "expires_at"}: code to the new address
+//   POST /api/email/confirm             {"code", "lang"}              → 200 {"email"}: confirm the pending address
+//   PUT  /api/admin/users/{id}/email    {"email", "lang"}             → 204: admin sets the address of a member
+// The two for one's own address are the endpoints of the duty page "Your email address" and therefore also work
+// while the account has no confirmed address (Email\Duty::EMAIL). POST /api/email asks for the current password only when
+// the account already has a confirmed address (Settings → Security); it counts like at login, hence the limitIp('login')
+// limit as when changing the password. lang: language of the mails (de, en); if missing, PageText::lang.
+// Only IDs go into the security log, never addresses or codes.
 final class EmailHandlers
 {
     private const MAX_BODY = 4096;
@@ -51,8 +51,8 @@ final class EmailHandlers
     }
 
     /**
-     * @param (callable(): int)|null $clock Unix-Sekunden (Standard: time()); dieselbe Uhr wie Addresses und die Middleware
-     * @param Audit|null $audit Sicherheitsprotokoll (Standard: error_log)
+     * @param (callable(): int)|null $clock Unix seconds (default: time()); the same clock as Addresses and the middleware
+     * @param Audit|null $audit security log (default: error_log)
      */
     public static function register(
         Router $router,
@@ -73,11 +73,11 @@ final class EmailHandlers
     }
 
     /**
-     * Code an die neue eigene Adresse. Reihenfolge: Form der Adresse (400, ohne Passwortprüfung), dann das Passwort, wenn
-     * schon eine Adresse bestätigt ist (403/423 wie beim Passwortwechsel), dann unverändert (400), dann die Grenzen (429
-     * mit retry_after). Die Mail geht erst nach der Antwort raus (R4); ein gescheiterter Versand steht nur im Hinweis
-     * „Mailversand gestört“ und im Sicherheitsprotokoll. Eine an ein anderes Konto vergebene Adresse bekommt dieselbe
-     * Antwort 200 wie eine freie, gleich schnell, nur ohne Code und Mail (I5).
+     * Code to the user's own new address. Order: form of the address (400, without checking the password), then the password, if
+     * an address is already confirmed (403/423 as when changing the password), then unchanged (400), then the limits (429
+     * with retry_after). The mail only goes out after the response (R4); a failed delivery appears only in the notice
+     * "Sending mail is failing" and in the security log. An address already assigned to another account gets the same
+     * response 200 as a free one, just as fast, but without code and mail (I5).
      */
     private function request(Request $r): Response
     {
@@ -105,7 +105,7 @@ final class EmailHandlers
         } catch (CodeLimit $e) {
             return self::codeLimit($e);
         }
-        // Vergebene Adresse (I5): dieselbe Antwort, nur das Protokoll sagt, dass kein Code rausging.
+        // Address already taken (I5): same response, only the log says that no code went out.
         $this->audit->request($r, $pending['issued'] ? 'email_code_sent' : 'email_code_withheld', $uid);
         $send = $pending['send'];
         $audit = $this->audit;
@@ -118,7 +118,7 @@ final class EmailHandlers
             });
     }
 
-    /** Bestätigt die ausstehende Adresse; falscher oder abgelaufener Code: 400 email_code_wrong, ohne Zahl der Versuche. */
+    /** Confirms the pending address; wrong or expired code: 400 email_code_wrong, without the number of attempts. */
     private function confirm(Request $r): Response
     {
         $req = StrictJson::strings($r->body, ['code', 'lang']);
@@ -139,7 +139,7 @@ final class EmailHandlers
         return Response::json(200, ['email' => $address]);
     }
 
-    /** Der Admin setzt die Adresse des Mitglieds {id}: 204; 404 unbekannt, 409 vergeben oder für den Admin selbst. */
+    /** The admin sets the address of member {id}: 204; 404 unknown, 409 already taken or for the admin themself. */
     private function setForMember(Request $r, array $p): Response
     {
         $raw = $p['id'] ?? '';
@@ -165,7 +165,7 @@ final class EmailHandlers
         return Response::empty();
     }
 
-    /** Sprache aus dem Rumpf; leer: nach der Anfrage (PageText::lang); unbekannt: null (400). */
+    /** Language from the body; empty: from the request (PageText::lang); unknown: null (400). */
     private static function lang(Request $r, string $field): ?string
     {
         if ($field === '') {

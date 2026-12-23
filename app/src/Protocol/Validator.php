@@ -4,16 +4,16 @@ declare(strict_types=1);
 
 namespace Tokenlore\Protocol;
 
-// Prüft Plugin-Daten wie https://github.com/tokenlore/tokenlore/blob/main/protocol/validate.go: gleiche Regeln, Grenzen und Fehlertexte.
-// Eingaben sind dekodierte JSON-Arrays (json_decode(..., true)). Rückgabe: null = gültig, sonst der Fehlertext.
-// Ausnahme: die signierten Inhaltszeilen (requestLine, errorLine, dayLine) kommen als stdClass und liefern [Pfad, Meldung].
+// Checks plugin data like https://github.com/tokenlore/tokenlore/blob/main/protocol/validate.go: same rules, limits and error texts.
+// Input is decoded JSON arrays (json_decode(..., true)). Return: null = valid, otherwise the error text.
+// Exception: the signed content lines (requestLine, errorLine, dayLine) come as stdClass and return [path, message].
 //
-// Go erzwingt Typen schon beim Dekodieren in seine Strukturen; PHP tut das nicht. Diese Prüfung steht deshalb
-// vor den Wertregeln und meldet "<feld>: falscher Typ oder Zahl außerhalb des Bereichs", den Text des Go-Dekodierers
-// (internal/ingest/decode.go) mit dem Feldnamen davor, damit der Aufrufer wie bei den übrigen Meldungen den Pfad
-// abspalten kann. Ein fehlendes Feld oder null gilt wie in Go als Nullwert ("", 0, false). Zahlenfelder müssen
-// Integer sein (1.0 lehnt Go ebenfalls ab); ein Integer außerhalb von int64 kommt in PHP als float an und fällt
-// damit durch. Unbekannte Felder prüft der Dekodierer, nicht diese Klasse.
+// Go enforces types right away when decoding into its structures; PHP does not. This check therefore stands
+// before the value rules and reports "<field>: wrong type or number out of range", the text of the Go decoder
+// (internal/ingest/decode.go) with the field name in front, so the caller can split off the path
+// like with the other messages. A missing field or null counts as a zero value ("", 0, false) as in Go. Number fields must
+// be integers (Go rejects 1.0 as well); an integer outside int64 arrives in PHP as a float and thus
+// fails. Unknown fields are checked by the decoder, not by this class.
 final class Validator
 {
     public const TYPE_ERROR = 'wrong type or number out of range';
@@ -21,12 +21,12 @@ final class Validator
     /** @var list<string>|null */
     private static ?array $zones = null;
 
-    // Inhaltszeilen (Abschnitt „Content line“ in protocol/doc.md). Sie stammen aus dem Archiv des Plugins und sind
-    // signiert; der Server liest sie aus genau dem gelieferten Text z (json_decode zu stdClass, damit {} und [] sich
-    // unterscheiden). Die Prüfungen geben null oder [Pfad unter z, Meldung] zurück; Pfade enthalten nur feste
-    // Feldnamen, nie Schlüssel oder Werte aus der Zeile.
+    // Content lines (section "Content line" in protocol/doc.md). They come from the plugin's archive and are
+    // signed; the server reads them from exactly the delivered text z (json_decode to stdClass, so that {} and []
+    // differ). The checks return null or [path under z, message]; paths contain only fixed
+    // field names, never keys or values from the line.
 
-    /** Felder einer Anfrage: Typ und ob Pflicht. */
+    /** Fields of a request: type and whether it is required. */
     private const REQUEST_LINE = [
         'kind' => ['string', true], 'request_id' => ['string', true], 'message_id' => ['string', true],
         'session_id' => ['string', true], 'uuid' => ['string', false], 'parent_uuid' => ['string', false],
@@ -39,7 +39,7 @@ final class Validator
         'cache_miss_reason' => ['string', false], 'usage' => ['object', true],
     ];
 
-    /** Felder einer Fehlerzeile (Abschnitt „Content line: error“). */
+    /** Fields of an error line (section "Content line: error"). */
     private const ERROR_LINE = [
         'kind' => ['string', true], 'request_id' => ['string', true], 'message_id' => ['string', true],
         'session_id' => ['string', true], 'uuid' => ['string', false], 'parent_uuid' => ['string', false],
@@ -50,7 +50,7 @@ final class Validator
         'resets_at' => ['int', false],
     ];
 
-    /** Optionale Texte einer Anfrage je Muster. */
+    /** Optional texts of a request per pattern. */
     private const REQUEST_TEXTS = [
         Limits::MODEL_PATTERN => ['requested_model'],
         Limits::STOP_PATTERN => ['effort', 'entrypoint', 'stop_reason', 'prompt_cache_requested', 'cache_miss_reason'],
@@ -58,32 +58,32 @@ final class Validator
         Limits::ATTRIBUTION_PATTERN => ['attribution_plugin', 'attribution_agent'],
     ];
 
-    /** Optionale Texte einer Fehlerzeile je Muster. */
+    /** Optional texts of an error line per pattern. */
     private const ERROR_TEXTS = [
         Limits::STOP_PATTERN => ['entrypoint', 'error', 'rate_limit_type', 'limit_status', 'overage_status'],
         Limits::VERSION_PATTERN => ['cc_version'],
     ];
 
-    /** Neue Werte einer Anfrage (Merkmal request_details); fehlt einer, ist er null. */
+    /** New values of a request (feature request_details); if one is missing, it is null. */
     public const REQUEST_DETAILS = [
         'prompt_cache_requested', 'tool_input_stream_ms', 'thinking_duration_ms', 'attribution_plugin',
         'attribution_agent', 'cache_miss_reason',
     ];
 
-    /** Gelesene Werte einer Fehlerzeile außer Kopf, subagent und account_id; fehlt einer, ist er null. */
+    /** Read values of an error line except head, subagent and account_id; if one is missing, it is null. */
     public const ERROR_VALUES = [
         'api_error_status', 'error', 'rate_limit_type', 'limit_status', 'overage_status', 'is_using_overage', 'resets_at',
     ];
 
-    /** Felder eines Vorgeschichte-Tags. */
+    /** Fields of a history day. */
     private const DAY_LINE = [
         'kind' => ['string', true], 'date' => ['string', true], 'models' => ['object', false],
         'activity' => ['object', false], 'complete_before' => ['string', false],
     ];
 
     /**
-     * Zählwerte einer Anfrage und ihr Pfad in usage (Tabelle „Counters“); fehlt ein Wert, gilt 0.
-     * Die Grenze ist MAX_TOKENS_PER_FIELD, für web_search und web_fetch MAX_COUNT_PER_FIELD.
+     * Count values of a request and their path in usage (table "Counters"); if a value is missing, 0 applies.
+     * The limit is MAX_TOKENS_PER_FIELD, for web_search and web_fetch MAX_COUNT_PER_FIELD.
      */
     public const USAGE_COUNTS = [
         'input' => ['input_tokens'],
@@ -98,14 +98,14 @@ final class Validator
     ];
 
     /**
-     * Prüft die Inhaltszeile einer Anfrage und liest ihre Werte.
+     * Checks the content line of a request and reads its values.
      *
-     * $out bei Erfolg: kind ('request'), message_id, request_id, session_id, ts (Text), ts_ms (Millisekunden seit
-     * 1970, UTC), utc_offset_min, model, die Zählwerte aus USAGE_COUNTS, stop_reason und account_id ('' wenn nicht da),
-     * subagent, tools (Name => Anzahl), extra (übrige Schlüssel der obersten Ebene von usage mit Zahl oder Text,
-     * alphabetisch, höchstens MAX_EXTRA_FIELDS) und die Werte aus REQUEST_DETAILS (null wenn nicht da).
+     * $out on success: kind ('request'), message_id, request_id, session_id, ts (text), ts_ms (milliseconds since
+     * 1970, UTC), utc_offset_min, model, the count values from USAGE_COUNTS, stop_reason and account_id ('' if not there),
+     * subagent, tools (name => count), extra (remaining top-level keys of usage with a number or text,
+     * in alphabetical order, at most MAX_EXTRA_FIELDS) and the values from REQUEST_DETAILS (null if not there).
      *
-     * @param mixed $o dekodierte Zeile; $nowMs ist die Uhr des Servers in Millisekunden
+     * @param mixed $o decoded line; $nowMs is the server's clock in milliseconds
      * @param array<string, mixed>|null $out
      * @return array{0: string, 1: string}|null
      */
@@ -134,7 +134,7 @@ final class Validator
                 return ['tools', 'more than ' . Limits::MAX_TOOLS . ' tools'];
             }
             foreach ($tools as $name => $n) {
-                // PHP macht aus Schlüsseln wie "123" ganze Zahlen; im JSON sind es Texte.
+                // PHP turns keys like "123" into integers; in JSON they are texts.
                 if (!self::matches(Limits::TOOL_PATTERN, (string) $name) || !is_int($n) || $n < 1 || $n > Limits::MAX_COUNT_PER_FIELD) {
                     return ['tools', 'invalid tool'];
                 }
@@ -174,12 +174,12 @@ final class Validator
     }
 
     /**
-     * Prüft die Inhaltszeile eines API-Fehlers und liest ihre Werte.
+     * Checks the content line of an API error and reads its values.
      *
-     * $out bei Erfolg: kind ('error'), message_id, request_id, session_id, ts, ts_ms, utc_offset_min wie bei
-     * requestLine, subagent, account_id ('' wenn nicht da) und die Werte aus ERROR_VALUES (null wenn nicht da).
+     * $out on success: kind ('error'), message_id, request_id, session_id, ts, ts_ms, utc_offset_min as with
+     * requestLine, subagent, account_id ('' if not there) and the values from ERROR_VALUES (null if not there).
      *
-     * @param mixed $o dekodierte Zeile; $nowMs ist die Uhr des Servers in Millisekunden
+     * @param mixed $o decoded line; $nowMs is the server's clock in milliseconds
      * @param array<string, mixed>|null $out
      * @return array{0: string, 1: string}|null
      */
@@ -204,9 +204,9 @@ final class Validator
     }
 
     /**
-     * Kopf einer Anfrage- oder Fehlerzeile: Kennungen (request_id darf leer sein, uuid, parent_uuid und account_id
-     * nur, wenn da), ts und utc_offset_min. $head bei Erfolg: message_id, request_id, session_id, ts (Text), ts_ms
-     * (Millisekunden seit 1970, UTC) und utc_offset_min.
+     * Head of a request or error line: identifiers (request_id may be empty, uuid, parent_uuid and account_id
+     * only if there), ts and utc_offset_min. $head on success: message_id, request_id, session_id, ts (text), ts_ms
+     * (milliseconds since 1970, UTC) and utc_offset_min.
      *
      * @param array<string, mixed> $v
      * @param array<string, mixed>|null $head
@@ -248,10 +248,10 @@ final class Validator
     }
 
     /**
-     * Optionale Texte: fehlen oder passen zu ihrem Muster.
+     * Optional texts: missing or matching their pattern.
      *
      * @param array<string, mixed> $v
-     * @param array<string, list<string>> $byPattern Muster => Felder
+     * @param array<string, list<string>> $byPattern pattern => fields
      * @return array{0: string, 1: string}|null
      */
     private static function optionalTexts(array $v, array $byPattern): ?array
@@ -267,7 +267,7 @@ final class Validator
     }
 
     /**
-     * Optionale ganze Zahl: fehlt oder liegt in $lo – $hi.
+     * Optional integer: missing or within $lo – $hi.
      *
      * @param array<string, mixed> $v
      * @return array{0: string, 1: string}|null
@@ -278,7 +278,7 @@ final class Validator
     }
 
     /**
-     * Die Werte $fields aus $v, null für fehlende.
+     * The values $fields from $v, null for missing ones.
      *
      * @param array<string, mixed> $v
      * @param list<string> $fields
@@ -294,12 +294,12 @@ final class Validator
     }
 
     /**
-     * Prüft die Inhaltszeile eines Vorgeschichte-Tags und liest ihre Werte.
+     * Checks the content line of a history day and reads its values.
      *
-     * $out bei Erfolg: date, models (Modell => Tokens, leer wenn nicht da), activity (messages, sessions, tool_calls
-     * oder null) und complete_before (Text oder null).
+     * $out on success: date, models (model => tokens, empty if not there), activity (messages, sessions, tool_calls
+     * or null) and complete_before (text or null).
      *
-     * @param mixed $o dekodierte Zeile
+     * @param mixed $o decoded line
      * @param array<string, mixed>|null $out
      * @return array{0: string, 1: string}|null
      */
@@ -358,8 +358,8 @@ final class Validator
     }
 
     /**
-     * Form einer Inhaltszeile: ein Objekt, kind wie erwartet, nur Schlüssel aus $spec, Pflichtfelder da, jeder Wert vom
-     * richtigen Typ (null ist nie erlaubt: optionale Felder fehlen ganz).
+     * Shape of a content line: an object, kind as expected, only keys from $spec, required fields present, every value of
+     * the right type (null is never allowed: optional fields are missing entirely).
      *
      * @param array<string, array{0: string, 1: bool}> $spec
      * @return array{0: string, 1: string}|null
@@ -375,7 +375,7 @@ final class Validator
         }
         foreach ($v as $k => $_) {
             if (!isset($spec[(string) $k])) {
-                // Den Namen aus der Zeile nie wiederholen.
+                // Never repeat the name from the line.
                 return ['', 'unknown field'];
             }
         }
@@ -401,8 +401,8 @@ final class Validator
     }
 
     /**
-     * Wert unter $path in $usage: [true, Wert], wenn jeder Schritt ein Objekt mit diesem Schlüssel ist (auch mit Wert
-     * null), sonst [false, null].
+     * Value under $path in $usage: [true, value] if every step is an object with this key (also with value
+     * null), otherwise [false, null].
      *
      * @param list<string> $path
      * @return array{0: bool, 1: mixed}
@@ -420,10 +420,10 @@ final class Validator
     }
 
     /**
-     * Grenzen von usage (Tabelle „Limits“): Objekte und Listen höchstens USAGE_MAX_DEPTH Ebenen tief (usage ist
-     * Ebene 1), höchstens USAGE_MAX_VALUES Werte unterhalb von usage, Schlüssel nach EXTRA_KEY, Listen höchstens
-     * USAGE_MAX_LIST Einträge; Werte endliche Zahl, true, false, null, Text bis MAX_EXTRA_STRING Zeichen ohne Steuer-
-     * und Formatzeichen, Objekt oder Liste.
+     * Limits of usage (table "Limits"): objects and lists at most USAGE_MAX_DEPTH levels deep (usage is
+     * level 1), at most USAGE_MAX_VALUES values below usage, keys per EXTRA_KEY, lists at most
+     * USAGE_MAX_LIST entries; values a finite number, true, false, null, text up to MAX_EXTRA_STRING characters without
+     * control and format characters, object or list.
      */
     private static function usageError(\stdClass|array $node, int $depth, int &$count): ?string
     {
@@ -479,7 +479,7 @@ final class Validator
         return null;
     }
 
-    /** Prüft ein Konto. Bei "off" darf keine Adresse mitkommen. @param array<mixed> $a */
+    /** Checks an account. With "off" no address may come along. @param array<mixed> $a */
     public static function account(array $a): ?string
     {
         $err = self::types($a, ['account_id' => 'string', 'email_mode' => 'string', 'email' => 'string']);
@@ -498,7 +498,7 @@ final class Validator
                 break;
             case Limits::EMAIL_SHORT:
             case Limits::EMAIL_FULL:
-                // Länge in Byte, wie len() in Go.
+                // Length in bytes, like len() in Go.
                 if ($email !== '' && (strlen($email) > Limits::MAX_EMAIL_LEN || !str_contains($email, '@')
                     || self::hasControl($email) || self::hasSpoofChar($email) || strpbrk($email, ' <>"') !== false)) {
                     return 'invalid address';
@@ -510,7 +510,7 @@ final class Validator
         return null;
     }
 
-    /** Prüft die Gerätedaten eines Pakets. @param array<mixed> $d */
+    /** Checks the device data of a batch. @param array<mixed> $d */
     public static function device(array $d): ?string
     {
         $err = self::types($d, ['os' => 'string', 'arch' => 'string', 'tz' => 'string', 'plugin_version' => 'string'], 'device.');
@@ -524,7 +524,7 @@ final class Validator
             return 'device.arch not allowed';
         }
         $tz = $d['tz'] ?? '';
-        // "Local" würde die Zeitzone des Servers statt der des Geräts meinen.
+        // "Local" would mean the time zone of the server instead of the device's.
         if ($tz === '' || strlen($tz) > Limits::MAX_TZ_LEN || $tz === 'Local') {
             return 'device.tz invalid';
         }
@@ -537,7 +537,7 @@ final class Validator
         return null;
     }
 
-    /** Prüft einen vom Nutzer vergebenen Gerätenamen. */
+    /** Checks a device name given by the user. */
     public static function deviceName(string $n): bool
     {
         if (!mb_check_encoding($n, 'UTF-8')) {
@@ -551,11 +551,11 @@ final class Validator
     }
 
     /**
-     * Prüft einen öffentlichen Signaturschlüssel (sign_public_key, Einträge von sign_public_keys_previous): Base64 im
-     * Standardalphabet mit Auffüllung, genau 44 Zeichen, 32 Byte. Nur die kanonische Form gilt (kodiert wieder genau
-     * zum gesendeten Text), damit ein Schlüssel nur eine Schreibweise hat.
+     * Checks a public signing key (sign_public_key, entries of sign_public_keys_previous): Base64 in the
+     * standard alphabet with padding, exactly 44 characters, 32 bytes. Only the canonical form is valid (encoding it again
+     * gives exactly the sent text), so a key has only one spelling.
      *
-     * @return string|null die 32 Byte roh; null, wenn ungültig
+     * @return string|null the 32 bytes raw; null if invalid
      */
     public static function signKey(string $s): ?string
     {
@@ -567,10 +567,10 @@ final class Validator
     }
 
     /**
-     * true, wenn die Plugin-Version älter als $min ist (Abschnitt „Minimum version“ in protocol/doc.md): verglichen
-     * werden die drei Zahlen x.y.z am Anfang, Zahl für Zahl; ein Zusatz danach zählt nicht. Eine Version, die nicht
-     * mit x.y.z beginnt, gilt als zu alt. Die Zahlen werden als Ziffernfolgen verglichen, damit lange Zahlen nicht
-     * überlaufen.
+     * true if the plugin version is older than $min (section "Minimum version" in protocol/doc.md): the three numbers
+     * x.y.z at the start are compared, number by number; an addition after that does not count. A version that does not
+     * start with x.y.z counts as too old. The numbers are compared as digit sequences so that long numbers do not
+     * overflow.
      */
     public static function pluginOutdated(string $version, string $min = Limits::MIN_PLUGIN_VERSION): bool
     {
@@ -594,15 +594,15 @@ final class Validator
         return false;
     }
 
-    /** Prüft die Kennung des Rechners beim Koppeln (device_source): genau 64 Hex-Zeichen, klein. */
+    /** Checks the identifier of the computer when pairing (device_source): exactly 64 hex characters, lowercase. */
     public static function deviceSource(string $s): bool
     {
         return preg_match(Limits::DEVICE_SOURCE_PATTERN, $s) === 1;
     }
 
     /**
-     * Prüft complete_before eines Vorgeschichte-Tags: YYYY-MM-DD und ein gültiges Kalenderdatum; die Zukunft ist erlaubt
-     * (sie wirkt beim Speichern nur bis heute). Ein fehlendes Feld prüft der Aufrufer nicht.
+     * Checks complete_before of a history day: YYYY-MM-DD and a valid calendar date; the future is allowed
+     * (it only counts up to today when saving). A missing field is not checked by the caller.
      */
     public static function legacyCompleteBefore(mixed $s): ?string
     {
@@ -615,30 +615,30 @@ final class Validator
         return null;
     }
 
-    /** Steuerzeichen (Unicode Cc), wie unicode.IsControl. */
+    /** Control characters (Unicode Cc), like unicode.IsControl. */
     private static function hasControl(string $s): bool
     {
         return preg_match('/[\p{Cc}]/u', $s) === 1;
     }
 
     /**
-     * Format-, Zeilen-, Absatztrenner- und Privatzeichen (z. B. U+202E, U+200B, U+2028), die in der Oberfläche
-     * Text vortäuschen könnten. hasControl erfasst nur Steuerzeichen.
+     * Format, line and paragraph separator and private use characters (e.g. U+202E, U+200B, U+2028) that could fake text
+     * in the interface. hasControl only covers control characters.
      */
     private static function hasSpoofChar(string $s): bool
     {
         return preg_match('/[\p{Cf}\p{Zl}\p{Zp}\p{Co}]/u', $s) === 1;
     }
 
-    /** Muster passen nur auf Text; Nicht-Text kommt hier nach der Typprüfung nicht mehr an. */
+    /** Patterns only apply to text; non-text no longer reaches this point after the type check. */
     private static function matches(string $pattern, mixed $v): bool
     {
         return is_string($v) && preg_match($pattern, $v) === 1;
     }
 
     /**
-     * Prüft die Feldtypen wie Gos Dekodierer. Fehlendes Feld und null zählen als Nullwert und bestehen.
-     * "object" ist ein JSON-Objekt (leer oder mit Schlüsseln, keine Liste), "intmap" ein Objekt mit Integer-Werten.
+     * Checks the field types like Go's decoder. A missing field and null count as a zero value and pass.
+     * "object" is a JSON object (empty or with keys, not a list), "intmap" an object with integer values.
      *
      * @param array<mixed> $d
      * @param array<string, string> $spec
@@ -665,7 +665,7 @@ final class Validator
         return null;
     }
 
-    /** Objekt, dessen Werte alle Integer oder null sind (null zählt wie in Go als 0). */
+    /** Object whose values are all integers or null (null counts as 0, as in Go). */
     private static function isIntMap(mixed $v): bool
     {
         if (!self::isObject($v)) {
@@ -679,15 +679,15 @@ final class Validator
         return true;
     }
 
-    /** json_decode(..., true) macht aus {} und [] beide ein leeres Array; nicht leere Listen sind kein Objekt. */
+    /** json_decode(..., true) turns {} and [] both into an empty array; lists that are not empty are no object. */
     private static function isObject(mixed $v): bool
     {
         return is_array($v) && ($v === [] || !array_is_list($v));
     }
 
     /**
-     * Liest einen RFC-3339-Zeitstempel (wie Gos time.Time) als [Unix-Sekunden, Nanosekunden].
-     * Fehlend oder null ist wie in Go die Nullzeit (Jahr 1). Alles andere, was nicht parst, gibt null zurück.
+     * Reads an RFC 3339 timestamp (like Go's time.Time) as [Unix seconds, nanoseconds].
+     * Missing or null is the zero time (year 1), as in Go. Anything else that does not parse returns null.
      *
      * @return array{int, int}|null
      */
@@ -720,7 +720,7 @@ final class Validator
         return [self::daysFromCivil($y, $mo, $d) * 86400 + $h * 3600 + $mi * 60 + $s - $offset, $nanos];
     }
 
-    /** True, wenn der Zeitpunkt $ts (Sekunden, Nanosekunden) nach $limitMs (Millisekunden) liegt. @param array{int, int} $ts */
+    /** True if the point in time $ts (seconds, nanoseconds) lies after $limitMs (milliseconds). @param array{int, int} $ts */
     private static function isAfter(array $ts, int $limitMs): bool
     {
         $sec = intdiv($limitMs, 1000);
@@ -732,7 +732,7 @@ final class Validator
         return $ts[0] > $sec || ($ts[0] === $sec && $ts[1] > $ms * 1_000_000);
     }
 
-    /** Tage von 2024-01-01 bis einschließlich morgen (UTC); morgen wegen Zeitzonen. */
+    /** Days from 2024-01-01 up to and including tomorrow (UTC); tomorrow because of time zones. */
     private static function checkLegacyDate(mixed $s, int $nowMs): ?string
     {
         if (!self::matches(Limits::LEGACY_DATE_PATTERN, $s)) {
@@ -746,7 +746,7 @@ final class Validator
             $sec--;
         }
         $latest = gmdate('Y-m-d', $sec + 86400);
-        // Beide Seiten sind YYYY-MM-DD; die Textordnung ist die Zeitordnung.
+        // Both sides are YYYY-MM-DD; the text order is the time order.
         if ($s < Limits::EARLIEST_DATE || $s > $latest) {
             return 'date: outside the allowed period';
         }
@@ -763,7 +763,7 @@ final class Validator
         return $d <= $days[$m - 1];
     }
 
-    /** Tage seit 1970-01-01 im gregorianischen Kalender (Algorithmus von Howard Hinnant); gmmktime kennt kein Jahr 1. */
+    /** Days since 1970-01-01 in the Gregorian calendar (algorithm by Howard Hinnant); gmmktime knows no year 1. */
     private static function daysFromCivil(int $y, int $m, int $d): int
     {
         if ($m <= 2) {
@@ -777,11 +777,11 @@ final class Validator
     }
 
     /**
-     * Go lädt Zeitzonen aus seiner eingebauten Datenbank, mit Groß-/Kleinschreibung und samt Altnamen
-     * (US/Eastern, EST5EDT, Zulu). new DateTimeZone() nähme dagegen auch "europe/berlin", "CEST" und "+02:00".
-     * Deshalb zählt nur, was die Liste von PHP einschließlich Altnamen genau so enthält.
-     * Die Liste stammt aus der Zeitzonendatenbank der laufenden PHP-Version und kann von der in Go
-     * eingebauten Liste leicht abweichen (neue oder umbenannte Zonen).
+     * Go loads time zones from its built-in database, case-sensitively and including old names
+     * (US/Eastern, EST5EDT, Zulu). new DateTimeZone(), on the other hand, would also take "europe/berlin", "CEST" and "+02:00".
+     * So only what PHP's list including old names contains exactly like this is valid.
+     * The list comes from the time zone database of the running PHP version and may differ slightly from the list
+     * built into Go (new or renamed zones).
      */
     private static function knownZone(string $tz): bool
     {

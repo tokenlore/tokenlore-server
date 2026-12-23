@@ -7,8 +7,8 @@ namespace Tokenlore\Team;
 use Tokenlore\Http\ErrorCode;
 use Tokenlore\Http\Response;
 
-// Ein Konto hat keinen Schalter „Team-Übersicht“ (Team\TeamView): der Admin sieht die Team-Seite immer, ein gesperrtes
-// Konto bekommt den Schalter erst nach dem Entsperren zurück. Handler antworten mit 409; geschrieben ist dann nichts.
+// An account has no "Team overview" switch (Team\TeamView): the admin always sees the team page, a blocked
+// account only gets the switch back after it is unblocked. Handlers respond with 409; nothing is written then.
 final class TeamViewError extends \RuntimeException
 {
     public const ADMIN = 'team_view_admin';

@@ -11,16 +11,16 @@ use Tokenlore\Protocol\Validator;
 use Tokenlore\Stats\Summaries;
 use Tokenlore\Util\GoJson;
 
-// Speichert ein geprüftes Paket in einer Transaktion. Jede schreibende Anweisung ist an den liefernden Benutzer
-// gebunden (user_id aus dem Geräteschlüssel, elsewhere_hits über sein Gerät); nur die Prüfungen auf Fremdes und gleiche
-// Vorgeschichte lesen über alle Benutzer.
-// Anfragen, Fehlerzeilen und Vorgeschichte-Tage kommen als signierte Zeilen (z, s); gespeichert wird je Zeile z und s
-// unverändert samt der daraus gelesenen Werte. Eine gespeicherte Zeile wird nie ersetzt: Kommt sie erneut, bleibt die erste samt
-// Signatur, ein Maximum über zwei Zeilen gäbe es zu keiner Signatur (Abschnitt „Repeated delivery“).
-// Jede Anfrage und jede Sitzung liegt genau einmal auf dem Server, über alle Benutzer: wer zuerst liefert, besitzt
-// sie. Eine Fehlerzeile (requests mit kind error, Tabelle request_errors) behandelt der Store wie eine Anfrage derselben
-// Sitzung: eigener Schlüssel unter den Fehlerzeilen, sonst dieselben Regeln, und sie zählt in der Antwort als Anfrage. Was einem anderen Benutzer gehört, wird übergangen und nur gezählt (elsewhere_hits); ebenso Vorgeschichte-Tage,
-// die ein anderes Gerät schon mit genau denselben Modellen und Tokens hat.
+// Stores a checked batch in a transaction. Every writing statement is bound to the delivering user
+// (user_id from the device key, elsewhere_hits via their device); only the checks for data of other users and for identical
+// history read across all users.
+// Requests, error lines and history days come as signed lines (z, s); per line z and s are stored
+// unchanged along with the values read from them. A stored line is never replaced: if it comes again, the first one stays with its
+// signature, a maximum over two lines would not have a signature (section "Repeated delivery").
+// Every request and every session lies exactly once on the server, across all users: whoever delivers first owns
+// it. The Store treats an error line (requests with kind error, table request_errors) like a request of the same
+// session: its own key among the error lines, otherwise the same rules, and it counts as a request in the response. What belongs to another user is skipped and only counted (elsewhere_hits); likewise history days,
+// that another device already has with exactly the same models and tokens.
 final class Store
 {
     public function __construct(private readonly Database $db)
@@ -28,25 +28,25 @@ final class Store
     }
 
     /**
-     * Speichert das Paket (Ergebnis von Decoder::validate) und setzt Gerätedaten und last_seen_at. Ein BEGIN IMMEDIATE
-     * je Paket; bei einem Fehler bleibt nichts davon stehen.
-     * Antwort: gelieferte Anzahlen, die Anfragen, die dieser Benutzer schon hatte (known_requests), die markierten
-     * Sitzungen des Pakets, die Zahl der Anfragen, die schon einem anderen Benutzer gehören (oder in dessen Sitzung
-     * liegen), und die abgewiesenen Vorgeschichte-Tage; ohne Zahlen, Benutzer oder Gerät des anderen.
+     * Stores the batch (result of Decoder::validate) and sets device data and last_seen_at. One BEGIN IMMEDIATE
+     * per batch; on error none of it remains.
+     * Response: delivered counts, the requests this user already had (known_requests), the flagged
+     * sessions of the batch, the number of requests that already belong to another user (or lie in that user's
+     * session), and the rejected history days; without numbers, users or devices of the other.
      *
      * @param array<string, mixed> $batch
      * @return array{requests:int, legacy_days:int, sessions:int, accounts:int, known_requests:int,
      *               flagged_sessions:list<string>, elsewhere_requests:int, legacy_rejected_days:list<string>}
-     * @param string|null $keyHash Hash des liefernden Schlüssels (Devices::hashKey): gilt nur dieser Schlüssel, nicht
-     *        irgendein Schlüssel des Geräts; so scheitert ein Schlüssel, der während der Lieferung durch Neukoppeln
-     *        gesperrt wurde, obwohl das Gerät einen neuen hat. null: irgendein gültiger Schlüssel des Geräts genügt.
-     * @throws DeviceRevoked wenn Gerät, Schlüssel oder Konto inzwischen gesperrt sind oder das Gerät nicht dem Nutzer gehört
+     * @param string|null $keyHash hash of the delivering key (Devices::hashKey): only this key is valid, not
+     *        any key of the device; that way a key that was blocked by re-pairing during the delivery
+     *        fails, even though the device has a new one. null: any valid key of the device suffices.
+     * @throws DeviceRevoked if device, key or account are blocked in the meantime, or the device does not belong to the user
      */
     public function save(int $uid, int $deviceId, array $batch, int $nowMs, ?string $keyHash = null): array
     {
         $pdo = $this->db->pdo();
-        // Eigene Transaktion statt Database::tx: das Zurückrollen hängt so nicht an PDO::inTransaction(), das ein
-        // per exec gestartetes BEGIN unter PHP 8.2 nicht erkennt.
+        // Its own transaction instead of Database::tx: the rollback thus does not rely on PDO::inTransaction(), which does not
+        // recognize a BEGIN started via exec under PHP 8.2.
         $pdo->exec('BEGIN IMMEDIATE');
         try {
             $res = $this->write($pdo, $uid, $deviceId, $batch, intdiv($nowMs, 1000), $keyHash);
@@ -55,7 +55,7 @@ final class Store
             try {
                 $pdo->exec('ROLLBACK');
             } catch (\Throwable) {
-                // Die ursprüngliche Exception ist die wichtigere.
+                // The original exception is the more important one.
             }
             throw $e;
         }
@@ -90,7 +90,7 @@ final class Store
             throw new DeviceRevoked();
         }
 
-        // Tabelle => Zeilen je Schlüssel; Anfragen und Fehlerzeilen sind je für sich eindeutig.
+        // Table => rows per key; requests and error lines are each unique on their own.
         $rows = [];
         foreach (['requests' => 'request', 'request_errors' => 'error'] as $table => $kind) {
             $rows[$table] = self::firstPerKey(array_filter($b['requests'], static fn(array $r): bool => $r['kind'] === $kind));
@@ -115,14 +115,14 @@ final class Store
         $known = $this->storeRequests($pdo, $uid, $dev, $own['requests']) + $this->storeErrors($pdo, $uid, $dev, $own['request_errors']);
         $this->storeAccounts($pdo, $uid, $b['accounts'], $now);
         [$rejected, $hits] = $this->storeLegacy($pdo, $uid, $dev, $b['legacy_days'], $now);
-        // Übergangene Fehlerzeilen zählen wie Anfragen (kind request).
+        // Skipped error lines count like requests (kind request).
         foreach ($foreign as $table => $keys) {
             foreach (array_keys($keys) as $k) {
                 $hits[] = ['kind' => 'request', 'message_id' => $rows[$table][$k]['message_id'], 'request_id' => $rows[$table][$k]['request_id']];
             }
         }
         $this->storeHits($pdo, $dev, $hits, $now);
-        // Summen der Auswertung im selben Schreibvorgang nachziehen (nur wenn sie fertig sind, sonst rechnet advance sie).
+        // Catch up the totals for the analysis in the same write (only if they are done, otherwise advance computes them).
         Summaries::afterInsert($pdo);
 
         $ownSessions = array_values(array_filter(array_map('strval', array_keys($ids)), static fn(string $id): bool => !isset($foreignSessions[$id])));
@@ -135,8 +135,8 @@ final class Store
     }
 
     /**
-     * Sitzungen unter $ids, die einem anderen Benutzer gehören: ihre Zeile in sessions oder eine gespeicherte Anfrage
-     * darin gehört ihm. Als JSON-Liste übergeben (json_each): keine Grenze für die Zahl der Platzhalter.
+     * Sessions among $ids that belong to another user: their row in sessions or a stored request
+     * in it belongs to them. Passed as a JSON list (json_each): no limit on the number of placeholders.
      *
      * @param list<int|string> $ids
      * @return array<string, true>
@@ -160,13 +160,13 @@ final class Store
     }
 
     /**
-     * Anfragen (oder Fehlerzeilen, je nach $table), die schon einem anderen Benutzer gehören oder in einer fremden
-     * Sitzung liegen.
+     * Requests (or error lines, depending on $table) that already belong to another user or lie in another user's
+     * session.
      *
      * @param 'requests'|'request_errors' $table
-     * @param array<string, array<string, mixed>> $requests aus firstPerKey
+     * @param array<string, array<string, mixed>> $requests from firstPerKey
      * @param array<string, true> $foreignSessions
-     * @return array<string, true> Schlüssel wie in $requests
+     * @return array<string, true> keys as in $requests
      */
     private function foreignRequests(PDO $pdo, int $uid, string $table, array $requests, array $foreignSessions): array
     {
@@ -195,10 +195,10 @@ final class Store
     }
 
     /**
-     * Zählt Übergangenes je Gerät in elsewhere_hits. Ein erneuter Treffer lässt first_at stehen; die eigenen Werte
-     * abgewiesener Tage gehen je Feld per Maximum ein wie in storeLegacy (NULL ersetzt keinen Wert), complete bleibt 1.
+     * Counts skipped items per device in elsewhere_hits. A repeated hit leaves first_at as it is; the device's own values
+     * of rejected days are merged per field by maximum as in storeLegacy (NULL does not replace a value), complete stays 1.
      *
-     * @param list<array<string, mixed>> $hits je Treffer kind und die Teile des Schlüssels, bei Altbestand die Werte
+     * @param list<array<string, mixed>> $hits per hit kind and the parts of the key, for legacy data the values
      */
     private function storeHits(PDO $pdo, int $dev, array $hits, int $now): void
     {
@@ -224,14 +224,14 @@ final class Store
         }
     }
 
-    // Alle Listen werden sortiert geschrieben (wie im Go-Server; dort gegen gegenseitiges Sperren).
+    // All lists are written sorted (as in the Go server; there to avoid deadlocks).
 
     /** @param list<array<string, mixed>> $in */
     private function storeAccounts(PDO $pdo, int $uid, array $in, int $now): void
     {
         $m = [];
         foreach ($in as $a) {
-            // Bei doppelter Kennung gewinnt die letzte Angabe; eine fehlende Adresse löscht nichts.
+            // For a duplicate identifier the last entry wins; a missing address deletes nothing.
             $id = "\0" . $a['account_id'];
             if (isset($m[$id]) && $a['email'] === '' && $a['email_mode'] !== 'off') {
                 $a['email'] = $m[$id]['email'];
@@ -239,16 +239,16 @@ final class Store
             $m[$id] = $a;
         }
         ksort($m, SORT_STRING);
-        // Ein Konto gehört nur zum Benutzer, wenn er eine eigene Anfrage oder Sitzung damit hat (gespeichert, auch aus
-        // diesem Paket, das vorher geschrieben wurde); sonst bleibt es weg. Wer nur Anfragen eines anderen liefert,
-        // bekommt so kein fremdes Konto in seine Liste.
+        // An account belongs to the user only if they have a request or session of their own with it (stored, also from
+        // this batch, which was written before); otherwise it is left out. Whoever only delivers another user's requests
+        // thus does not get that user's account into their list.
         $known = $pdo->prepare(
             'select exists (select 1 from accounts where user_id = :uid and account_id = :id)'
             . ' or exists (select 1 from requests where user_id = :uid and account_id = :id)'
             . ' or exists (select 1 from sessions where user_id = :uid and account_id = :id)',
         );
-        // Neue Konten: off oder fehlende Adresse ergibt NULL. Bekannte: off löscht die Adresse,
-        // short/full ohne Adresse lässt sie unverändert.
+        // New accounts: off or a missing address yields NULL. Known ones: off deletes the address,
+        // short/full without an address leaves it unchanged.
         $st = $pdo->prepare(
             'insert into accounts (user_id, account_id, email, first_seen_at)'
             . " values (:uid, :id, case when :mode = 'off' then null else nullif(:email, '') end, :now)"
@@ -280,9 +280,9 @@ final class Store
             $m[$id] = $s;
         }
         ksort($m, SORT_STRING);
-        // device_id bleibt, wenn gesetzt, und füllt sich nur, wenn die Plausibilitätsprüfung die Zeile ohne Gerät
-        // anlegte; nicht leere Werte ersetzen alte. Fremde Sitzungen sind schon aussortiert; die Bedingung im Update
-        // schützt die Zeile eines anderen Benutzers trotzdem.
+        // device_id stays if set, and is only filled if the plausibility check created the row without a device;
+        // non-empty values replace old ones. Sessions of other users are already filtered out; the condition in the UPDATE
+        // still protects the row of another user.
         $st = $pdo->prepare(
             'insert into sessions (user_id, session_id, device_id, cc_version, account_id)'
             . " values (?, ?, ?, nullif(?, ''), nullif(?, ''))"
@@ -300,17 +300,17 @@ final class Store
     private const NUMBERS = ['input', 'output', 'cache_create', 'cache_read', 'cache_1h', 'cache_5m', 'thinking', 'web_search', 'web_fetch'];
 
     /**
-     * Je Schlüssel (message_id, request_id) die erste Anfrage des Pakets; spätere mit demselben Schlüssel fallen weg,
-     * wie eine Wiederholung über zwei Lieferungen.
+     * Per key (message_id, request_id) the first request of the batch; later ones with the same key are dropped,
+     * like a repetition across two deliveries.
      *
      * @param list<array<string, mixed>> $in
-     * @return array<string, array<string, mixed>> sortiert nach (message_id, request_id)
+     * @return array<string, array<string, mixed>> sorted by (message_id, request_id)
      */
     private static function firstPerKey(array $in): array
     {
         $out = [];
         foreach ($in as $r) {
-            // \0 kommt in Kennungen nicht vor: sortiert wie erst message_id, dann request_id.
+            // \0 does not occur in identifiers: sorted like first message_id, then request_id.
             $out[$r['message_id'] . "\0" . $r['request_id']] ??= $r;
         }
         ksort($out, SORT_STRING);
@@ -318,10 +318,10 @@ final class Store
     }
 
     /**
-     * Der Besitz einer Sitzung steht immer in sessions: fehlt die Zeile, legt die erste eigene Anfrage oder
-     * Fehlerzeile sie an. Sortiert nach session_id.
+     * Ownership of a session is always in sessions: if the row is missing, the user's first own request or
+     * error line creates it. Sorted by session_id.
      *
-     * @param list<array<string, mixed>> $in eigene Anfragen und Fehlerzeilen
+     * @param list<array<string, mixed>> $in the user's own requests and error lines
      */
     private function claimSessions(PDO $pdo, int $uid, int $dev, array $in): void
     {
@@ -341,10 +341,10 @@ final class Store
     }
 
     /**
-     * Speichert neue Anfragen samt z und s; eine schon gespeicherte bleibt unverändert, mit ihren Werkzeugen.
+     * Stores new requests along with z and s; one already stored stays unchanged, with its tools.
      *
-     * @param array<string, array<string, mixed>> $in aus firstPerKey, ohne fremde Anfragen
-     * @return int Zahl der Anfragen, die schon gespeichert waren (known_requests)
+     * @param array<string, array<string, mixed>> $in from firstPerKey, without other users' requests
+     * @return int number of requests that were already stored (known_requests)
      */
     private function storeRequests(PDO $pdo, int $uid, int $dev, array $in): int
     {
@@ -363,7 +363,7 @@ final class Store
         foreach ($in as $r) {
             $extra = null;
             if ($r['extra'] !== []) {
-                // Wie json.Marshal einer Go-Map: Schlüssel sortiert, < > & maskiert; Schlüssel wie "0" bleiben in einem Objekt.
+                // Like json.Marshal of a Go map: keys sorted, < > & escaped; keys like "0" stay in an object.
                 $extra = GoJson::encode((object) $r['extra'], true);
             }
             $vals = [$uid, $r['message_id'], $r['request_id'], $r['session_id'], $dev, $r['ts_ms'], $r['utc_offset_min'], $r['model']];
@@ -377,7 +377,7 @@ final class Store
             array_push($vals, $r['z'], $r['s']);
             self::run($req, $vals);
             if ($req->rowCount() !== 1) {
-                // Schon gespeichert, von diesem Benutzer (fremde sind vorher aussortiert): bleibt wie es ist.
+                // Already stored, by this user (other users' are filtered out beforehand): stays as it is.
                 $known++;
                 continue;
             }
@@ -391,10 +391,10 @@ final class Store
     }
 
     /**
-     * Speichert neue Fehlerzeilen samt z und s; eine schon gespeicherte bleibt unverändert.
+     * Stores new error lines along with z and s; one already stored stays unchanged.
      *
-     * @param array<string, array<string, mixed>> $in aus firstPerKey, ohne fremde Fehlerzeilen
-     * @return int Zahl der Fehlerzeilen, die schon gespeichert waren (zählen in known_requests)
+     * @param array<string, array<string, mixed>> $in from firstPerKey, without other users' error lines
+     * @return int number of error lines that were already stored (count in known_requests)
      */
     private function storeErrors(PDO $pdo, int $uid, int $dev, array $in): int
     {
@@ -423,21 +423,21 @@ final class Store
     }
 
     /**
-     * Speichert die Vorgeschichte-Tage (Abschnitt „History on the server“). Je Tag die erste Zeile des Pakets;
-     * hat das Gerät für den Tag schon eine Zeile, bleibt diese als Ganzes und nur complete kann von 0 auf 1 gehen
-     * (complete_before der gespeicherten Zeile gegen den heutigen Tag). Sonst kommt die Zeile in legacy_day_lines,
-     * ihre Modelle in legacy_model_days und ihre Aktivität in legacy_activity_days.
+     * Stores the history days (section "History on the server"). Per day the first line of the batch;
+     * if the device already has a line for the day, that one stays as a whole and only complete can go from 0 to 1
+     * (complete_before of the stored line against today). Otherwise the line goes into legacy_day_lines,
+     * its models into legacy_model_days and its activity into legacy_activity_days.
      *
-     * Abweisen: Hat das Gerät für den Tag noch keine Zeile und hat ein anderes Gerät, gleich welchen Benutzers (auch
-     * gesperrt), für denselben Tag genau dieselben Modelle mit denselben Tokens, ist es dieselbe Vorgeschichte (etwa
-     * aus einer Kopie von ~/.claude) und wird nicht gespeichert. Ein Tag ohne Modelle oder nur mit Tokens 0 wird nie
-     * abgewiesen. Abgewiesenes kommt mit den eigenen Werten und dem eigenen Abschluss als Treffer zurück (storeHits):
-     * je Modell ein Treffer legacy_model, die Aktivität als legacy_activity.
+     * Rejecting: if the device does not yet have a line for the day and another device, of whichever user (also
+     * blocked), has exactly the same models with the same tokens for the same day, it is the same history (say
+     * from a copy of ~/.claude) and is not stored. A day without models or only with tokens 0 is never
+     * rejected. Rejected items come back with their own values and their own completion as a hit (storeHits):
+     * per model one legacy_model hit, the activity as legacy_activity.
      *
-     * complete: Tag vor complete_before der Zeile und vor heute (UTC); einmal 1, bleibt 1.
+     * complete: day before complete_before of the line and before today (UTC); once 1, stays 1.
      *
-     * @param list<array<string, mixed>> $days aus Decoder::validate
-     * @return array{0: list<string>, 1: list<array<string, mixed>>} abgewiesene Tage, sortiert, und die Treffer dazu
+     * @param list<array<string, mixed>> $days from Decoder::validate
+     * @return array{0: list<string>, 1: list<array<string, mixed>>} rejected days, sorted, and the hits for them
      */
     private function storeLegacy(PDO $pdo, int $uid, int $dev, array $days, int $now): array
     {
@@ -446,7 +446,7 @@ final class Store
         }
         $today = gmdate('Y-m-d', $now);
         $complete = static function (string $date, ?string $before) use ($today): int {
-            // Beide Seiten sind YYYY-MM-DD; die Textordnung ist die Zeitordnung.
+            // Both sides are YYYY-MM-DD; the text order is the time order.
             return $before !== null && $date < min($before, $today) ? 1 : 0;
         };
         $m = [];
@@ -456,14 +456,14 @@ final class Store
         ksort($m, SORT_STRING);
 
         $has = $pdo->prepare('select exists (select 1 from legacy_day_lines where user_id = ? and device_id = ? and date = ?)');
-        // Ein anderes Gerät hat am Tag genau dieselben Modelle: gleich viele Zeilen, und jede passt zu einem Modell des
-        // Pakets (Modell und Tokens).
+        // Another device has exactly the same models on the day: the same number of rows, and each one matches a model of the
+        // batch (model and tokens).
         $same = $pdo->prepare(
             'select exists (select 1 from legacy_model_days o where o.date = :date and o.device_id <> :dev'
             . ' group by o.device_id having count(*) = :n and sum(exists (select 1 from json_each(:models) j'
             . ' where j.key = o.model and j.value is o.tokens)) = :n)',
         );
-        // Abschluss nachtragen: complete_before steht in der gespeicherten Zeile.
+        // Record the completion afterwards: complete_before is in the stored line.
         $mark = [];
         foreach (['legacy_model_days', 'legacy_activity_days'] as $t) {
             $mark[] = $pdo->prepare(
@@ -520,7 +520,7 @@ final class Store
         return [$rejected, $hits];
     }
 
-    /** Führt die vorbereitete Anweisung mit typgerechten Werten aus (Zahlen als INTEGER, nicht als Text). @param array<int|string, mixed> $vals */
+    /** Runs the prepared statement with type-correct values (numbers as INTEGER, not as text). @param array<int|string, mixed> $vals */
     private static function run(PDOStatement $st, array $vals): void
     {
         foreach ($vals as $k => $v) {

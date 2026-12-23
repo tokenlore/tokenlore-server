@@ -1,15 +1,15 @@
--- Links zum Einladen und Zurücksetzen (Team\Links). Der Admin legt kein Passwort und kein Konto mehr an: Er erzeugt
--- einen Link mit einem Code aus 6 Ziffern; wer beides hat, wählt selbst Namen (Einladung) und Passwort.
+-- Links for inviting and resetting (Team\Links). The admin no longer creates a password or an account: they generate
+-- a link with a code of 6 digits; whoever has both chooses the name (invite) and password themselves.
 --
--- Gespeichert sind nur Prüfwerte: token_hash = sha256(Token), code_hash = HMAC-SHA256(Code, Schlüssel Token). Ohne das
--- Token lässt sich der Code aus der Datenbank nicht durchprobieren. Eingelöste Einträge löscht der Server sofort,
--- ungültig gewordene 7 Tage nach dem Ungültigwerden (beim nächsten passenden Aufruf, ohne Cron).
+-- Only check values are stored: token_hash = sha256(token), code_hash = HMAC-SHA256(code, key token). Without the
+-- token the code cannot be brute-forced from the database. The server deletes redeemed entries immediately,
+-- ones that became invalid 7 days after they became invalid (at the next matching call, without cron).
 --
--- autoincrement: Die ID eines gelöschten Links wird nie neu vergeben (die Seite des Admins nennt Links per ID).
--- kind 'invite': user_id leer, note die freiwillige Notiz des Admins (nur für ihn und die Seite des Links).
--- kind 'reset': user_id das Konto, höchstens ein Eintrag je Konto (ein neuer Link ersetzt den alten).
--- ended_at/ended_reason: wann und warum der Link vor seinem Ablauf ungültig wurde (zurückgezogen, zu viele falsche
--- Codes); ein abgelaufener Link hat beides leer und gilt ab expires_at als ungültig.
+-- autoincrement: the ID of a deleted link is never reused (the admin page refers to links by ID).
+-- kind 'invite': user_id empty, note the admin's optional note (only for them and the link page).
+-- kind 'reset': user_id the account, at most one entry per account (a new link replaces the old one).
+-- ended_at/ended_reason: when and why the link became invalid before its expiry (withdrawn, too many wrong
+-- codes); an expired link has both empty and counts as invalid from expires_at on.
 create table account_links (
     id integer primary key autoincrement,
     kind text not null check (kind in ('invite', 'reset')),
@@ -29,6 +29,6 @@ create table account_links (
 );
 create unique index account_links_one_reset on account_links (user_id) where kind = 'reset';
 
--- Wann zuletzt ein Link zum Zurücksetzen für dieses Konto eingelöst wurde (Seite Mitglieder); überlebt das Löschen des
--- Links.
+-- When a reset link was last redeemed for this account (members page); survives the deletion of the
+-- link.
 alter table users add column password_reset_at integer;

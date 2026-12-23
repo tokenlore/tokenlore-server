@@ -9,28 +9,28 @@ use Tokenlore\Config\Paths;
 use Tokenlore\Db\Database;
 use Tokenlore\Util\Time;
 
-// Der Mailversand des Servers: liest mail.local.php erst, wenn Mail gebraucht wird (einmal je Instanz, also je
-// Anfrage), prüft die Angaben beim Mailserver, verschickt und merkt sich in server_settings zwei Dinge:
+// The server's mail sending: reads mail.local.php only when mail is needed (once per instance, i.e. per
+// request), checks the settings with the mail server, sends, and stores two things in server_settings:
 //
-// - mail_verified: den Prüfwert (MailConfig::fingerprint) der Angaben, mit denen die Prüfung zuletzt gelang. Passt er
-//   zu den Angaben in der Datei, gilt der Versand als eingerichtet (READY). Nie das Passwort selbst.
-// - mail_error: den letzten gescheiterten Versand (Art, Antwort ohne Zugangsdaten, Zeitpunkt), bis wieder eine Mail
-//   rausgeht. Eine gelungene Prüfung löscht ihn nicht: Sie verschickt nichts.
+// - mail_verified: the check value (MailConfig::fingerprint) of the settings the check last worked with. If it
+//   matches the settings in the file, sending counts as set up (READY). Never the password itself.
+// - mail_error: the last failed send (kind, response without credentials, time), until another mail goes out. A
+//   successful check does not clear it: it sends nothing.
 //
-// Den Versandweg baut eine austauschbare Fabrik (Standard: SMTP oder mail() nach der Datei); Tests setzen einen
-// eigenen ein und lesen so jede Mail mit.
+// The delivery path comes from a swappable factory (default: SMTP or mail() as the file says); tests set their
+// own and can so inspect every mail.
 final class Mailer
 {
     public const VERIFIED_KEY = 'mail_verified';
     public const ERROR_KEY = 'mail_error';
 
-    /** Keine Datei mail.local.php. */
+    /** No mail.local.php file. */
     public const MISSING = 'missing';
-    /** Die Datei hat einen Fehler (MailConfigError). */
+    /** The file has an error (MailConfigError). */
     public const INVALID = 'invalid';
-    /** Die Datei ist gültig, aber mit genau diesen Angaben noch nicht erfolgreich geprüft. */
+    /** The file is valid, but not yet checked successfully with exactly these settings. */
     public const UNVERIFIED = 'unverified';
-    /** Eingerichtet: gültig und mit genau diesen Angaben geprüft. */
+    /** Set up: valid and checked with exactly these settings. */
     public const READY = 'ready';
 
     private readonly Closure $transports;
@@ -39,11 +39,11 @@ final class Mailer
     private MailConfig|MailConfigError|null $loaded = null;
 
     /**
-     * @param Database|null $db ohne Datenbank (vor der Einrichtung) merkt sich der Mailer nichts
-     * @param (callable(MailConfig): Transport)|null $transports Fabrik für den Versandweg (Standard: transportFor)
-     * @param (callable(): int)|null $clock Unix-Sekunden (Standard: time())
-     * @param (callable(): bool)|null $canFinishEarly kann PHP die Anfrage vor dem Versand abschließen? Entscheidet, ob
-     *        transport 'mail' gilt (MailFile::load; Standard: Http\AfterResponse::canFinishEarly)
+     * @param Database|null $db without a database (before setup) the mailer stores nothing
+     * @param (callable(MailConfig): Transport)|null $transports factory for the delivery path (default: transportFor)
+     * @param (callable(): int)|null $clock Unix seconds (default: time())
+     * @param (callable(): bool)|null $canFinishEarly can PHP finish the request before sending? Decides whether
+     *        transport 'mail' is valid (MailFile::load; default: Http\AfterResponse::canFinishEarly)
      */
     public function __construct(
         private readonly Paths $paths,
@@ -57,16 +57,16 @@ final class Mailer
         $this->canFinishEarly = $canFinishEarly === null ? null : Closure::fromCallable($canFinishEarly);
     }
 
-    /** Der Versandweg zu den Angaben: SMTP oder mail(). */
+    /** The delivery path for the settings: SMTP or mail(). */
     public static function transportFor(MailConfig $config): Transport
     {
         return $config->transport === MailConfig::SMTP ? new SmtpTransport($config) : new PhpMailTransport($config);
     }
 
     /**
-     * Fabrik wie transportFor, aber SMTP mit der Zeitgrenze $seconds für den ganzen Vorgang: für Mails nach der Antwort
-     * ohne Abschluss vorab (Http\AfterResponse::MAIL_SECONDS). mail() hat keine eigene Grenze; ohne Abschluss vorab
-     * lässt MailFile::load es gar nicht zu, der Zweig für mail() greift hier also nicht.
+     * Factory like transportFor, but SMTP with the time limit $seconds for the whole operation: for mails after the
+     * response without finishing early (Http\AfterResponse::MAIL_SECONDS). mail() has no limit of its own; without
+     * finishing early MailFile::load does not allow it at all, so the mail() branch does not apply here.
      *
      * @return Closure(MailConfig): Transport
      */
@@ -78,7 +78,7 @@ final class Mailer
     }
 
     /**
-     * Die Angaben aus mail.local.php (beim ersten Aufruf gelesen).
+     * The settings from mail.local.php (read on the first call).
      *
      * @throws MailConfigError
      */
@@ -115,11 +115,11 @@ final class Mailer
     }
 
     /**
-     * Prüft die Angaben beim Mailserver, ohne etwas zu verschicken, und merkt sich bei Erfolg ihren Prüfwert (mit
-     * Datenbank). Gibt den Prüfwert zurück: Die Einrichtung speichert ihn selbst in der neuen Datenbank.
+     * Checks the settings with the mail server without sending anything, and on success stores their check value
+     * (with database). Returns the check value: setup stores it in the new database itself.
      *
-     * @throws MailConfigError wenn die Datei fehlt oder einen Fehler hat
-     * @throws MailError wenn die Prüfung scheitert
+     * @throws MailConfigError when the file is missing or has an error
+     * @throws MailError when the check fails
      */
     public function verify(): string
     {
@@ -132,19 +132,19 @@ final class Mailer
         return $fingerprint;
     }
 
-    /** Merkt sich den Prüfwert gelungener Angaben (auch von der Einrichtung für ihre neue Datenbank genutzt). */
+    /** Stores the check value of settings that worked (also used by setup for its new database). */
     public static function storeVerified(Database $db, string $fingerprint): void
     {
         self::put($db, self::VERIFIED_KEY, $fingerprint);
     }
 
     /**
-     * Verschickt eine Mail vom Absender aus der Datei, mit bounce_to als Rücksendeadresse des Umschlags. Ein gescheiterter Versand wird gemerkt (lastError), ein
-     * gelungener löscht den gemerkten Fehler.
+     * Sends a mail from the sender in the file, with bounce_to as the envelope return address. A failed send is remembered (lastError), a
+     * successful one clears the remembered error.
      *
-     * @throws MailConfigError wenn die Datei fehlt oder einen Fehler hat (wird nicht gemerkt: das zeigt state())
-     * @throws MailError wenn der Versand scheitert
-     * @throws \InvalidArgumentException bei ungültiger Adresse oder ungültigem Betreff (Programmfehler oder Eingabe)
+     * @throws MailConfigError when the file is missing or has an error (not remembered: state() shows it)
+     * @throws MailError when the send fails
+     * @throws \InvalidArgumentException on an invalid address or invalid subject (programming error or input)
      */
     public function send(string $to, string $subject, string $text): void
     {
@@ -165,7 +165,7 @@ final class Mailer
         }
     }
 
-    /** @return array{kind:string, detail:string, at:string}|null der letzte gescheiterte Versand, at als RFC 3339 */
+    /** @return array{kind:string, detail:string, at:string}|null the last failed send, at as RFC 3339 */
     public function lastError(): ?array
     {
         $raw = $this->setting(self::ERROR_KEY);
@@ -177,8 +177,8 @@ final class Mailer
     }
 
     /**
-     * Stand für die Server-Einstellungen: state, was nicht stimmt (problem), die sichtbaren Angaben (nie Benutzer
-     * oder Passwort) und der letzte gescheiterte Versand.
+     * Status for the server settings: state, what is wrong (problem), the visible settings (never the user
+     * name or password) and the last failed send.
      *
      * @return array<string,mixed>
      */

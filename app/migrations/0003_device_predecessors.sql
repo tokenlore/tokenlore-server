@@ -1,11 +1,11 @@
--- Vorgänger beim Koppeln (protocol/doc.md, „Pairing“, „Predecessor“). Ein Paar je Benutzer: Gerät device_id (B, der
--- gekoppelte Rechner) stammt nach predecessor_source von Gerät predecessor_id (A). Devices\Pairing::redeem legt den
--- Eintrag bei der Antwort `new` (state 'rejected': nie wieder fragen, auch nicht zum Zusammenlegen vorschlagen) oder
--- `later` (state 'open': die Webseite fragt) an. Die Antwort `same` legt kein B an und braucht keinen Eintrag.
--- Gespeichert wird nur das Paar der Geräte, nie predecessor_source. Ein gelöschtes Gerät nimmt seine Paare mit
--- (on delete cascade); Devices::merge hängt die Paare des abgegebenen Geräts vorher an das aufnehmende.
--- sign_key_match: Beim Koppeln von B gehörte einer der gesendeten Signaturschlüssel A (Angabe für die Frage auf der
--- Webseite; danach hat B den Schlüssel, A nicht mehr, und der Vergleich ließe sich nicht wiederholen).
+-- Predecessors when pairing (protocol/doc.md, "Pairing", "Predecessor"). A pair per user: according to
+-- predecessor_source, device device_id (B, the paired computer) comes from device predecessor_id (A). Devices\Pairing::redeem creates the
+-- entry with the answer `new` (state 'rejected': never ask again, and do not suggest merging either) or
+-- `later` (state 'open': the website asks). The answer `same` does not create a B and needs no entry.
+-- Only the pair of devices is stored, never predecessor_source. A deleted device takes its pairs with it
+-- (on delete cascade); Devices::merge first attaches the pairs of the given-up device to the receiving one.
+-- sign_key_match: when pairing B, one of the sent signing keys belonged to A (info for the question on the
+-- website; afterwards B has the key, A no longer, and the comparison could not be repeated).
 create table device_predecessors (
     user_id integer not null references users(id),
     device_id integer not null references devices(id) on delete cascade,

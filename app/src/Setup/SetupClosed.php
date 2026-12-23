@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Tokenlore\Setup;
 
-// Die Einrichtung ist schon abgeschlossen (es gibt ein Konto); sie lässt sich nicht noch einmal ausführen.
+// Setup is already finished (there is an account); it cannot be run once more.
 final class SetupClosed extends \RuntimeException
 {
     public function __construct()

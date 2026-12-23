@@ -4,15 +4,15 @@ declare(strict_types=1);
 
 namespace Tokenlore\Http;
 
-// Fehlerantworten, die die Webseite erhalten kann: {"error": englischer Text, "code": Code} plus weitere Felder
-// (path, attempts_left, min, max …). Die Webseite zeigt nie den Text, sondern übersetzt den Code (Schlüssel
-// apiError.<code> in web/src/lib/i18n/de.ts und en.ts; ein Test dort liest MESSAGES aus dieser Datei). Das Plugin
-// zeigt den Text. {name} im Text steht für das gleichnamige Zusatzfeld und gilt auch in den Übersetzungen.
+// Error responses that the website can receive: {"error": English text, "code": code} plus further fields
+// (path, attempts_left, min, max …). The website never shows the text, but translates the code (key
+// apiError.<code> in web/src/lib/i18n/de.ts and en.ts; a test there reads MESSAGES from this file). The plugin
+// shows the text. {name} in the text stands for the extra field of the same name and applies in the translations too.
 //
-// Fehler, die nur das Plugin sieht (Liefern, Koppeln), antworten weiter mit Response::error ohne Code.
+// Errors that only the plugin sees (delivering, pairing) still answer with Response::error without a code.
 final class ErrorCode
 {
-    /** Code => englischer Text. Neuer Code: hier eintragen und in de.ts und en.ts übersetzen. */
+    /** Code => English text. New code: add it here and translate it in de.ts and en.ts. */
     public const MESSAGES = [
         'bad_request' => 'Invalid request',
         'not_logged_in' => 'Not logged in',
@@ -89,7 +89,7 @@ final class ErrorCode
         'code_limit' => 'Too many codes requested; please wait {retry_after} seconds',
     ];
 
-    /** Englischer Text zum Code, {name} durch $extra[name] ersetzt. Unbekannter Code: LogicException. */
+    /** English text for the code, with {name} replaced by $extra[name]. Unknown code: LogicException. */
     public static function message(string $code, array $extra = []): string
     {
         if (!isset(self::MESSAGES[$code])) {
@@ -105,16 +105,16 @@ final class ErrorCode
     }
 
     /**
-     * JSON-Fehlerantwort {"error": Text, "code": $code, ...$extra}.
+     * JSON error response {"error": text, "code": $code, ...$extra}.
      *
-     * @param array<string, mixed> $extra weitere Felder (path, attempts_left, Platzhalter wie max)
+     * @param array<string, mixed> $extra further fields (path, attempts_left, placeholders like max)
      */
     public static function response(int $status, string $code, array $extra = []): Response
     {
         return Response::json($status, ['error' => self::message($code, $extra), 'code' => $code] + $extra);
     }
 
-    /** Klartext-Fehler für den Browser in der Sprache der Anfrage (PageText::lang: ?lang, Cookie, Accept-Language). */
+    /** Plain-text error for the browser in the language of the request (PageText::lang: ?lang, cookie, Accept-Language). */
     public static function text(Request $r, int $status, string $code): Response
     {
         return Response::text($status, PageText::get(PageText::lang($r), 'plain.' . $code))
@@ -122,8 +122,8 @@ final class ErrorCode
     }
 
     /**
-     * Bevorzugt Accept-Language Deutsch? Ja, wenn die Sprache mit dem höchsten q (bei Gleichstand die erste)
-     * „de“ oder „de-…“ ist; sonst (auch ohne Header) englisch, wie die Webseite (pickLang in i18n/index.ts).
+     * Does Accept-Language prefer German? Yes, if the language with the highest q (the first one in a tie)
+     * is "de" or "de-…"; otherwise (also without the header) English, like the website (pickLang in i18n/index.ts).
      */
     public static function prefersGerman(?string $acceptLanguage): bool
     {

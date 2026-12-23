@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-// Seite der Einrichtung (siehe Handlers\SetupHandlers). Schlichtes HTML mit eigener CSS-Datei: kein Skript,
-// kein style-Attribut, kein <style> (die CSP erlaubt nichts davon). Alle Werte laufen durch $e().
-// Verfügbar ist nur $v (die Daten des Handlers). Die Texte kommen aus Http\PageText: $t() liefert festes HTML mit
-// escapten Werten, Klartext (Prüfungen, Fehler) läuft durch $e().
+// Setup page (see Handlers\SetupHandlers). Plain HTML with its own CSS file: no script,
+// no style attribute, no <style> (the CSP allows none of that). All values go through $e().
+// Only $v is available (the handler's data). The texts come from Http\PageText: $t() provides fixed HTML with
+// escaped values, plain text (checks, errors) goes through $e().
 
 /** @var array<string,mixed> $v */
 
@@ -18,6 +18,8 @@ $sb = (string) $v['scriptBase'];
 $dataPath = $v['dataPath'] ?? null;
 $exposure = (string) $v['exposure'];
 $base = (string) $v['base'];
+// nginx compares decoded paths and separates arguments at spaces.
+$nginx = static fn(string $s): string => str_contains($s, ' ') ? '"' . $s . '"' : $s;
 ?>
 <!doctype html>
 <html lang="<?= $e($lang) ?>">
@@ -34,8 +36,8 @@ $base = (string) $v['base'];
 <?= \Tokenlore\Http\PageText::switcher($lang) ?>
 <?php endif; ?>
 <?php
-// Anleitung bei offener Datenbank, einmal geschrieben, an einer Stelle gezeigt (Formularseite und Abschluss).
-$exposureBlock = static function () use ($e, $t, $lang, $exposure, $sb, $dataPath, $base, $done): void {
+// Instructions for an open database, written once, shown in one place (form page and completion).
+$exposureBlock = static function () use ($e, $t, $lang, $exposure, $sb, $dataPath, $base, $done, $nginx): void {
     $dataUrl = $base . '/' . ($dataPath ?? 'data') . '/';
     if ($exposure === 'exposed') : ?>
 <section class="alert alert-danger" role="alert" aria-labelledby="warn-data">
@@ -51,7 +53,7 @@ $exposureBlock = static function () use ($e, $t, $lang, $exposure, $sb, $dataPat
 </li>
 <li>
 <p><?= $t('setup.exposed.fix2') ?></p>
-<pre><code><?= $e('location ^~ ' . $sb . '/' . ($dataPath ?? 'data') . "/ {\n    return 404;\n}") ?></code></pre>
+<pre><code><?= $e('location ^~ ' . $nginx($sb . '/' . rawurldecode($dataPath ?? 'data') . '/') . " {\n    return 404;\n}") ?></code></pre>
 </li>
 <li>
 <p><?= $t('setup.exposed.fix3') ?></p>
@@ -152,7 +154,7 @@ $exposureBlock = static function () use ($e, $t, $lang, $exposure, $sb, $dataPat
 <p><?= $t('setup.rewrite.failP1') ?></p>
 <p><code><?= $e($v['storedUrl']) ?></code></p>
 <p><?= $t('setup.rewrite.failP2') ?></p>
-<pre><code><?= $e('rewrite ^' . $sb . '/(api/.*|healthz)$ ' . $sb . '/index.php last;') ?></code></pre>
+<pre><code><?= $e('rewrite ' . $nginx('^' . $sb . '/(api/.*|healthz)$') . ' ' . $nginx($sb . '/index.php') . ' last;') ?></code></pre>
 </section>
 <?php else : ?>
 <p class="line line-note"><span class="badge badge-note"><?= $t('badge.unclear') ?></span> <?= $t('setup.rewrite.unknown', ['base' => $base]) ?></p>

@@ -6,11 +6,11 @@ namespace Tokenlore\Http;
 
 use Closure;
 
-// Kern des Servers: Anfrage → Router → Antwort, dazu Sicherheits-Header auf jeder Antwort
-// (wie securityHeaders in internal/httpapi/middleware.go) und Fehlerbehandlung ohne Details nach außen.
+// Core of the server: request → router → response, plus security headers on every response
+// (like securityHeaders in internal/httpapi/middleware.go) and error handling without details to the outside.
 final class Kernel
 {
-    // Grund-CSP wie web.BaseCSP im Go-Server: kein unsafe-inline; HTML-Antworten erweitern nur script-src um Hashes.
+    // Base CSP like web.BaseCSP in the Go server: no unsafe-inline; HTML responses only extend script-src with hashes.
     public const CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'";
 
     private const SECURITY_HEADERS = [
@@ -27,9 +27,9 @@ final class Kernel
     private ?Closure $routes;
 
     /**
-     * @param (callable(Router, Request): void)|null $routes trägt die Routen ein; läuft einmal je Anfrage
-     *        vor dem Verteilen (Datenbank, Sitzungen usw. werden dort verdrahtet, siehe app/routes.php)
-     * @param (callable(string): void)|null $log Ziel für Fehlermeldungen (Standard: error_log)
+     * @param (callable(Router, Request): void)|null $routes registers the routes; runs once per request
+     *        before dispatching (the database, sessions etc. are wired there, see app/routes.php)
+     * @param (callable(string): void)|null $log target for error messages (default: error_log)
      */
     public function __construct(?callable $routes = null, ?callable $log = null)
     {
@@ -38,7 +38,7 @@ final class Kernel
             error_log($m);
         } : Closure::fromCallable($log);
         $this->router = new Router();
-        // Ohne Datenbank und Sitzungen: sagt nur, dass PHP und der Kern laufen.
+        // Without a database and sessions: only says that PHP and the core are running.
         $this->router->add('GET', '/healthz', static fn(): Response => Response::text(200, 'ok'));
     }
 
@@ -57,7 +57,7 @@ final class Kernel
             }
             $response = $this->router->dispatch($request);
         } catch (\Throwable $e) {
-            // Nach außen keine Einzelheiten (Pfade, SQL); die Ursache steht im Fehlerprotokoll.
+            // No details to the outside (paths, SQL); the cause is in the error log.
             ($this->log)(sprintf('%s: %s in %s:%d', $e::class, $e->getMessage(), $e->getFile(), $e->getLine()));
             $response = str_starts_with($request->path, '/api/')
                 ? ErrorCode::response(500, 'internal_error')
@@ -66,7 +66,7 @@ final class Kernel
         return $this->withSecurityHeaders($request, $response);
     }
 
-    /** Setzt die Header, soweit der Handler sie nicht selbst gesetzt hat (die Webseite erweitert die CSP). */
+    /** Sets the headers, insofar as the handler has not set them itself (the website extends the CSP). */
     private function withSecurityHeaders(Request $request, Response $response): Response
     {
         $headers = self::SECURITY_HEADERS;

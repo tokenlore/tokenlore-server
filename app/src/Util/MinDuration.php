@@ -6,17 +6,17 @@ namespace Tokenlore\Util;
 
 use Closure;
 
-// Feste Mindestdauer für eine Arbeit, deren Laufzeit sonst etwas verriete (etwa ob zu einer Adresse ein Code offen ist):
-// Ist sie schneller fertig, wartet run den Rest, auch wenn sie mit einer Ausnahme endet. Grenze: Dauert die Arbeit
-// länger als die Mindestdauer, bleibt ihr Unterschied sichtbar; die Dauer muss also deutlich über der üblichen liegen.
+// Fixed minimum duration for a task whose runtime would otherwise reveal something (such as whether a code is open
+// for an address): If it finishes faster, run waits out the rest, even if it ends with an exception. Limit: if the task
+// takes longer than the minimum duration, its difference stays visible; the duration must be well above the usual one.
 final class MinDuration
 {
     private readonly Closure $now;
     private readonly Closure $sleep;
 
     /**
-     * @param (callable(): float)|null $now   Sekunden (Standard: microtime(true))
-     * @param (callable(float): void)|null $sleep wartet so viele Sekunden (Standard: usleep)
+     * @param (callable(): float)|null $now   seconds (default: microtime(true))
+     * @param (callable(float): void)|null $sleep waits that many seconds (default: usleep)
      */
     public function __construct(private readonly float $seconds, ?callable $now = null, ?callable $sleep = null)
     {

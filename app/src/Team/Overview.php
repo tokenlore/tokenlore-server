@@ -11,30 +11,30 @@ use Tokenlore\Stats\Costs;
 use Tokenlore\Stats\ParamError;
 use Tokenlore\Stats\Stats;
 
-// Zahlen der Team-Seite: die Statistik eines Kontos (user=<id>) oder die Summe aller Konten (user=all), bei allen
-// zusätzlich die Aufteilung je Konto (by_user). Der Admin bekommt sie ganz (GET /api/admin/team/stats, mit allen Filtern
-// wie GET /api/stats). Mitglieder mit Team-Übersicht (TeamView) bekommen über GET /api/team/stats nur, was die Team-Seite
-// zeigt (forMembers) und nur mit den Parametern der Seite (checkMemberQuery): keine Geräte-, Konto-, Projekt- oder
-// Werkzeugnamen, keine Mail-Adressen. Die Kosten (costs) sind für beide gleich und enthalten nichts davon, ausgenommen die
-// Zahl der Websuchen. Braucht die Team-Seite einen weiteren Schlüssel, gehört er hier in KEYS.
+// Numbers for the team page: the statistics of one account (user=<id>) or the sum of all accounts (user=all), for all
+// with an additional breakdown per account (by_user). The admin gets it in full (GET /api/admin/team/stats, with all filters
+// like GET /api/stats). Members with team overview (TeamView) get via GET /api/team/stats only what the team page
+// shows (forMembers) and only with the page's parameters (checkMemberQuery): no device, account, project or
+// tool names, no email addresses. The costs (costs) are the same for both and contain none of that, except the
+// number of web searches. If the team page needs another key, it belongs in KEYS here.
 final class Overview
 {
-    /** Parameter, die GET /api/team/stats und GET /api/team/costs annehmen; jeder andere ergibt 400 unknown_param. */
+    /** Parameters that GET /api/team/stats and GET /api/team/costs accept; any other results in 400 unknown_param. */
     public const MEMBER_PARAMS = ['user', 'range', 'from', 'to', 'tz'];
-    /** Schlüssel der Antwort für Mitglieder, in dieser Reihenfolge; by_user nur bei user=all. */
+    /** Response keys for members, in this order; by_user only for user=all. */
     public const KEYS = ['range', 'requests', 'sessions', 'tokens', 'active_days', 'longest_session_sec', 'record_day', 'models',
         'daily', 'daily_kinds', 'hourly_kinds', 'headline', 'by_user'];
-    /** Schlüssel je Eintrag von by_user. */
+    /** Keys per by_user entry. */
     public const BY_USER_KEYS = ['user_id', 'username', 'input', 'output', 'cache_create', 'cache_read', 'total', 'requests',
         'sessions', 'active_days', 'longest_session_sec'];
 
-    /** Positive ID ohne führende Null, höchstens 16 Stellen (passt in int); auch für die IDs in Pfaden (AdminHandlers). */
+    /** Positive ID without leading zero, at most 16 digits (fits in int); also for the IDs in paths (AdminHandlers). */
     public const ID_PATTERN = '/^[1-9][0-9]{0,15}\z/';
 
     private readonly Closure $clock;
     private readonly Members $members;
 
-    /** @param callable(): int $clock Unix-Sekunden */
+    /** @param callable(): int $clock Unix seconds */
     public function __construct(private readonly Database $db, callable $clock)
     {
         $this->clock = Closure::fromCallable($clock);
@@ -42,8 +42,8 @@ final class Overview
     }
 
     /**
-     * Statistik nach $query (Abfrageparameter wie $_GET, mit user). Fehler: ParamError (user ungültig oder ein Parameter
-     * der Statistik), AuthError UNKNOWN_USER (kein Konto mit dieser ID).
+     * Statistics for $query (query parameters like $_GET, with user). Errors: ParamError (invalid user or a statistics
+     * parameter), AuthError UNKNOWN_USER (no account with this ID).
      *
      * @param array<array-key,mixed> $query
      * @return array<string,mixed>
@@ -53,7 +53,7 @@ final class Overview
         [$uids, $all] = $this->users($query);
         $stats = new Stats($this->db, $this->clock);
         $res = $stats->forUsers($uids, $query);
-        // Bei allen Konten zusätzlich die Aufteilung je Konto (Bestenlisten der Team-Seite).
+        // For all accounts, additionally the per-account breakdown (leaderboards of the team page).
         if ($all) {
             $res['by_user'] = $stats->byUser($uids, $query);
         }
@@ -61,8 +61,8 @@ final class Overview
     }
 
     /**
-     * Kosten eines Zeitraums (Stats\Costs) für ein Konto oder alle, bei allen mit by_user; ohne die einzelnen Tage des
-     * Altbestands. Parameter und Fehler wie stats().
+     * Costs of a time range (Stats\Costs) for one account or all, for all with by_user; without the individual days of the
+     * legacy data. Parameters and errors like stats().
      *
      * @param array<array-key,mixed> $query
      * @return array<string,mixed>
@@ -74,10 +74,10 @@ final class Overview
     }
 
     /**
-     * Die Konten zu user=<id> oder user=all.
+     * The accounts for user=<id> or user=all.
      *
      * @param array<array-key,mixed> $query
-     * @return array{0: list<int>, 1: bool} IDs und ob alle gemeint sind
+     * @return array{0: list<int>, 1: bool} IDs and whether all are meant
      */
     private function users(array $query): array
     {
@@ -95,8 +95,8 @@ final class Overview
     }
 
     /**
-     * Lehnt jeden Parameter außer MEMBER_PARAMS ab (ParamError mit seinem Namen als path), damit ein Mitglied nicht nach
-     * Gerät, Konto oder Modell filtert und so Einzelheiten anderer erschließt.
+     * Rejects every parameter except MEMBER_PARAMS (ParamError with its name as path), so that a member cannot filter by
+     * device, account or model and thus infer details about others.
      *
      * @param array<array-key,mixed> $query
      */
@@ -110,10 +110,10 @@ final class Overview
     }
 
     /**
-     * Nur die Schlüssel der Team-Seite (KEYS, in dieser Reihenfolge), by_user nur mit BY_USER_KEYS; fehlende Schlüssel
-     * bleiben weg.
+     * Only the team page keys (KEYS, in this order), by_user only with BY_USER_KEYS; missing keys
+     * stay out.
      *
-     * @param array<string,mixed> $stats Ergebnis von stats()
+     * @param array<string,mixed> $stats result of stats()
      * @return array<string,mixed>
      */
     public static function forMembers(array $stats): array

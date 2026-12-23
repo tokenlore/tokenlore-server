@@ -7,8 +7,8 @@ namespace Tokenlore\Config;
 use InvalidArgumentException;
 use Tokenlore\Http\ErrorCode;
 
-// Ungültige Server-Einstellung (ServerSettings::save): Code (Http\ErrorCode) und das betroffene Feld, damit die API
-// den Fehler beim richtigen Eingabefeld zeigt (path).
+// Invalid server setting (ServerSettings::save): code (Http\ErrorCode) and the affected field, so that the API
+// shows the error at the right input field (path).
 final class SettingError extends InvalidArgumentException
 {
     public function __construct(public readonly string $errorCode, public readonly string $field)

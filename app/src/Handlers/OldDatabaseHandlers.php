@@ -4,21 +4,22 @@ declare(strict_types=1);
 
 namespace Tokenlore\Handlers;
 
+use Tokenlore\Http\BasePath;
 use Tokenlore\Http\ErrorCode;
 use Tokenlore\Http\PageText;
 use Tokenlore\Http\Request;
 use Tokenlore\Http\Response;
 use Tokenlore\Http\Router;
 
-// Antwort bei einer Datenbank vom Stand vor dem Plugin-Archiv (Db\Migrator::isPreArchive): Statt Fehlern zeigt jede Seite
-// die Schritte (sichern, löschen, neu einrichten, neu koppeln), die API antwortet 503 mit MESSAGE. Eine Umstellung gibt
-// es nicht; die Datenbank bleibt unverändert. Sprache: Http\PageText (?lang, Cookie, Accept-Language). Das CSS liefert WebHandlers auch hier nicht, deshalb diese Klasse selbst.
+// Response for a database from the state before the plugin archive (Db\Migrator::isPreArchive): instead of errors every page shows
+// the steps (back up, delete, set up anew, pair anew), the API answers 503 with MESSAGE. There is no migration;
+// the database stays unchanged. Language: Http\PageText (?lang, cookie, Accept-Language). WebHandlers does not deliver the CSS here either, hence this class itself.
 final class OldDatabaseHandlers
 {
-    /** Meldung der API (503); das Plugin zeigt sie bei Koppeln und Liefern. */
+    /** Message of the API (503); the plugin shows it when pairing and delivering. */
     public const MESSAGE = ErrorCode::MESSAGES['old_database'];
 
-    /** Merkmal der API-Antwort, an dem das Plugin diesen Fall von einem ausgelasteten Server (503) unterscheidet. */
+    /** Feature of the API response by which the plugin tells this case apart from a busy server (503). */
     public const REASON = 'old_database';
 
     public static function register(Router $router): void
@@ -28,11 +29,11 @@ final class OldDatabaseHandlers
             if (($r->query['asset'] ?? null) === SetupHandlers::CSS_ASSET) {
                 return SetupHandlers::stylesheet();
             }
-            $html = self::render(['css' => $r->scriptBase . '/index.php?asset=' . SetupHandlers::CSS_ASSET, 'lang' => PageText::lang($r)]);
+            $html = self::render(['css' => BasePath::of($r) . '/index.php?asset=' . SetupHandlers::CSS_ASSET, 'lang' => PageText::lang($r)]);
             $response = (new Response(503, $html))
                 ->withHeader('Content-Type', 'text/html; charset=utf-8')
                 ->withHeader('Cache-Control', 'no-store');
-            // Die Proxy-Einstellung steht in der alten Datenbank, die hier niemand liest: Secure nur bei direktem https.
+            // The proxy setting is in the old database, which nobody reads here: Secure only with direct https.
             return PageText::finish($r, $response, $r->isHttps(false));
         });
     }

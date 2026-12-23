@@ -18,22 +18,22 @@ use Tokenlore\Protocol\Limits;
 use Tokenlore\Util\Names;
 use Tokenlore\Util\Sql;
 
-// Routen der Verwaltung (wie manage_handlers.go, settings_handlers.go und privacy_handlers.go): Kontonamen,
-// Einstellungen und der Beispiel-Datensatz der Datenschutzseite. Alle mit Sitzung und CSRF-Prüfung.
-// Änderungen landen wie im Go-Server im Sicherheitsprotokoll (nur IDs und Anzahlen, keine Namen).
+// Routes for management (like manage_handlers.go, settings_handlers.go and privacy_handlers.go): account names,
+// settings, and the sample record of the privacy page. All with session and CSRF check.
+// Changes end up in the security log as in the Go server (only IDs and counts, no names).
 final class ManageHandlers
 {
-    /** Grenzen der Plausibilitäts-Schwellen (Anfragen je Sekunde bzw. Minute). */
+    /** Limits of the plausibility thresholds (requests per second or per minute). */
     private const MAX_FLAG_PER_SECOND = 10_000;
     private const MAX_FLAG_PER_MINUTE = 100_000;
-    /** Standardwerte der Tabelle settings, falls die Zeile fehlt. */
+    /** Default values of the settings table, in case the row is missing. */
     private const DEFAULT_SETTINGS = ['flag_per_second' => 50, 'flag_per_minute' => 500];
 
     private function __construct(private readonly Database $db, private readonly Audit $audit)
     {
     }
 
-    /** @param Audit|null $audit Sicherheitsprotokoll (Standard: error_log) */
+    /** @param Audit|null $audit security log (default: error_log) */
     public static function register(Router $router, Middleware $mw, Database $db, ?Audit $audit = null): void
     {
         $h = new self($db, $audit ?? new Audit());
@@ -94,7 +94,7 @@ final class ManageHandlers
         if ($perMinute < 1 || $perMinute > self::MAX_FLAG_PER_MINUTE) {
             return $fieldError('out_of_range', 'flag_per_minute', ['min' => 1, 'max' => self::MAX_FLAG_PER_MINUTE]);
         }
-        // Fehlt die Zeile (sollte beim Anlegen des Nutzers entstehen), wird sie angelegt.
+        // If the row is missing (it should be created when the user is created), it is created.
         Sql::run($this->db->pdo(), 'insert into settings (user_id, flag_per_second, flag_per_minute) values (?, ?, ?)
             on conflict (user_id) do update set flag_per_second = excluded.flag_per_second, flag_per_minute = excluded.flag_per_minute',
             [(int) $r->attr('uid'), $perSecond, $perMinute]);
@@ -103,9 +103,9 @@ final class ManageHandlers
     }
 
     /**
-     * Die jüngste gespeicherte Anfrage des Nutzers als signierte Zeile (Hülle z/s, z Byte für Byte wie geliefert) und
-     * ihre Sitzung, genau in den JSON-Feldern, in denen das Plugin sie sendet (Abschnitte „Envelope“ und „Session“ in
-     * protocol/doc.md). Ohne Daten {"request":null,"session":null}.
+     * The most recent stored request of the user as a signed line (envelope z/s, z byte for byte as delivered) and
+     * its session, exactly in the JSON fields in which the plugin sends them (sections "Envelope" and "Session" in
+     * protocol/doc.md). Without data {"request":null,"session":null}.
      */
     private function privacyExample(Request $r): Response
     {

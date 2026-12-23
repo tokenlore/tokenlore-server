@@ -18,16 +18,16 @@ use Tokenlore\Stats\Sessions;
 use Tokenlore\Stats\Stats;
 use Tokenlore\Stats\Tech;
 
-// Routen der Statistik (wie stats_handlers.go): GET /api/stats, /api/models, /api/accounts,
-// /api/stats/sessions, /api/stats/sessions/{id}, /api/stats/tech und /api/stats/costs.
-// Alle mit Sitzung; die Gleichzeitigkeitsgrenze des Go-Servers (limitStats) entfällt laut Design.
+// Statistics routes (like stats_handlers.go): GET /api/stats, /api/models, /api/accounts,
+// /api/stats/sessions, /api/stats/sessions/{id}, /api/stats/tech and /api/stats/costs.
+// All with a session; the Go server's concurrency limit (limitStats) is dropped by design.
 final class StatsHandlers
 {
     private function __construct(private readonly Database $db, private readonly Closure $clock)
     {
     }
 
-    /** @param (callable(): int)|null $clock Unix-Sekunden (Standard: time()) */
+    /** @param (callable(): int)|null $clock Unix seconds (default: time()) */
     public static function register(Router $router, Middleware $mw, Database $db, ?callable $clock = null): void
     {
         $h = new self($db, $clock === null ? time(...) : Closure::fromCallable($clock));
@@ -41,7 +41,7 @@ final class StatsHandlers
         $router->add('GET', '/api/stats/costs', $sess($h->costs(...)));
     }
 
-    /** 400 mit Parametername, ohne Eingabewert. */
+    /** 400 with the parameter name, without the input value. */
     public static function paramError(ParamError $e): Response
     {
         return ErrorCode::response(400, $e->errorCode, ['path' => $e->path]);

@@ -20,9 +20,9 @@ use Tokenlore\Util\MediaType;
 use Tokenlore\Util\Names;
 use Tokenlore\Util\Time;
 
-// Geräte der angemeldeten Nutzer (internal/httpapi/device_handlers.go, manage_handlers.go): Kopplungscode erzeugen,
-// auflisten (mit Hinweisen zum Zusammenlegen und Fragen nach dem Vorgänger), sperren, umbenennen, zusammenlegen, die
-// Frage nach dem Vorgänger beantworten. Alle Routen verlangen Sitzung und CSRF-Token (bei GET entfällt es).
+// Devices of the logged-in users (internal/httpapi/device_handlers.go, manage_handlers.go): create a pairing code,
+// list (with hints about merging and questions about the predecessor), block, rename, merge, and answer the question
+// about the predecessor. All routes require a session and a CSRF token (not for GET).
 final class DeviceHandlers
 {
 
@@ -37,9 +37,9 @@ final class DeviceHandlers
     }
 
     /**
-     * @param (callable(): int)|null $clock Unix-Sekunden (Standard: time())
-     * @param Audit|null $audit Sicherheitsprotokoll (Standard: error_log)
-     * @param (callable(string): void)|null $log Ziel für Fehlermeldungen (Standard: error_log)
+     * @param (callable(): int)|null $clock Unix seconds (default: time())
+     * @param Audit|null $audit security log (default: error_log)
+     * @param (callable(string): void)|null $log target for error messages (default: error_log)
      */
     public static function register(
         Router $router,
@@ -95,8 +95,8 @@ final class DeviceHandlers
     }
 
     /**
-     * Neuer Kopplungscode. Rumpf leer: für ein neues Gerät oder das Gerät der Kennung. Rumpf {"device_id": n}
-     * (JSON): für dieses eigene Gerät, das beim Einlösen neu gekoppelt wird; fremd oder unbekannt: 404.
+     * New pairing code. Empty body: for a new device or for the device of the identifier. Body {"device_id": n}
+     * (JSON): for this device of the user, which is paired anew when the code is redeemed; another user's or unknown: 404.
      *
      * @param array<string,string> $params
      */
@@ -124,7 +124,7 @@ final class DeviceHandlers
         }
         $this->audit->request($r, 'pair_code_created', (int) $r->attr('uid'), $deviceId === null ? [] : ['device' => $deviceId]);
         $fingerprint = $this->settings->caFingerprint();
-        // Gleicher Wortlaut wie „admin pair-code“; --ca nur mit hinterlegtem Zertifikat.
+        // Same wording as "admin pair-code"; --ca only with a stored certificate.
         $command = '/tokenlore:connect ' . BaseUrl::effective($r, $this->settings->publicUrl(), $this->settings->trustProxy())
             . ' ' . $c['code'] . ($fingerprint === '' ? '' : ' --ca ' . $fingerprint);
         return Response::json(200, [
@@ -137,10 +137,10 @@ final class DeviceHandlers
     }
 
     /**
-     * Geräte des Nutzers, Hinweise zum Zusammenlegen und offene Fragen nach dem Vorgänger:
+     * Devices of the user, hints about merging and open questions about the predecessor:
      * {"devices": [...], "merge_hints": [{"from": B, "into": A}], "predecessor_hints": [{"device_id": B,
      * "predecessor": {…}, "recommended": "same"|"new", "overlap_days": n}]} (Devices::predecessorHints).
-     * Scheitert das Berechnen der Hinweise, kommt die Liste trotzdem, mit leeren Hinweisen; der Fehler geht ins Log.
+     * If computing the hints fails, the list still comes back, with empty hints; the error goes to the log.
      *
      * @param array<string,string> $params
      */
@@ -164,8 +164,8 @@ final class DeviceHandlers
     }
 
     /**
-     * Hinweise aus $fn; bei einem Fehler eine leere Liste, die Ursache ins Fehlerprotokoll (wie Kernel::handle: nach
-     * außen nichts).
+     * Hints from $fn; on error an empty list, with the cause going to the error log (like Kernel::handle: nothing
+     * to the outside).
      *
      * @param callable(): list<mixed> $fn
      * @return list<mixed>
@@ -181,8 +181,8 @@ final class DeviceHandlers
     }
 
     /**
-     * Antwort auf die Frage nach dem Vorgänger für Gerät {id} (B) mit {"answer": "same"|"new"} (Devices::answerPredecessor).
-     * Andere Antwort oder Rumpf: 400; kein offenes Paar für B beim Nutzer (unbekannt, fremd, schon beantwortet): 404.
+     * Answer to the question about the predecessor for device {id} (B) with {"answer": "same"|"new"} (Devices::answerPredecessor).
+     * Any other answer or body: 400; no open pair for B for the user (unknown, another user's, already answered): 404.
      *
      * @param array<string,string> $params
      */
@@ -203,8 +203,8 @@ final class DeviceHandlers
     }
 
     /**
-     * Legt das Gerät aus dem Rumpf {"from": B} in das Gerät {id} (A) zusammen. B gleich A: 400; eines davon
-     * unbekannt oder fremd: 404.
+     * Merges the device from the body {"from": B} into device {id} (A). B equals A: 400; one of them is
+     * unknown or another user's: 404.
      *
      * @param array<string,string> $params
      */
@@ -259,10 +259,10 @@ final class DeviceHandlers
         return Response::empty();
     }
 
-    /** Geräte-ID aus dem Pfad: positive Ganzzahl; sonst null (Antwort 404). */
+    /** Device ID from the path: positive integer; otherwise null (response 404). */
     private static function deviceId(string $s): ?int
     {
-        // Mehr als 18 Stellen passen in keine vergebene ID und würden int überlaufen.
+        // More than 18 digits do not fit any assigned ID and would overflow int.
         return preg_match('/^[0-9]{1,18}\z/', $s) === 1 && (int) $s > 0 ? (int) $s : null;
     }
 }

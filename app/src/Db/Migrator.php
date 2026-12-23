@@ -8,49 +8,49 @@ use RuntimeException;
 use Throwable;
 use Tokenlore\Config\Paths;
 
-// Spielt die nummerierten Umstellungen (app/migrations/NNNN_name.sql) in die Datenbank ein.
+// Applies the numbered migrations (app/migrations/NNNN_name.sql) to the database.
 //
-// Ablauf von migrate():
-//  1. Schon auf dem neuesten Stand? Dann nichts tun (der Normalfall, ohne jede Sperre).
-//  2. Sperrdatei im Datenordner (flock) nehmen: wer zuerst kommt, stellt um, die anderen warten.
-//     VACUUM INTO geht nicht innerhalb einer Transaktion, deshalb hält die Sperre Sicherung
-//     und Umstellung zusammen.
-//  3. Stand unter der Sperre erneut lesen: wer zu spät kommt, tut nichts.
-//  4. Sicherung backup-<alter Stand>-<Zeit>-<32 Hex Zufall>.sqlite (Rechte 0600) per VACUUM INTO
-//     (nicht bei leerer Datenbank), erst unter einem Temp-Namen, nach Erfolg umbenannt; ohne Zeitlimit.
-//  5. Alle offenen Umstellungen in EINER Transaktion (BEGIN EXCLUSIVE); der Stand wird in der
-//     Transaktion noch einmal gelesen. Schlägt etwas fehl, bleibt alles wie vorher, und die gerade
-//     angelegte Sicherung wird wieder gelöscht (sonst verdrängt ein ständig scheiternder Aufruf
-//     die echten Sicherungen).
-//  6. Nur die letzten fünf Sicherungen bleiben liegen.
+// Flow of migrate():
+//  1. Already up to date? Then do nothing (the normal case, without any lock).
+//  2. Take the lock file in the data folder (flock): whoever comes first migrates, the others wait.
+//     VACUUM INTO does not work inside a transaction, so the lock keeps backup
+//     and migration together.
+//  3. Read the state again under the lock: whoever comes too late does nothing.
+//  4. Backup backup-<old state>-<time>-<32 hex random>.sqlite (permissions 0600) via VACUUM INTO
+//     (not for an empty database), first under a temp name, renamed after success; without a time limit.
+//  5. All open migrations in ONE transaction (BEGIN EXCLUSIVE); the state is read once more inside the
+//     transaction. If something fails, everything stays as before, and the backup just
+//     created is deleted again (otherwise a constantly failing call would push out
+//     the real backups).
+//  6. Only the last five backups are kept.
 //
-// Ist die Datenbank NEUER als die Umstellungen im Ordner, wirft migrate() eine Exception.
+// If the database is NEWER than the migrations in the folder, migrate() throws an exception.
 //
-// Nur Umstellungen aus der Packliste (install-manifest.json, Tokenlore\InstallCheck): In einer Installation zählt eine
-// Datei in app/migrations/ nur, wenn sie in der Packliste steht; ihr Inhalt muss beim Einspielen zur Prüfsumme dort
-// passen. Eine übrig gebliebene Datei einer älteren oder neueren Version oder eine fremde Datei läuft so nie. Ohne
-// Packliste stellt eine Installation nichts um (im Betrieb hat index.php dann schon 503 geantwortet). Im Entwicklungs-Repo
-// (InstallCheck::DEV_MARK neben dem Code) laufen alle Dateien des Ordners, wie in den Tests.
+// Only migrations from the package list (install-manifest.json, Tokenlore\InstallCheck): in an installation a file in
+// app/migrations/ counts only if it is in the package list; its content must match the checksum there when it is
+// applied. So a leftover file of an older or newer version or an unrelated file never runs. Without a
+// package list an installation migrates nothing (in operation index.php has already answered 503 by then). In the
+// development repo (InstallCheck::DEV_MARK next to the code) all files of the folder run, as in the tests.
 //
-// Für Umstellungsdateien gilt: sie laufen alle in einer Transaktion. Darin sind PRAGMA foreign_keys,
-// VACUUM und eigene BEGIN/COMMIT-Anweisungen nicht erlaubt bzw. wirkungslos.
+// For migration files: they all run in one transaction. PRAGMA foreign_keys,
+// VACUUM and BEGIN/COMMIT statements of their own are not allowed or have no effect inside it.
 final class Migrator
 {
-    // Höchste Nummer in app/migrations/; MigratorTest::testLatestMatchesMigrationFiles prüft das.
-    public const LATEST = 12;
+    // Highest number in app/migrations/; MigratorTest::testLatestMatchesMigrationFiles checks this.
+    public const LATEST = 13;
 
     private const KEEP_BACKUPS = 5;
     private const LOCK_FILE = 'migrate.lock';
-    // Name einer Sicherung, solange VACUUM INTO noch schreibt (tmp-backup-<32 Hex>.sqlite).
+    // Name of a backup while VACUUM INTO is still writing (tmp-backup-<32 hex>.sqlite).
     private const TEMP_PREFIX = 'tmp-backup-';
 
     private readonly string $migrationsDir;
     private readonly string $installDir;
 
     /**
-     * $migrationsDir und $installDir nur für Tests. Der Installationsordner (Packliste, Entwicklungsmerkmal) liegt relativ
-     * zum Code, nicht bei Paths::installDir(): Tests geben dort einen Ordner im Temp-Ordner an, laufen aber mit dem Code
-     * des Repos.
+     * $migrationsDir and $installDir only for tests. The installation folder (package list, development mark) lies relative
+     * to the code, not at Paths::installDir(): tests specify a folder in the temp folder there but run with the code
+     * of the repo.
      */
     public function __construct(
         private readonly Database $db,
@@ -62,7 +62,7 @@ final class Migrator
         $this->installDir = rtrim($installDir ?? dirname(__DIR__, 3), '/\\');
     }
 
-    // Aktueller Stand der Datenbank; 0 für eine leere Datei.
+    // Current state of the database; 0 for an empty file.
     public function currentVersion(): int
     {
         $pdo = $this->db->pdo();
@@ -74,9 +74,9 @@ final class Migrator
     }
 
     /**
-     * true bei einer Datenbank vom Stand vor dem Plugin-Archiv: Stand 1, aber ohne die Tabelle device_sign_keys. Dieser
-     * Stand hatte dieselbe Nummer, weil 0001 direkt geändert wurde; eine Umstellung gibt es nicht, der Betreiber richtet
-     * neu ein (OldDatabaseHandlers).
+     * true for a database from the state before the plugin archive: state 1, but without the table device_sign_keys. This
+     * state had the same number because 0001 was changed directly; there is no migration, the operator sets up
+     * again from scratch (OldDatabaseHandlers).
      */
     public function isPreArchive(): bool
     {
@@ -90,12 +90,12 @@ final class Migrator
     public function migrate(): void
     {
         $migrations = $this->migrations();
-        // Ziel ist die höchste Umstellung, die laufen darf: Eine liegengebliebene Datei mit höherer Nummer, die nicht in der
-        // Packliste steht, zählt nicht. Hat die Datenbank sie schon, gilt sie als neuer als dieser Code.
+        // The target is the highest migration that may run: a leftover file with a higher number that is not in the
+        // package list does not count. If the database already has it, it counts as newer than this code.
         $target = $migrations === [] ? 0 : max(array_keys($migrations));
         $current = $this->currentVersion();
         if ($current > $target) {
-            // Daten dürfen nie verloren gehen: eine neuere Datenbank nicht mit altem Code weiterbenutzen.
+            // Data must never be lost: do not keep using a newer database with old code.
             throw new RuntimeException(
                 "Database is newer than this tokenlore version (schema $current, known up to $target) – please install the newer version."
             );
@@ -129,11 +129,11 @@ final class Migrator
     }
 
     /**
-     * Umstellungen, die laufen dürfen: in einer Installation nur die aus der Packliste, mit ihrer Prüfsumme dort; im
-     * Entwicklungs-Repo alle im Ordner (Prüfsumme null). Die Packliste wird bei jedem Aufruf gelesen (ein paar KB): Nur so
-     * fällt auch eine liegengebliebene Datei mit einer Nummer über dem Stand der Datenbank auf (siehe migrate()).
+     * Migrations that may run: in an installation only those from the package list, with their checksum there; in the
+     * development repo all in the folder (checksum null). The package list is read on every call (a few KB): only this way
+     * a leftover file with a number above the state of the database is noticed too (see migrate()).
      *
-     * @return array<int, array{file: string, sha256: ?string}> Nummer => Datei und Prüfsumme, aufsteigend nach Nummer
+     * @return array<int, array{file: string, sha256: ?string}> number => file and checksum, ascending by number
      */
     private function migrations(): array
     {
@@ -160,7 +160,7 @@ final class Migrator
     }
 
     /**
-     * Dateiname => Prüfsumme der Umstellungen aus der Packliste; null im Entwicklungs-Repo (dann gilt jede Datei).
+     * File name => checksum of the migrations from the package list; null in the development repo (then every file counts).
      *
      * @return array<string, string>|null
      */
@@ -183,7 +183,7 @@ final class Migrator
         return $listed;
     }
 
-    // Pfad des Umstellungsordners in der Packliste, mit „/“ am Ende (im Paket „app/migrations/“).
+    // Path of the migrations folder in the package list, with "/" at the end (in the package "app/migrations/").
     private function manifestPrefix(): string
     {
         $dir = str_replace('\\', '/', rtrim($this->migrationsDir, '/\\'));
@@ -194,8 +194,8 @@ final class Migrator
         return substr($dir, strlen($install) + 1) . '/';
     }
 
-    // Lädt install-check.php (Klasse InstallCheck) relativ zum Code; im Betrieb hat index.php sie schon geladen. Kein
-    // Autoload: Die Datei liegt bewusst nicht unter app/.
+    // Loads install-check.php (class InstallCheck) relative to the code; in operation index.php has already loaded it. No
+    // autoload: the file is deliberately not under app/.
     private static function devMark(): string
     {
         if (!class_exists(\Tokenlore\InstallCheck::class, false)) {
@@ -216,9 +216,9 @@ final class Migrator
     }
 
     /**
-     * Sichert die Datenbank per VACUUM INTO zuerst unter einem Temp-Namen und benennt erst nach Erfolg um: Eine
-     * abgebrochene Sicherung (Zeitlimit, Absturz) sieht so nie wie eine fertige aus. Reste solcher Abbrüche
-     * räumt der nächste Lauf unter der Sperre weg. Das Zeitlimit von PHP fällt dafür weg (große Datenbanken).
+     * Backs up the database via VACUUM INTO first under a temp name and only renames after success: an
+     * aborted backup (time limit, crash) thus never looks like a finished one. Remnants of such aborts
+     * are cleaned up by the next run under the lock. PHP's time limit is lifted for the backup (large databases).
      */
     private function backup(int $version): string
     {
@@ -227,13 +227,13 @@ final class Migrator
         if (function_exists('set_time_limit')) {
             @set_time_limit(0);
         }
-        // Der Zufallsanteil macht den Namen unratbar, falls der Datenordner doch einmal über das Web
-        // erreichbar wäre (eine Sicherung enthält alle Daten).
+        // The random part makes the name unguessable, in case the data folder ever becomes reachable over the web
+        // (a backup contains all data).
         $random = bin2hex(random_bytes(16));
         $path = $dir . '/backup-' . $version . '-' . gmdate('YmdHis') . '-' . $random . '.sqlite';
         $temp = $dir . '/' . self::TEMP_PREFIX . $random . '.sqlite';
         $pdo = $this->db->pdo();
-        // Unter umask 0077 anlegen, damit die Sicherung nie mit offenen Rechten existiert.
+        // Create under umask 0077 so that the backup never exists with open permissions.
         $oldUmask = umask(0077);
         try {
             $pdo->exec('VACUUM INTO ' . $pdo->quote($temp));
@@ -250,7 +250,7 @@ final class Migrator
         return $path;
     }
 
-    /** Löscht Temp-Dateien abgebrochener Sicherungen (nur unter der Sperre aufrufen). */
+    /** Deletes temp files from aborted backups (only call under the lock). */
     private function removeTempBackups(string $dir): void
     {
         foreach (scandir($dir) ?: [] as $name) {
@@ -269,14 +269,14 @@ final class Migrator
 
     /**
      * @param array<int, array{file: string, sha256: ?string}> $migrations
-     * @return bool false, wenn inzwischen jemand anderes umgestellt hat (dann ist nichts zu tun)
+     * @return bool false if someone else has migrated in the meantime (then there is nothing to do)
      */
     private function apply(array $migrations, int $expectedFrom): bool
     {
         $pdo = $this->db->pdo();
         $pdo->exec('BEGIN EXCLUSIVE');
         try {
-            // Stand unter der Datenbanksperre noch einmal lesen: wer zu spät kommt, tut nichts.
+            // Read the state once more under the database lock: whoever comes too late does nothing.
             $current = $this->currentVersion();
             if ($current !== $expectedFrom) {
                 $pdo->exec('ROLLBACK');
@@ -290,19 +290,19 @@ final class Migrator
                 if ($sql === false) {
                     throw new RuntimeException("Cannot read migration: $file");
                 }
-                // Genau die geprüften Bytes einspielen: Wer die Datei zwischen Prüfung und Einspielen ersetzt, ändert nichts.
+                // Apply exactly the checked bytes: whoever replaces the file between check and applying changes nothing.
                 if ($sha256 !== null && !hash_equals($sha256, \Tokenlore\InstallCheck::fileHash($file, $sql))) {
                     throw new RuntimeException("Migration does not match the package list: $file");
                 }
                 $pdo->exec($sql);
-                // schema_version legt 0001 selbst an; ab da führt der Migrator die Nummer nach.
+                // schema_version is created by 0001 itself; from then on the Migrator keeps the number up to date.
                 $pdo->exec('DELETE FROM schema_version');
                 $pdo->exec('INSERT INTO schema_version (version) VALUES (' . $version . ')');
             }
             $pdo->exec('COMMIT');
             return true;
         } catch (Throwable $e) {
-            // Nicht über $pdo->inTransaction() entscheiden: vor PHP 8.4 kennt es BEGIN EXCLUSIVE nicht.
+            // Do not decide via $pdo->inTransaction(): before PHP 8.4 it does not know BEGIN EXCLUSIVE.
             Database::rollbackQuietly($pdo);
             throw $e;
         }
@@ -317,7 +317,7 @@ final class Migrator
                 $backups[$name] = sprintf('%010d-%s', (int) $m[1], $m[2]);
             }
         }
-        // Neueste zuerst: höherer Stand, bei gleichem Stand die spätere Zeit.
+        // Newest first: higher state, at the same state the later time.
         arsort($backups, SORT_STRING);
         foreach (array_slice(array_keys($backups), self::KEEP_BACKUPS) as $name) {
             unlink($dir . '/' . $name);

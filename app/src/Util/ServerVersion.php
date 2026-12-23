@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Tokenlore\Util;
 
-// Version des Servers aus der Datei VERSION im Installationsordner (liegt im Paket, siehe DistBuilder).
-// Fehlt sie oder steht etwas anderes als x.y.z darin, ist die Version unbekannt (null).
+// Server version from the VERSION file in the installation directory (part of the package, see DistBuilder).
+// If it is missing or contains something other than x.y.z, the version is unknown (null).
 final class ServerVersion
 {
     private const PATTERN = '/^\d{1,4}\.\d{1,4}\.\d{1,4}\z/';

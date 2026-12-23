@@ -4,27 +4,27 @@ declare(strict_types=1);
 
 namespace Tokenlore\Mail;
 
-// Liest den Inhalt von mail.local.php, ohne ihn auszuführen: `<?php`, dann `return` mit einer Liste fester Werte (Text
-// in '…' oder "…", Zahlen, true, false, null, Listen darin). Ausführen (require) geht nicht, weil PHP manche Fehler
-// (doppeltes Komma, exit) nicht fangen lässt; dann bräche jede Anfrage mit Sitzung ab. Die Erweiterung tokenizer
-// verlangt tokenlore nicht, und sie erkennt das doppelte Komma auch nicht.
+// Reads the content of mail.local.php without executing it: `<?php`, then `return` with a list of fixed values (text
+// in '…' or "…", numbers, true, false, null, lists inside it). Executing (require) is not an option because PHP does not
+// let some errors (double comma, exit) be caught; every request with a session would then abort. tokenlore does not
+// require the extension tokenizer, and it does not detect the double comma either.
 //
-// Regel: Was hier gilt, hat genau den Wert, den PHP beim Ausführen liefert (MailFileReaderTest vergleicht mit require).
-// Alles andere wird zu einem MailConfigError mit Zeile, der nie ein Stück der Datei nennt. Der ganze Leser geht
-// einmal vorwärts durch den Text und nutzt dafür strspn/strcspn statt längerer regulärer Ausdrücke, die an großen
-// Dateien an den Grenzen von PCRE scheitern.
+// Rule: what is valid here has exactly the value PHP returns when executing it (MailFileReaderTest compares with require).
+// Everything else becomes a MailConfigError with a line, which never names a piece of the file. The whole reader goes
+// forward through the text once and uses strspn/strcspn for it instead of longer regular expressions, which on large
+// files fail at the limits of PCRE.
 final class MailFileReader
 {
     private const BOM = "\xEF\xBB\xBF";
     private const SPACE = " \t\r\n";
-    /** Tiefer verschachtelte Listen gelten nicht: Kein Feld braucht eine, und der Leser ruft sich je Ebene selbst auf. */
+    /** Lists nested more deeply are not valid: no field needs one, and the reader calls itself for each level. */
     private const MAX_DEPTH = 8;
 
     private int $pos = 0;
     private readonly int $length;
-    /** Beginn des ersten Texts, der über das Zeilenende hinausgeht: dort fehlt fast immer das schließende Zeichen. */
+    /** Start of the first text that goes past the end of the line: there the closing character is almost always missing. */
     private ?int $openText = null;
-    /** @var array<int|string,int> Stelle des Werts je Feld der äußeren Liste */
+    /** @var array<int|string,int> position of the value per field of the outer list */
     private array $offsets = [];
 
     public function __construct(#[\SensitiveParameter] private readonly string $source)
@@ -33,7 +33,7 @@ final class MailFileReader
     }
 
     /**
-     * Der Wert hinter `return`, wie require ihn lieferte.
+     * The value behind `return`, as require would return it.
      *
      * @throws MailConfigError
      */
@@ -53,7 +53,7 @@ final class MailFileReader
             throw $this->error(MailConfigError::SYNTAX);
         }
         if ($this->word() !== 'return') {
-            // Eigener Code nur, wenn auch eine Liste zurückkommt; sonst hilft der Hinweis auf das fehlende return mehr.
+            // Custom code only if a list is returned as well; otherwise the hint about the missing return helps more.
             throw preg_match('/\breturn\s*(?:\[|array\b)/i', substr($this->source, $this->pos)) === 1
                 ? $this->error(MailConfigError::BROKEN)
                 : new MailConfigError(MailConfigError::NOT_ARRAY);
@@ -65,7 +65,7 @@ final class MailFileReader
         return $value;
     }
 
-    /** Zeile, in der der Wert eines Felds beginnt; null, wenn es das Feld nicht gibt. Erst nach read(). */
+    /** Line in which the value of a field begins; null if the field does not exist. Only after read(). */
     public function lineOf(string $field): ?int
     {
         return isset($this->offsets[$field]) ? $this->line($this->offsets[$field]) : null;
@@ -73,7 +73,7 @@ final class MailFileReader
 
     private function openTag(): void
     {
-        // UTF-16 („Unicode“ im Windows-Editor): Der Rat zu UTF-8 hilft, der zum fehlenden <?php nicht.
+        // UTF-16 ("Unicode" in the Windows editor): the advice on UTF-8 helps, the one on the missing <?php does not.
         if (str_starts_with($this->source, "\xFF\xFE") || str_starts_with($this->source, "\xFE\xFF")) {
             throw new MailConfigError(MailConfigError::ENCODING, null, 1);
         }
@@ -86,7 +86,7 @@ final class MailFileReader
         $this->pos += strlen($m[0]);
     }
 
-    /** `declare(strict_types=1);` steht in vielen Vorlagen für PHP-Dateien und ändert an festen Werten nichts. */
+    /** `declare(strict_types=1);` is in many templates for PHP files and changes nothing about fixed values. */
     private function declareStatement(): void
     {
         $this->pos += strlen('declare');
@@ -106,7 +106,7 @@ final class MailFileReader
         $this->expect(';');
     }
 
-    /** Nach dem Wert: `;` oder das schließende PHP-Tag. Text dahinter gäbe PHP nach return nicht mehr aus. */
+    /** After the value: `;` or the closing PHP tag. After return, PHP would no longer output text behind it. */
     private function end(): void
     {
         $this->skip();
@@ -153,12 +153,12 @@ final class MailFileReader
             $this->pos += strlen($word);
             return $word === 'null' ? null : $word === 'true';
         }
-        // Ein Satzzeichen, wo ein Wert stehen muss, ist ein Schreibfehler (doppeltes Komma, fehlender Wert); alles
-        // andere ist kein fester Wert (Funktion, Variable, Text ohne Anführungszeichen).
+        // A punctuation character where a value must be is a syntax error (double comma, missing value); everything
+        // else is not a fixed value (function, variable, text without quotation marks).
         throw $this->error($c === '' || strspn($c, ',;)]=') === 1 || $this->atClosingTag() ? MailConfigError::SYNTAX : MailConfigError::BROKEN);
     }
 
-    /** @return array<mixed> der Inhalt einer Liste bis zu ihrer schließenden Klammer $close */
+    /** @return array<mixed> the content of a list up to its closing bracket $close */
     private function items(string $close, int $depth): array
     {
         if ($depth >= self::MAX_DEPTH) {
@@ -189,7 +189,7 @@ final class MailFileReader
                     $this->offsets[$key] = $start;
                 }
             } elseif (array_key_exists(PHP_INT_MAX, $out)) {
-                // Danach gibt es keine freie Nummer mehr; PHP bräche hier mit einem Fehler ab.
+                // After that there is no free number left; PHP would abort here with an error.
                 throw $this->error(MailConfigError::BROKEN, $start);
             } else {
                 $out[] = $value;
@@ -217,7 +217,7 @@ final class MailFileReader
                 $this->noteOpenText($start);
                 return $out;
             }
-            // Nur \' und \\ sind besonders; vor jedem anderen Zeichen bleibt der \ stehen.
+            // Only \' and \\ are special; before any other character the \ stays.
             $next = $this->char();
             if ($next === "'" || $next === '\\') {
                 $out .= $next;
@@ -249,7 +249,7 @@ final class MailFileReader
                 $out .= $this->escape();
                 continue;
             }
-            // Eine Variable steht in „$name“, „${…“ und „{$…“; ein $ oder { vor etwas anderem ist nur ein Zeichen.
+            // A variable is in "$name", "${…" and "{$…"; a $ or { before anything else is just a character.
             if (preg_match('/\G(?:\$[A-Za-z_\x80-\xff{]|\{\$)/', $this->source, $m, 0, $this->pos) === 1) {
                 throw $this->error(MailConfigError::BROKEN);
             }
@@ -258,7 +258,7 @@ final class MailFileReader
         }
     }
 
-    /** Ein \ in "…" mit dem, was dazugehört, nach den Regeln von PHP. */
+    /** A \ in "…" with what belongs to it, following PHP's rules. */
     private function escape(): string
     {
         $next = substr($this->source, $this->pos + 1, 1);
@@ -287,7 +287,7 @@ final class MailFileReader
         return '\\';
     }
 
-    /** Wie PHP bei \u{…}: auch für die Hälften von Ersatzpaaren, die mb_chr ablehnt. */
+    /** Like PHP with \u{…}: also for the halves of surrogate pairs, which mb_chr rejects. */
     private static function utf8(int $code): string
     {
         return match (true) {
@@ -307,18 +307,20 @@ final class MailFileReader
             $this->pos++;
             $this->skip();
         }
-        // Auch ein Vorzeichen vor etwas anderem (Funktion, Text) landet hier und ist kein fester Wert.
+        // A sign before something else (function, text) also ends up here and is not a fixed value.
         if (preg_match('/\G(?:[0-9.][0-9A-Za-z_.]*+(?:(?<=[eE])[+-][0-9_]++)?)/', $this->source, $m, 0, $this->pos) !== 1) {
             throw $this->error(MailConfigError::BROKEN, $start);
         }
         $this->pos += strlen($m[0]);
         $digits = '[0-9]+(?:_[0-9]+)*';
         $text = str_replace('_', '', $m[0]);
+        // @: from PHP 8.6 on hexdec, bindec and octdec report a number above PHP_INT_MAX as a notice (here otherwise an exception).
+        // It becomes a floating-point number as in older versions.
         $number = match (true) {
             preg_match('/^(?:0|[1-9][0-9]*(?:_[0-9]+)*)\z/', $m[0]) === 1 => $text + 0,
-            preg_match('/^0[xX][0-9A-Fa-f]+(?:_[0-9A-Fa-f]+)*\z/', $m[0]) === 1 => hexdec(substr($text, 2)),
-            preg_match('/^0[bB][01]+(?:_[01]+)*\z/', $m[0]) === 1 => bindec(substr($text, 2)),
-            preg_match('/^0(?:[oO]|_)?[0-7]+(?:_[0-7]+)*\z/', $m[0]) === 1 => octdec(ltrim($text, 'oO0') ?: '0'),
+            preg_match('/^0[xX][0-9A-Fa-f]+(?:_[0-9A-Fa-f]+)*\z/', $m[0]) === 1 => @hexdec(substr($text, 2)),
+            preg_match('/^0[bB][01]+(?:_[01]+)*\z/', $m[0]) === 1 => @bindec(substr($text, 2)),
+            preg_match('/^0(?:[oO]|_)?[0-7]+(?:_[0-7]+)*\z/', $m[0]) === 1 => @octdec(ltrim($text, 'oO0') ?: '0'),
             preg_match("/^(?:(?:$digits)?\\.$digits|$digits\\.?)(?:[eE][+-]?$digits)?\\z/", $m[0]) === 1
                 && preg_match('/[.eE]/', $m[0]) === 1 => (float) $text,
             default => throw $this->error(MailConfigError::SYNTAX, $start),
@@ -326,7 +328,7 @@ final class MailFileReader
         return $sign * $number;
     }
 
-    /** Überspringt Leerraum und Kommentare; Kommentare dürfen beliebige Bytes enthalten. */
+    /** Skips whitespace and comments; comments may contain any bytes. */
     private function skip(): void
     {
         while (true) {
@@ -339,7 +341,7 @@ final class MailFileReader
                 }
                 $this->pos = $end + 2;
             } elseif ($two === '//' || ($two !== '#[' && str_starts_with($two, '#'))) {
-                // Bis zum Zeilenende oder bis zum schließenden PHP-Tag: Es gilt auch in einem Kommentar.
+                // Up to the end of the line or the closing PHP tag: it takes effect even in a comment.
                 $line = strcspn($this->source, "\r\n", $this->pos);
                 $tag = strpos(substr($this->source, $this->pos, $line), '?>');
                 $this->pos += $tag === false ? $line : $tag;
@@ -349,7 +351,7 @@ final class MailFileReader
         }
     }
 
-    /** Das Wort an dieser Stelle in Kleinbuchstaben (PHP unterscheidet bei return, array, true … nicht); sonst ''. */
+    /** The word at this position in lower case (PHP ignores case for return, array, true …); otherwise ''. */
     private function word(): string
     {
         return preg_match('/\G[A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*+/', $this->source, $m, 0, $this->pos) === 1 ? strtolower($m[0]) : '';
@@ -374,7 +376,7 @@ final class MailFileReader
         $this->pos++;
     }
 
-    /** Wie expect; ein Punkt hinter einem Wert setzt Texte zusammen und ist damit kein fester Wert. */
+    /** Like expect; a dot behind a value joins texts and is therefore not a fixed value. */
     private function expectAfterValue(string $char): void
     {
         if ($this->char() === '.') {
@@ -391,8 +393,8 @@ final class MailFileReader
     }
 
     /**
-     * Fehler an der Stelle $offset (sonst hier). Ging vorher ein Text über das Zeilenende hinaus, nennt er dessen
-     * Beginn: Bei 'ab\' oder einem vergessenen ' stolpert der Leser erst eine Zeile später.
+     * Error at the position $offset (otherwise here). If a text went past the end of the line before, it names that text's
+     * beginning: with 'ab\' or a forgotten ' the reader does not stumble until one line later.
      */
     private function error(string $reason, ?int $offset = null): MailConfigError
     {
@@ -401,7 +403,7 @@ final class MailFileReader
 
     private function line(int $offset): int
     {
-        // Am Ende der Datei die letzte Zeile mit Inhalt, nicht die leere dahinter.
+        // At the end of the file the last line with content, not the empty one behind it.
         $before = $offset >= $this->length ? rtrim($this->source, self::SPACE) : substr($this->source, 0, $offset);
         return 1 + (int) preg_match_all('/\r\n|\r|\n/', $before);
     }

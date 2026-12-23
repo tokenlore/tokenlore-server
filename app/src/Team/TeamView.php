@@ -8,18 +8,18 @@ use PDO;
 use Tokenlore\Auth\AuthError;
 use Tokenlore\Db\Database;
 
-// Schalter „Team-Übersicht“ je Mitglied (Spalte users.team_view, Umstellung 0011): an sieht das Mitglied die Team-Seite
-// über /api/team/* (Handlers\TeamHandlers), nur lesend. Den Schalter haben nur nicht gesperrte Mitglieder; der Admin
-// sieht die Team-Seite immer, gesperrte Konten behalten ihren gespeicherten Wert, bis sie entsperrt sind. Sperren,
-// Entsperren und die Übergabe der Admin-Rolle (Members) lassen den Wert stehen. Wirksam wird eine Änderung mit der
-// nächsten Anfrage: Auth\Sessions::user liest den Wert bei jeder Anfrage frisch.
+// "Team overview" switch per member (column users.team_view, migration 0011): when on, the member sees the team page
+// via /api/team/* (Handlers\TeamHandlers), read-only. Only non-blocked members have the switch; the admin
+// always sees the team page, blocked accounts keep their stored value until they are unblocked. Blocking,
+// unblocking and handing over the admin role (Members) leave the value unchanged. A change takes effect with the
+// next request: Auth\Sessions::user reads the value fresh on every request.
 final class TeamView
 {
     public function __construct(private readonly Database $db)
     {
     }
 
-    /** Schaltet ein Mitglied an oder aus. Fehler: AuthError UNKNOWN_USER; TeamViewError ADMIN, DISABLED. */
+    /** Turns a member on or off. Errors: AuthError UNKNOWN_USER; TeamViewError ADMIN, DISABLED. */
     public function set(int $id, bool $on): void
     {
         $this->db->tx(static function (PDO $pdo) use ($id, $on): void {
@@ -40,7 +40,7 @@ final class TeamView
         });
     }
 
-    /** „Alle an“ und „Alle aus“: alle nicht gesperrten Mitglieder auf einmal; Admin und gesperrte Konten bleiben. */
+    /** "All on" and "All off": all non-blocked members at once; admin and blocked accounts stay as they are. */
     public function setAll(bool $on): void
     {
         $this->db->pdo()->prepare("update users set team_view = ? where role = 'member' and disabled_at is null")->execute([$on ? 1 : 0]);

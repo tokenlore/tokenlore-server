@@ -6,33 +6,33 @@ namespace Tokenlore\Http;
 
 use Closure;
 
-// Sendet die Antwort und führt danach die angehängte Arbeit aus (Response::withAfter), etwa den Versand einer
-// Code-Mail. So verrät die Antwortdauer nicht, ob eine Mail rausging (Erfolgssatz 12: „Passwort vergessen?“, und beim
-// Code für eine eigene Adresse, ob sie vergeben ist).
+// Sends the response and then runs the attached work (Response::withAfter), such as sending a
+// code mail. So the response duration does not reveal whether a mail went out (success criterion 12: "Forgot your
+// password?", and for the code for one's own address, whether it is taken).
 //
-// - Mit PHP-FPM (fastcgi_finish_request) oder LiteSpeed (litespeed_finish_request): Antwort senden, Anfrage beim
-//   Webserver abschließen, dann die Arbeit.
-// - Ohne beides: Antwort unkomprimiert mit Content-Length und Connection: close senden und leeren, dann die Arbeit, dann
-//   warten, bis PAD_SECONDS seit dem Senden vergangen sind. Kommt das Leeren beim Browser nicht an (Puffer im
-//   Webserver), sieht er die Antwort erst nach dieser Wartezeit, aber auf jedem Weg gleich spät. Damit die Arbeit die
-//   Wartezeit nicht überschreitet, verschickt der Server Mails auf diesem Weg mit der Grenze MAIL_SECONDS
+// - With PHP-FPM (fastcgi_finish_request) or LiteSpeed (litespeed_finish_request): send the response, finish the request
+//   at the webserver, then the work.
+// - Without either: send the response uncompressed with Content-Length and Connection: close and flush it, then the work,
+//   then wait until PAD_SECONDS have passed since sending. If the flushing does not reach the browser (buffer in the
+//   webserver), it sees the response only after this waiting time, but equally late on every path. So that the work
+//   does not exceed the waiting time, the server sends mails on this path with the limit MAIL_SECONDS
 //   (app/routes.php).
 //
-// Drei Fallen auf dem zweiten Weg, alle unter Apache mit mod_php gemessen:
-// - Die Antwort braucht einen Inhalt: Eine 204 hält Apache bis zum Ende des PHP-Prozesses zurück.
-// - Komprimiert PHP oder Apache danach, stimmt Content-Length nicht (abgeschnittene Antwort) oder fehlt (der Browser
-//   wartet auf das Ende); darum schaltet plainOutput beides für diese Antwort ab.
-// - Die Wartezeit zählt ab dem Senden, nicht ab dem Anfang der Anfrage: Den bestimmt der Absender. Schickte er den Rumpf
-//   mit Absicht erst nach 4,5 s, blieben der Mail nur 0,5 s, und die Dauer verriete, ob eine rausging.
+// Three pitfalls on the second path, all measured under Apache with mod_php:
+// - The response needs content: Apache holds back a 204 until the end of the PHP process.
+// - If PHP or Apache compresses afterwards, Content-Length is wrong (truncated response) or missing (the browser
+//   waits for the end); therefore plainOutput turns both off for this response.
+// - The waiting time counts from sending, not from the start of the request: the sender determines that. If they sent the
+//   body only after 4.5 s on purpose, the mail would have only 0.5 s left, and the duration would reveal whether one went out.
 //
-// Ohne angehängte Arbeit sendet emit() die Antwort wie Response::send.
+// Without attached work, emit() sends the response like Response::send.
 final class AfterResponse
 {
-    /** Ohne Abschluss vorab (finisher): so lange (Sekunden ab dem Senden der Antwort) läuft jede Anfrage mit Arbeit weiter. */
+    /** Without finishing early (finisher): every request with work keeps running this long (seconds from sending the response). */
     public const PAD_SECONDS = 5.0;
-    /** Ohne Abschluss vorab (finisher): Grenze für einen SMTP-Versand nach der Antwort, deutlich unter PAD_SECONDS. */
+    /** Without finishing early (finisher): limit for an SMTP send after the response, well below PAD_SECONDS. */
     public const MAIL_SECONDS = 4.0;
-    /** Funktionen, mit denen PHP die Anfrage vor der Arbeit abschließt: PHP-FPM, LiteSpeed (LSAPI). */
+    /** Functions with which PHP finishes the request before the work: PHP-FPM, LiteSpeed (LSAPI). */
     public const FINISHERS = ['fastcgi_finish_request', 'litespeed_finish_request'];
 
     private readonly ?Closure $finishRequest;
@@ -43,14 +43,14 @@ final class AfterResponse
     private readonly ?Closure $plainOutput;
 
     /**
-     * @param (callable(): mixed)|null $finishRequest schließt die Anfrage beim Webserver ab (finisher());
-     *        null: gibt es nicht
-     * @param callable(): void $flush leert die Ausgabepuffer zum Browser
-     * @param callable(): float $now Sekunden (microtime(true))
-     * @param callable(float): void $sleep wartet so viele Sekunden
-     * @param callable(string): void $log Fehlerprotokoll für Arbeit, die mit einer Ausnahme endet
-     * @param (callable(): bool)|null $plainOutput schaltet vor dem Senden jede Komprimierung ab (plainOutput());
-     *        false: Es bleibt ein Puffer, der den Inhalt verändern kann. null: nichts zu tun
+     * @param (callable(): mixed)|null $finishRequest finishes the request at the webserver (finisher());
+     *        null: there is none
+     * @param callable(): void $flush empties the output buffers to the browser
+     * @param callable(): float $now seconds (microtime(true))
+     * @param callable(float): void $sleep waits that many seconds
+     * @param callable(string): void $log error log for work that ends with an exception
+     * @param (callable(): bool)|null $plainOutput turns off all compression before sending (plainOutput());
+     *        false: a buffer remains that can change the content. null: nothing to do
      */
     public function __construct(?callable $finishRequest, callable $flush, callable $now, callable $sleep, callable $log, ?callable $plainOutput = null)
     {
@@ -62,7 +62,7 @@ final class AfterResponse
         $this->plainOutput = $plainOutput === null ? null : Closure::fromCallable($plainOutput);
     }
 
-    /** Für index.php: die Funktionen von PHP. */
+    /** For index.php: the functions from PHP. */
     public static function forRuntime(): self
     {
         return new self(
@@ -84,11 +84,11 @@ final class AfterResponse
     }
 
     /**
-     * Sorgt dafür, dass die Antwort so beim Browser ankommt, wie sie gesendet wird. PHP komprimiert in einem
-     * Ausgabepuffer (zlib.output_compression, ob_gzhandler): alle verwerfen; ini_set reicht nicht, wenn der Hoster die
-     * Einstellung erzwingt. Apache (mod_deflate, mod_brotli) lässt sich nur unter mod_php von hier aus abschalten.
+     * Makes sure that the response reaches the browser as it is sent. PHP compresses in an
+     * output buffer (zlib.output_compression, ob_gzhandler): discard them all; ini_set is not enough if the host
+     * enforces the setting. Apache (mod_deflate, mod_brotli) can be turned off from here only under mod_php.
      *
-     * @return bool false, wenn sich ein Puffer nicht verwerfen lässt
+     * @return bool false if a buffer cannot be discarded
      */
     private static function plainOutput(): bool
     {
@@ -102,11 +102,11 @@ final class AfterResponse
     }
 
     /**
-     * Die einzige Stelle, die erkennt, ob PHP die Anfrage vor der Arbeit abschließen kann: der Name der Funktion dafür
-     * (FINISHERS, die erste vorhandene) oder null. Auch der Mailversand fragt hier (mail() nur mit Abschluss vorab,
+     * The only place that detects whether PHP can finish the request before the work: the name of the function for it
+     * (FINISHERS, the first one present) or null. Mail sending asks here too (mail() only with finishing early,
      * Mail\MailFile).
      *
-     * @param (callable(string): bool)|null $exists Ersatz für function_exists (Tests)
+     * @param (callable(string): bool)|null $exists replacement for function_exists (tests)
      */
     public static function finisher(?callable $exists = null): ?string
     {
@@ -119,9 +119,9 @@ final class AfterResponse
     }
 
     /**
-     * Kann PHP die Anfrage vor der Arbeit abschließen (PHP-FPM oder LiteSpeed)?
+     * Can PHP finish the request before the work (PHP-FPM or LiteSpeed)?
      *
-     * @param (callable(string): bool)|null $exists Ersatz für function_exists (Tests)
+     * @param (callable(string): bool)|null $exists replacement for function_exists (tests)
      */
     public static function canFinishEarly(?callable $exists = null): bool
     {
@@ -129,7 +129,7 @@ final class AfterResponse
     }
 
     /**
-     * Sendet $response (ohne Inhalt bei $withBody = false, also HEAD) und führt danach ihre Arbeit aus.
+     * Sends $response (without content when $withBody = false, i.e. HEAD) and then runs its work.
      */
     public function emit(Response $response, bool $withBody): void
     {
@@ -144,11 +144,11 @@ final class AfterResponse
             $this->run($jobs);
             return;
         }
-        // Bricht der Browser nach der Antwort ab, soll die Arbeit trotzdem zu Ende laufen.
+        // If the browser disconnects after the response, the work should still run to the end.
         ignore_user_abort(true);
         $plain = $this->plainOutput === null || ($this->plainOutput)();
         $sent = ($this->now)();
-        // Verändert ein Puffer den Inhalt noch, lieber ohne Länge: Die Antwort kommt dann spät, aber vollständig an.
+        // If a buffer still changes the content, better without a length: the response then arrives late but complete.
         ($plain ? self::closing($response) : $response)->send($withBody);
         ($this->flush)();
         $this->run($jobs);
@@ -159,8 +159,8 @@ final class AfterResponse
     }
 
     /**
-     * Die Antwort für den Weg ohne Abschluss vorab: Mit Content-Length und Connection: close weiß der Browser, dass
-     * sie vollständig ist, auch wenn PHP danach noch arbeitet.
+     * The response for the path without finishing early: with Content-Length and Connection: close the browser knows
+     * that it is complete, even if PHP keeps working afterwards.
      */
     public static function closing(Response $response): Response
     {
@@ -168,8 +168,8 @@ final class AfterResponse
     }
 
     /**
-     * Führt die Arbeit aus; eine Ausnahme landet im Fehlerprotokoll und hält die übrige Arbeit nicht auf (die Antwort ist
-     * schon gesendet).
+     * Runs the work; an exception ends up in the error log and does not hold up the rest of the work (the response is
+     * already sent).
      *
      * @param list<Closure(): void> $jobs
      */

@@ -4,35 +4,35 @@ declare(strict_types=1);
 
 namespace Tokenlore\Mail;
 
-// Ein Versand oder eine Prüfung beim Mailserver ist gescheitert. kind sagt, woran (die Webseite und die Einrichtung
-// übersetzen ihn in Alltagssprache); detail ist die Antwort des Mailservers oder eine kurze englische Erklärung,
-// ohne Zugangsdaten (MailConfig::redact) und ohne Steuerzeichen.
+// A send or a check at the mail server failed. kind says why (the website and the setup
+// translate it into everyday language); detail is the mail server's response or a short English explanation,
+// without credentials (MailConfig::redact) and without control characters.
 final class MailError extends \RuntimeException
 {
-    /** Keine Verbindung: Server nicht erreichbar, falscher Port, keine Antwort in der Zeit. */
+    /** No connection: server unreachable, wrong port, no response in time. */
     public const CONNECT = 'connect';
     /**
-     * Der Mailserver antwortet, aber zu langsam: erst nach der Frist für die Begrüßung (bei 'starttls'), oder die
-     * Zeitgrenze des Vorgangs lief ab, nachdem schon etwas von ihm kam. Ganz ohne Antwort bleibt es CONNECT. Ein anderer Dienst auf dem Port, der
-     * erst auf den TLS-Handschlag in Klartext antwortet (etwa ein Webserver), sieht genauso aus; die Texte nennen darum
-     * auch den Port.
+     * The mail server responds, but too slowly: only after the deadline for the greeting (with 'starttls'), or the
+     * time limit of the operation ran out after something had already come from it. With no response at all it stays CONNECT. A different service on the port that
+     * stays silent until the TLS handshake and then answers it in plain text (such as a web server) looks the same; the
+     * texts therefore name the port as well.
      */
     public const SLOW = 'slow';
-    /** Verschlüsselung kam nicht zustande (STARTTLS fehlt, falsche Art für den Port), ohne Zertifikatsfehler. */
+    /** Encryption was not established (STARTTLS missing, wrong kind for the port), without a certificate error. */
     public const TLS = 'tls';
-    /** Das Zertifikat des Mailservers ist ungültig oder lautet auf einen anderen Namen. */
+    /** The mail server's certificate is invalid or is issued for a different name. */
     public const CERTIFICATE = 'certificate';
-    /** Anmeldung abgelehnt (Benutzer oder Passwort falsch, keine Anmeldung angeboten). */
+    /** Sign-in rejected (wrong user or password, no sign-in offered). */
     public const AUTH = 'auth';
-    /** Absenderadresse abgelehnt (MAIL FROM). */
+    /** Sender address rejected (MAIL FROM). */
     public const SENDER = 'sender';
-    /** Empfängeradresse abgelehnt (RCPT TO). */
+    /** Recipient address rejected (RCPT TO). */
     public const RECIPIENT = 'recipient';
-    /** Sonst etwas; detail nennt die Antwort des Mailservers. */
+    /** Anything else; detail names the mail server's response. */
     public const OTHER = 'other';
-    /** Die PHP-Funktion mail() gibt es auf diesem Server nicht (abgeschaltet). */
+    /** The PHP function mail() does not exist on this server (disabled). */
     public const UNAVAILABLE = 'unavailable';
-    /** mail() meldet einen Fehler. */
+    /** mail() reports an error. */
     public const FAILED = 'failed';
 
     public const KINDS = [
@@ -40,7 +40,7 @@ final class MailError extends \RuntimeException
         self::OTHER, self::UNAVAILABLE, self::FAILED,
     ];
 
-    /** So lang darf detail höchstens werden (gespeichert und angezeigt). */
+    /** The maximum length detail may have (stored and shown). */
     private const MAX_DETAIL = 300;
 
     public readonly string $detail;
@@ -54,7 +54,7 @@ final class MailError extends \RuntimeException
         parent::__construct($kind . ($this->detail === '' ? '' : ': ' . $this->detail));
     }
 
-    /** Ohne Steuerzeichen (Zeilen mit „ / “ verbunden), gültiges UTF-8, höchstens MAX_DETAIL Zeichen. */
+    /** Without control characters (lines joined with " / "), valid UTF-8, at most MAX_DETAIL characters. */
     public static function clean(string $text): string
     {
         $text = mb_scrub($text, 'UTF-8');

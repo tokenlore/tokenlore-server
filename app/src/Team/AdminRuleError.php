@@ -7,19 +7,19 @@ namespace Tokenlore\Team;
 use Tokenlore\Http\ErrorCode;
 use Tokenlore\Http\Response;
 
-// Eine Änderung verstößt gegen „genau ein Admin“ (Übergabe, Sperren). Handler antworten mit 409, bei
-// NAME_MISMATCH mit 400 und path username. Geschrieben ist dann nichts.
+// A change violates "exactly one admin" (handover, blocking). Handlers answer with 409, with
+// NAME_MISMATCH with 400 and path username. Nothing is written then.
 final class AdminRuleError extends \RuntimeException
 {
-    /** Den Admin kann niemand sperren. */
+    /** Nobody can block the admin. */
     public const ADMIN_PROTECTED = 'admin_protected';
-    /** Nur der Admin selbst übergibt seine Rolle. */
+    /** Only the admin themself hands over their role. */
     public const NOT_ADMIN = 'not_admin';
-    /** Das Ziel der Übergabe ist schon Admin (der Admin selbst). */
+    /** The target of the handover is already admin (the admin themself). */
     public const TARGET_IS_ADMIN = 'target_is_admin';
-    /** Ein gesperrtes Konto kann nicht Admin werden. */
+    /** A blocked account cannot become admin. */
     public const TARGET_DISABLED = 'target_disabled';
-    /** Der eingetippte Name passt nicht zum Konto, das Admin werden soll. */
+    /** The typed name does not match the account that should become admin. */
     public const NAME_MISMATCH = 'name_mismatch';
 
     public function __construct(public readonly string $reason)
@@ -28,9 +28,9 @@ final class AdminRuleError extends \RuntimeException
     }
 
     /**
-     * Fehlerantwort der API; der Code ist $reason.
+     * Error response of the API; the code is $reason.
      *
-     * @param array<string, mixed> $extra weitere Felder, etwa path
+     * @param array<string, mixed> $extra further fields, such as path
      */
     public function response(int $status, array $extra = []): Response
     {

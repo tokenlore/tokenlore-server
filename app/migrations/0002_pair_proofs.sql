@@ -1,8 +1,8 @@
--- Angenommene Besitznachweise beim Koppeln (Fund Z9, Entscheidung Z9 a). Ein Nachweis signiert nur Vorsatz, server_id
--- und Code; vergibt der Server einen benutzten Code neu, wäre ein alter Nachweis wieder gültig. Deshalb merkt sich
--- Devices\Pairing::redeem jeden angenommenen Nachweis als Fingerabdruck (SHA-256 über Signaturschlüssel und Code, roh,
--- 32 Byte; die server_id ist je Server fest) und weist eine Wiederholung ab. Einträge werden nie gelöscht: Nach dem
--- Löschen gälte der Nachweis wieder. Höchstens ein Eintrag je erfolgreichem Koppeln.
+-- Accepted proof of possession when pairing (finding Z9, decision Z9 a). A proof only signs prefix, server_id
+-- and code; if the server reissued a used code, an old proof would be valid again. That is why
+-- Devices\Pairing::redeem remembers every accepted proof as a fingerprint (SHA-256 over signing key and code, raw,
+-- 32 bytes; server_id is fixed per server) and rejects a repeat. Entries are never deleted: after
+-- deletion the proof would be valid again. At most one entry per successful pairing.
 create table pair_proofs (
     fingerprint blob primary key check (typeof(fingerprint) = 'blob' and length(fingerprint) = 32),
     used_at integer not null

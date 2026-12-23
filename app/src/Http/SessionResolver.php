@@ -4,12 +4,12 @@ declare(strict_types=1);
 
 namespace Tokenlore\Http;
 
-// Schnittstelle zur Sitzungsprüfung; die Umsetzung liefert die Sitzungsverwaltung (Task 5).
+// Interface for the session check; the implementation is provided by the session management (Task 5).
 interface SessionResolver
 {
     /**
-     * Prüft ein Sitzungs-Token (Form ist schon geprüft) zum Zeitpunkt $now (Unix-Sekunden).
-     * null: unbekannt, abgelaufen oder Konto gesperrt. team_view: Schalter „Team-Übersicht“; fehlt er, gilt aus.
+     * Checks a session token (the format is already checked) at the point in time $now (Unix seconds).
+     * null: unknown, expired, or account blocked. team_view: "Team overview" switch; if it is missing, off applies.
      *
      * @return array{uid:int,csrf:string,role:string,team_view?:bool}|null
      */

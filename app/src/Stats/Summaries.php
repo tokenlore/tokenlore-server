@@ -9,54 +9,54 @@ use Throwable;
 use Tokenlore\Db\Database;
 use Tokenlore\Util\Sql;
 
-// Summen je Viertelstunde für die Auswertung (Tabellen sum_requests, sum_labels, Stand in summary_state). requests und
-// request_tools bleiben die Quelle; die Summen sind ein Abzug, den recompute() für eine Folge von Viertelstunden eines
-// Nutzers jederzeit vollständig aus der Quelle neu schreibt (löschen, dann gruppiert einfügen).
+// Totals per quarter hour for the analysis (tables sum_requests, sum_labels, state in summary_state). requests and
+// request_tools remain the source; the totals are an extract that recompute() rewrites completely from the source at
+// any time for a series of quarter hours of a user (delete, then insert grouped).
 //
-// Füllen ohne Cron und ohne Kommandozeile: advance() rechnet in Stücken von höchstens CHUNK Anfragen, jedes Stück eine
-// eigene Transaktion, bis die Zeit um ist. Aufgerufen wird es vor jeder Auswertung (prepare) und nach jedem Liefern;
-// bricht ein Aufruf ab, bleibt das Stück ungeschrieben und der nächste macht dort weiter. Erst neu berechnen
-// (Stand version ≠ VERSION), dann nachziehen: jede Anfrage mit rowid über watermark gehört noch nicht dazu, ihre
-// Viertelstunden werden neu gerechnet. Liefern zieht im selben Schreibvorgang nach (afterInsert), das Zusammenlegen
-// von Geräten hängt die Summen mit um (moveDevice). Solange die Summen nicht fertig und nachgezogen sind, rechnet die
-// Auswertung aus requests (usable).
+// Filling without cron and without the command line: advance() computes in chunks of at most CHUNK requests, each chunk
+// its own transaction, until the time is up. It is called before every analysis (prepare) and after every delivery;
+// if a call breaks off, the chunk stays unwritten and the next one continues there. First recompute
+// (state version ≠ VERSION), then catch up: every request with a rowid above the watermark is not included yet, their
+// quarter hours are recomputed. Delivery catches up in the same write operation (afterInsert), merging
+// devices moves the totals along (moveDevice). As long as the totals are not finished and caught up, the
+// analysis computes from requests (usable).
 //
-// Neue Kennzahl: Spalte per Umstellung anlegen, in die Abfragen unten aufnehmen, VERSION erhöhen.
+// New metric: add a column via migration, take it into the queries below, raise VERSION.
 //
-// Beträge stehen nie in den Summen, nur die Preisklasse (Prices::classSql). Ein neuer Preis gilt deshalb sofort; nur eine
-// neue Grenze für große Anfragen ändert die Klasse, und dann rechnet advance() von selbst neu (stamp).
+// Amounts are never in the totals, only the price class (Prices::classSql). So a new price applies immediately; only a
+// new limit for large requests changes the class, and then advance() recomputes on its own (stamp).
 final class Summaries
 {
-    /** Stand der Summen; erhöhen, wenn sich ihr Inhalt ändert: dann rechnet advance() alles neu. */
+    /** State of the totals; raise it when their content changes: then advance() recomputes everything. */
     public const VERSION = 2;
-    /** Höchstzahl der Anfragen je Stück. */
+    /** Maximum number of requests per chunk. */
     public const CHUNK = 10000;
-    /** Länge einer Viertelstunde in Millisekunden. */
+    /** Length of a quarter hour in milliseconds. */
     public const Q_MS = 900000;
-    /** Rechenzeit je Aufruf von prepare() in Sekunden. */
+    /** Computation time per call of prepare() in seconds. */
     private const BUDGET = 1.5;
     private const TOKENS = '(coalesce(r.input, 0) + coalesce(r.output, 0) + coalesce(r.cache_create, 0) + coalesce(r.cache_read, 0))';
     private const KEY = 'r.user_id, r.ts / 900000, r.model, r.device_id, r.account_id';
 
     /**
-     * Wert von summary_state.version für die Summen, wie dieser Code sie rechnet: VERSION und eine Prüfzahl der Grenzen für
-     * große Anfragen aus der Preisliste. Weicht der gespeicherte Wert ab, sind die Summen veraltet.
+     * Value of summary_state.version for the totals as this code computes them: VERSION and a checksum of the limits for
+     * large requests from the price list. If the stored value differs, the totals are outdated.
      */
     public static function stamp(?Prices $prices = null): int
     {
         return (self::VERSION << 32) | crc32((string) json_encode(($prices ?? Prices::load())->thresholds()));
     }
 
-    /** @param int $chunk Höchstzahl der Anfragen je Stück (kleiner nur in Tests) */
+    /** @param int $chunk maximum number of requests per chunk (smaller only in tests) */
     public function __construct(private readonly Database $db, private readonly int $chunk = self::CHUNK)
     {
     }
 
     /**
-     * Rechnet vor einer Auswertung höchstens BUDGET Sekunden weiter, wenn die Summen nicht fertig oder nicht nachgezogen
-     * sind; nicht innerhalb einer Transaktion und nicht, solange ein anderer schreibt (dann rechnet die Auswertung aus requests).
-     * Scheitert das Rechnen (etwa Speicher des Webspace voll), landet der Fehler im Fehlerprotokoll und die Auswertung
-     * rechnet aus requests; eine Lieferung ist dann schon gespeichert.
+     * Continues computing for at most BUDGET seconds before an analysis, if the totals are not finished or not caught up;
+     * not within a transaction and not while another one is writing (then the analysis computes from requests).
+     * If the computation fails (for example because the webspace has no storage left), the error ends up in the error log and the analysis
+     * computes from requests; a delivery is then already stored.
      */
     public function prepare(): void
     {
@@ -71,8 +71,8 @@ final class Summaries
     }
 
     /**
-     * Rechnet in Stücken weiter, bis die Summen fertig und nachgezogen sind oder $budget Sekunden um sind (ein
-     * angefangenes Stück wird noch fertig). Wartet nicht auf eine Schreibsperre. true, wenn danach alles fertig ist.
+     * Continues computing in chunks, until the totals are finished and caught up or $budget seconds are up (a
+     * started chunk is still finished). Does not wait for a write lock. true if everything is finished afterwards.
      */
     public function advance(float $budget): bool
     {
@@ -87,7 +87,7 @@ final class Summaries
         return $done;
     }
 
-    /** Ein Stück in eigener Transaktion: true fertig, false noch nicht, null Datenbank belegt. */
+    /** One chunk in its own transaction: true finished, false not yet, null database busy. */
     private function step(PDO $pdo): ?bool
     {
         $wait = (int) $pdo->query('PRAGMA busy_timeout')->fetchColumn();
@@ -107,13 +107,13 @@ final class Summaries
             try {
                 $pdo->exec('ROLLBACK');
             } catch (Throwable) {
-                // Die ursprüngliche Exception ist die wichtigere.
+                // The original exception is the more important one.
             }
             throw $e;
         }
     }
 
-    /** Ein Stück innerhalb einer Schreibtransaktion. */
+    /** One chunk within a write transaction. */
     private static function stepIn(PDO $pdo, int $chunk): bool
     {
         $s = self::state($pdo);
@@ -132,7 +132,7 @@ final class Summaries
         return self::catchUp($pdo, $chunk);
     }
 
-    /** Rechnet die nächsten höchstens $chunk Anfragen ab (Nutzer, Viertelstunde) neu und rückt den Zeiger vor. */
+    /** Recomputes at most the next $chunk requests, starting at (user, quarter hour), and moves the pointer forward. */
     private static function buildChunk(PDO $pdo, int $user, int $q, int $chunk): void
     {
         if ($q === PHP_INT_MIN) {
@@ -158,8 +158,8 @@ final class Summaries
     }
 
     /**
-     * Zieht die Anfragen mit rowid über watermark nach, höchstens $limit (0: alle): ihre Viertelstunden werden neu
-     * gerechnet. true, wenn danach nichts mehr fehlt.
+     * Catches up the requests with a rowid above the watermark, at most $limit (0: all): their quarter hours are
+     * recomputed. true if nothing is missing afterwards.
      */
     private static function catchUp(PDO $pdo, int $limit): bool
     {
@@ -174,7 +174,7 @@ final class Summaries
             $buckets[(int) $b['user_id']][] = (int) $b['q'];
         }
         foreach ($buckets as $user => $qs) {
-            // Aufeinanderfolgende Viertelstunden in einem Zug.
+            // Consecutive quarter hours in one go.
             $a = $qs[0];
             $prev = $a;
             foreach (array_slice($qs, 1) as $qq) {
@@ -191,8 +191,8 @@ final class Summaries
     }
 
     /**
-     * Schreibt die Summen des Nutzers für die Viertelstunden [$from, $to) neu aus requests und request_tools.
-     * PHP_INT_MAX als $to: bis zum Ende.
+     * Rewrites the totals of the user for the quarter hours [$from, $to) fresh from requests and request_tools.
+     * PHP_INT_MAX as $to: up to the end.
      */
     public static function recompute(PDO $pdo, int $user, int $from, int $to): void
     {
@@ -241,9 +241,9 @@ final class Summaries
     }
 
     /**
-     * Nach dem Einfügen von Anfragen, in derselben Schreibtransaktion: zieht die Summen nach, wenn sie fertig sind,
-     * höchstens $limit Anfragen. Was während einer Neuberechnung geliefert wurde, kann mehr sein; das holen prepare()
-     * nach der Lieferung und vor den Auswertungen in Stücken nach, bis dahin rechnen die Auswertungen aus requests.
+     * After inserting requests, in the same write transaction: catches the totals up if they are finished,
+     * at most $limit requests. What was delivered during a recomputation can be more; prepare() fetches that
+     * after the delivery and before the analyses in chunks, until then the analyses compute from requests.
      */
     public static function afterInsert(PDO $pdo, int $limit = self::CHUNK): void
     {
@@ -253,7 +253,7 @@ final class Summaries
         }
     }
 
-    /** Beim Zusammenlegen von Geräten, in derselben Schreibtransaktion: die Summen von $from gehören danach $into. */
+    /** When merging devices, in the same write transaction: the totals of $from belong to $into afterwards. */
     public static function moveDevice(PDO $pdo, int $uid, int $into, int $from): void
     {
         foreach (['sum_requests', 'sum_labels'] as $t) {
@@ -261,16 +261,16 @@ final class Summaries
         }
     }
 
-    /** Verwirft die Summen; advance() berechnet sie danach von vorn neu (Admin: „Summen neu berechnen“). */
+    /** Discards the totals; advance() recomputes them from scratch afterwards (admin: "Recalculate totals"). */
     public function reset(): void
     {
         $this->db->pdo()->exec('update summary_state set version = 0, ready = 0');
     }
 
     /**
-     * Ob die Auswertung für die Nutzer $uids die Summen nutzen darf: fertig, im aktuellen Stand, nachgezogen und keiner
-     * dieser Nutzer hat eine Anfrage mit Versatz außerhalb der Viertelstunden ($uids leer: über alle Nutzer). Innerhalb
-     * der Lesetransaktion der Auswertung aufrufen (derselbe Stand wie die Abfragen).
+     * Whether the analysis may use the totals for the users $uids: finished, at the current state, caught up, and none
+     * of these users has a request with an offset outside the quarter hours ($uids empty: across all users). Call within
+     * the read transaction of the analysis (same state as the queries).
      *
      * @param list<int> $uids
      */
@@ -280,8 +280,8 @@ final class Summaries
     }
 
     /**
-     * Ob einer der Nutzer (leer: irgendeiner) eine Anfrage mit Versatz außerhalb der Viertelstunden hat; liest nur den
-     * Teilindex requests_odd_offset_idx.
+     * Whether one of the users (empty: any one) has a request with an offset outside the quarter hours; reads only the
+     * partial index requests_odd_offset_idx.
      *
      * @param list<int> $uids
      */
@@ -301,8 +301,8 @@ final class Summaries
     }
 
     /**
-     * Stand für die Admin-Seite: ready (fertig und nachgezogen), progress (0 bis 1, Anteil der eingerechneten Anfragen)
-     * und unused (fertig, aber für mindestens einen Nutzer wegen eines Versatzes außerhalb der Viertelstunden nicht genutzt).
+     * State for the admin page: ready (finished and caught up), progress (0 to 1, share of the requests already included)
+     * and unused (finished, but not used for at least one user because of an offset outside the quarter hours).
      *
      * @return array{ready: bool, progress: float, unused: bool}
      */

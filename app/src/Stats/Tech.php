@@ -9,22 +9,22 @@ use Tokenlore\Db\Database;
 use Tokenlore\Util\Sql;
 use Tokenlore\Util\Time;
 
-// Technik eines Nutzers für die Seite „Technik“: GET /api/stats/tech. Zwischenspeicher je Tag (gelesen,
-// geschrieben 1 h / 5 min, frisch), Fehlgriffe nach Grund und je Tag, Websuchen und abgerufene Webseiten je Tag, Fehler und
-// Limits als Liste.
-// Fehlerzeilen haben kein Modell; ein Modellfilter gilt für sie nicht.
+// Technical figures of a user for the page "Technik": GET /api/stats/tech. Cache per day (read,
+// written 1 h / 5 min, fresh), misses by reason and per day, web searches and fetched web pages per day, errors and
+// limits as a list.
+// Error lines have no model; a model filter does not apply to them.
 final class Tech
 {
-    /** Höchstzahl der Fehler in der Liste (die jüngsten). */
+    /** Maximum number of errors in the list (the most recent). */
     public const MAX_ERRORS = 2000;
 
-    /** @param bool $summaries false: immer aus den Einzelanfragen rechnen (Vergleich in Tests) */
+    /** @param bool $summaries false: always compute from the individual requests (comparison in tests) */
     public function __construct(private readonly Database $db, private readonly bool $summaries = true)
     {
     }
 
     /**
-     * @param array<string,mixed> $f Filter wie Stats::NO_FILTER
+     * @param array<string,mixed> $f filter like Stats::NO_FILTER
      * @return array<string,mixed>
      */
     public function forUser(int $uid, array $f): array

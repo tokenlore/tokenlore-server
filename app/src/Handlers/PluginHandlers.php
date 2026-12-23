@@ -20,18 +20,18 @@ use Tokenlore\Protocol\Limits;
 use Tokenlore\Protocol\Signature;
 use Tokenlore\Protocol\Validator;
 
-// Routen des Plugins ohne Sitzung (internal/httpapi/device_handlers.go): Kopplung, CA-Abruf und Server-Kennung.
-// Die Datenannahme (POST /api/plugin/ingest) liegt in einer eigenen Klasse.
+// Plugin routes without a session (internal/httpapi/device_handlers.go): pairing, CA fetch and server identifier.
+// The data intake (POST /api/plugin/ingest) lives in its own class.
 final class PluginHandlers
 {
     /**
-     * Merkmale in GET /api/plugin/info (protocol/doc.md, „Server ID“). predecessor: Koppeln nimmt
-     * predecessor_source und predecessor_answer an und fragt nach dem Vorgänger. request_details: die Datenannahme
-     * nimmt die neuen Felder der Anfragezeile und Fehlerzeilen (kind error) an.
+     * Features in GET /api/plugin/info (protocol/doc.md, "Server ID"). predecessor: pairing accepts
+     * predecessor_source and predecessor_answer and asks about the predecessor. request_details: the data intake
+     * accepts the new fields of the request line, and error lines (kind error).
      */
     public const FEATURES = ['predecessor', 'request_details'];
 
-    /** Gültige Werte von predecessor_answer, genau so geschrieben. */
+    /** Valid values of predecessor_answer, written exactly like this. */
     private const PREDECESSOR_ANSWERS = ['same', 'new', 'later'];
 
     private function __construct(
@@ -43,23 +43,23 @@ final class PluginHandlers
     }
 
     /**
-     * @param (callable(): int)|null $clock Unix-Sekunden (Standard: time())
-     * @param Audit|null $audit Sicherheitsprotokoll (Standard: error_log)
+     * @param (callable(): int)|null $clock Unix seconds (default: time())
+     * @param Audit|null $audit security log (default: error_log)
      */
     public static function register(Router $router, Middleware $mw, Pairing $pairing, ServerSettings $settings, ?callable $clock = null, ?Audit $audit = null): void
     {
         $h = new self($pairing, $settings, $clock === null ? time(...) : Closure::fromCallable($clock), $audit ?? new Audit());
         $router->add('POST', '/api/plugin/pair', Middleware::chain($h->pair(...), $mw->limitIp('pair'), $mw->jsonOnly(), $mw->maxBody(4096)));
-        // Öffentlich, damit das Plugin vor dem Koppeln den Fingerabdruck vergleichen kann; die IP-Grenze greift vor jedem Zugriff.
+        // Public, so that the plugin can compare the fingerprint before pairing; the IP limit applies before every access.
         $router->add('GET', '/api/plugin/ca', Middleware::chain($h->ca(...), $mw->limitIp('ca')));
-        // Öffentlich, damit das Plugin vor dem Koppeln device_source aus server_id bilden kann; IP-Grenze wie beim CA-Abruf.
+        // Public, so that the plugin can build device_source from server_id before pairing; IP limit as for the CA fetch.
         $router->add('GET', '/api/plugin/info', Middleware::chain($h->info(...), $mw->limitIp('info')));
     }
 
     /**
-     * Kennung des Servers, älteste angenommene Plugin-Version und Merkmale über die Grundform des Protokolls hinaus
-     * (FEATURES). Alles öffentlich: server_id ist ohne die Kennung des Rechners wertlos, Mindestversion und Merkmale
-     * stehen im Code.
+     * Identifier of the server, oldest accepted plugin version and features beyond the basic form of the protocol
+     * (FEATURES). All public: server_id is worthless without the computer's identifier, minimum version and features
+     * are in the code.
      *
      * @param array<string,string> $params
      */
@@ -73,10 +73,10 @@ final class PluginHandlers
     }
 
     /**
-     * Koppeln laut Abschnitt „Pairing“ in protocol/doc.md. Prüfreihenfolge: Form des Rumpfs (400), Plugin-Version
-     * (400, zu alt 426 vor jeder weiteren Prüfung, der Code bleibt gültig), dann die übrigen Felder (400), darunter der
-     * Besitznachweis sign_public_key_proof direkt nach dem Signaturschlüssel und vor dem Einlösen des Codes. Jeder
-     * Feldfehler nennt das Feld in path, nie einen Wert aus dem Rumpf.
+     * Pairing per the "Pairing" section in protocol/doc.md. Check order: shape of the body (400), plugin version
+     * (400, too old 426 before any further check, the code stays valid), then the remaining fields (400), including the
+     * proof of possession sign_public_key_proof directly after the signing key and before redeeming the code. Every
+     * field error names the field in path, never a value from the body.
      *
      * @param array<string,string> $params
      */
@@ -91,7 +91,7 @@ final class PluginHandlers
             return $field === '' ? Response::error(400, 'Invalid request') : $bad('Invalid request', $field);
         }
         $req = array_merge(array_fill_keys($text, ''), $v);
-        // Fehlt das Feld (älteres Plugin), gilt der Name als nicht ausdrücklich gewählt.
+        // If the field is missing (older plugin), the name counts as not explicitly chosen.
         $explicit = ($v['device_name_explicit'] ?? false) === true;
         if (preg_match(Limits::VERSION_PATTERN, $req['plugin_version']) !== 1) {
             return $bad('Invalid plugin version', 'plugin_version');
@@ -118,10 +118,10 @@ final class PluginHandlers
         if ($signKey === null) {
             return $bad('Invalid signing key (Base64, 32 bytes)', 'sign_public_key');
         }
-        // Besitznachweis vor jeder Verwendung des Schlüssels: Wer einen fremden öffentlichen Schlüssel nur kennt,
-        // kann ihn nicht als seinen melden und so das echte Gerät aussperren. Die server_id im Nachweis verhindert, dass
-        // ein auf einem anderen Server mitgelesener Nachweis hier gilt. Gegen einen falschen Server, der diese server_id
-        // meldet, schützt sie nicht; dagegen gewinnt der neueste gültige Nachweis (Pairing::redeem).
+        // Proof of possession before every use of the key: whoever only knows someone else's public key
+        // cannot report it as their own and thus lock out the real device. The server_id in the proof prevents a proof
+        // intercepted on another server from being valid here. It does not protect against a fake server that reports this
+        // server_id; against that the newest valid proof wins (Pairing::redeem).
         if (!Signature::verifyPairProof($this->settings->serverId(), $req['code'], $req['sign_public_key_proof'], $signKey)) {
             return $bad('Proof of possession for the signing key is missing or does not match', 'sign_public_key_proof');
         }
@@ -137,7 +137,7 @@ final class PluginHandlers
             }
             $previousRaw[] = $raw;
         }
-        // Vorgänger (optional): ein vorhandener Wert muss gültig sein, auch wenn keine Frage ansteht.
+        // Predecessor (optional): an existing value must be valid, even if no question is pending.
         $predSource = $v['predecessor_source'] ?? null;
         if ($predSource !== null && !Validator::deviceSource($predSource)) {
             return $bad('Invalid predecessor ID (64 lowercase hex characters)', 'predecessor_source');
@@ -158,11 +158,11 @@ final class PluginHandlers
             $this->audit->request($r, 'pairing_rejected', $e->userId);
             return Response::error(409, $e->getMessage());
         } catch (PredecessorQuestion $e) {
-            // Nur Angaben und Empfehlung; Fragetext und Folgen formuliert das Plugin. Code und Nachweis bleiben gültig.
+            // Only information and a recommendation; the plugin formulates the question text and the consequences. Code and proof stay valid.
             $this->audit->request($r, 'pairing_predecessor_asked', $e->userId, ['device' => $e->predecessor['device_id']]);
             return Response::json(409, ['error' => 'predecessor_question', 'predecessor' => $e->predecessor, 'recommended' => $e->recommended]);
         } catch (ProofReused $e) {
-            // Ein Nachweis gilt nur einmal (Entscheidung Z9 a); der Code bleibt gültig.
+            // A proof is valid only once (decision Z9 a); the code stays valid.
             $this->audit->request($r, 'pairing_rejected', $e->userId);
             return $bad($e->getMessage(), 'sign_public_key_proof');
         }
@@ -170,17 +170,17 @@ final class PluginHandlers
         return Response::json(200, [
             'device_id' => $paired['device_id'],
             'device_key' => $paired['key'],
-            // Leer ohne hinterlegtes Zertifikat: das Plugin prüft dann wie ein Browser.
+            // Empty without a stored certificate: the plugin then checks like a browser.
             'ca_fingerprint' => $this->settings->caFingerprint(),
             'repaired' => $paired['repaired'],
-            // Kanonisches Base64 (Validator::signKey), also genau wie gesendet.
+            // Canonical Base64 (Validator::signKey), so exactly as sent.
             'sign_keys_refused' => array_map('base64_encode', $paired['sign_keys_refused']),
         ]);
     }
 
     /**
-     * Das öffentliche CA-Zertifikat. Ausgegeben wird nur der neu kodierte erste CERTIFICATE-Block
-     * (siehe ServerSettings), nie Rohtext; ohne hinterlegtes Zertifikat 404.
+     * The public CA certificate. Only the newly encoded first CERTIFICATE block is output
+     * (see ServerSettings), never raw text; 404 without a stored certificate.
      *
      * @param array<string,string> $params
      */

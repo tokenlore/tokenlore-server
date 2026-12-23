@@ -14,21 +14,21 @@ use Tokenlore\Stats\Summaries;
 use Tokenlore\Util\Names;
 use Tokenlore\Util\Time;
 
-// Geräte eines Nutzers: auflisten, sperren, umbenennen (devices/keys.go, rename.go, handlers/stats.DeviceTotals).
+// Devices of a user: list, block, rename (devices/keys.go, rename.go, handlers/stats.DeviceTotals).
 final class Devices
 {
-    /** @param bool $summaries false: Summen je Gerät immer aus den Einzelanfragen (Vergleich in Tests) */
+    /** @param bool $summaries false: totals per device always from the individual requests (comparison in tests) */
     public function __construct(private readonly Database $db, private readonly bool $summaries = true)
     {
     }
 
     /**
-     * Alle Signaturschlüssel eines Geräts (32 Byte roh, ohne Doppelte): zuerst der am Geräteschlüssel $keyHash
-     * gemeldete (der liefernde), dann die an device_keys, der aktive und dann der neueste zuerst, gesperrte
-     * eingeschlossen; danach die früheren aus device_sign_keys, die neuesten zuerst. Ohne $keyHash steht der Schlüssel
-     * des aktiven Geräteschlüssels vorn. Unbekanntes Gerät: leere Liste.
+     * All signing keys of a device (32 raw bytes, without duplicates): first the one reported at the device key $keyHash
+     * (the delivering one), then the ones at device_keys, the active one and then the newest first, blocked ones
+     * included; afterwards the earlier ones from device_sign_keys, newest first. Without $keyHash the key of
+     * the active device key comes first. Unknown device: empty list.
      *
-     * @param string|null $keyHash Hash des liefernden Geräteschlüssels (hashKey)
+     * @param string|null $keyHash hash of the delivering device key (hashKey)
      * @return list<string>
      */
     public function signKeys(int $deviceId, ?string $keyHash = null): array
@@ -37,7 +37,7 @@ final class Devices
     }
 
     /**
-     * signKeys über eine gegebene Verbindung, auch innerhalb einer laufenden Transaktion (Koppeln, Zusammenlegen).
+     * signKeys over a given connection, also inside a running transaction (pairing, merging).
      *
      * @return list<string>
      */
@@ -58,9 +58,9 @@ final class Devices
     }
 
     /**
-     * Alle Signaturschlüssel des Geräts, dem der Geräteschlüssel mit dem Hash $keyHash jetzt gehört (nach einem
-     * Zusammenlegen also das verbliebene Gerät), der an diesem Geräteschlüssel gemeldete zuerst (signKeys). Gesperrte
-     * Geräteschlüssel zählen mit; unbekannter Hash: leere Liste.
+     * All signing keys of the device that the device key with hash $keyHash belongs to now (after a
+     * merge, therefore the remaining device), the one reported at this device key first (signKeys). Blocked
+     * device keys count too; unknown hash: empty list.
      *
      * @return list<string>
      */
@@ -75,8 +75,8 @@ final class Devices
     }
 
     /**
-     * Hash eines Geräteschlüssels, wie er in device_keys.key_hash steht (SHA-256, roh). Die Datenannahme
-     * prüft einen Schlüssel mit demselben Hash gegen device_keys (nicht gesperrt) und devices (nicht gesperrt).
+     * Hash of a device key, as it is stored in device_keys.key_hash (SHA-256, raw). The data intake
+     * checks a key with the same hash against device_keys (not blocked) and devices (not blocked).
      */
     public static function hashKey(string $key): string
     {
@@ -84,8 +84,8 @@ final class Devices
     }
 
     /**
-     * Letzter Abgleich über alle nicht gesperrten Geräte des Benutzers: wann und von welchem Gerät
-     * (für die Anzeige „Abgleich vor …“ in der Kopfzeile). Ohne Abgleich beides null.
+     * Last sync across all not blocked devices of the user: when and from which device
+     * (for the "Synced … ago" display in the header). Without a sync both null.
      *
      * @return array{last_sync_at: ?string, device: ?string}
      */
@@ -103,10 +103,10 @@ final class Devices
     }
 
     /**
-     * Die Geräte des Nutzers samt Summen über alle Anfragen, nach id. Zeiten als RFC 3339 in UTC.
-     * tokens = Eingabe + Ausgabe + Cache-Aufbau + Cache-Lesen. elsewhere: was das Gerät lieferte, aber schon woanders
-     * lag ({requests, legacy_days, last_at}; ohne Treffer 0, 0, null). accounts: die Konto-IDs mit Anfragen von diesem
-     * Gerät, nach ID; null (am Ende) steht für Anfragen ohne Konto.
+     * The devices of the user plus totals over all requests, by id. Times as RFC 3339 in UTC.
+     * tokens = input + output + cache build + cache read. elsewhere: what the device delivered but was already stored
+     * elsewhere ({requests, legacy_days, last_at}; without hits 0, 0, null). accounts: the account IDs with requests from this
+     * device, by ID; null (at the end) stands for requests without an account.
      *
      * @return list<array<string,mixed>>
      */
@@ -119,7 +119,7 @@ final class Devices
     /** @return list<array<string,mixed>> */
     private function listIn(PDO $pdo, int $uid): array
     {
-        // Summen und Paare aus den Summen der Auswertung, wenn sie fertig sind (Stats\Summaries), sonst aus requests.
+        // Totals and pairs from the totals for the analysis when they are ready (Stats\Summaries), otherwise from requests.
         $src = Src::pick($pdo, [], $this->summaries, [$uid]);
         $totals = $pdo->prepare(
             "select r.device_id, {$src->n} as n, {$src->tokens} as tokens, {$src->first} as first_ts, {$src->last} as last_ts
@@ -130,9 +130,9 @@ final class Devices
         foreach ($totals as $t) {
             $byDevice[(int) $t['device_id']] = $t;
         }
-        // Was beim Gerät schon woanders lag (Store: elsewhere_hits): Anfragen, verschiedene Altbestandstage beider Arten,
-        // letzter erster Zeitpunkt. Nur Anzahlen und eigene Zeitpunkte, nichts vom anderen Benutzer oder Gerät.
-        // „cross join“ hält die Reihenfolge: erst die Geräte des Nutzers, dann ihre Treffer über den Primärschlüssel.
+        // What was already stored elsewhere for the device (Store: elsewhere_hits): requests, distinct legacy days of both
+        // kinds, last first point in time. Only counts and the device's own points in time, nothing from the other user or device.
+        // "cross join" keeps the order: first the devices of the user, then their hits via the primary key.
         $hits = $pdo->prepare(
             "select h.device_id,
                     sum(case when h.kind = 'request' then 1 else 0 end) as requests,
@@ -150,7 +150,7 @@ final class Devices
                 'last_at' => Time::isoMs((int) $h['last_at'] * 1000),
             ];
         }
-        // Welches Konto lief auf welchem Gerät: je Paar eine Zeile, Anfragen ohne Konto zuletzt.
+        // Which account ran on which device: one row per pair, requests without an account last.
         $pairs = $pdo->prepare(
             "select r.device_id, r.account_id from {$src->from} where r.user_id = ?
               group by r.device_id, r.account_id order by r.device_id, r.account_id is null, r.account_id"
@@ -175,7 +175,7 @@ final class Devices
                 'arch' => $d['arch'],
                 'tz' => $d['tz'],
                 'plugin_version' => $d['plugin_version'],
-                // „Plugin veraltet“ nur bei gemeldeter Version; ohne Angabe gibt es nichts zu vergleichen.
+                // "Plugin outdated" only with a reported version; without one there is nothing to compare.
                 'outdated' => $d['plugin_version'] !== null && Validator::pluginOutdated((string) $d['plugin_version']),
                 'last_seen_at' => $d['last_seen_at'] === null ? null : Time::isoMs((int) $d['last_seen_at'] * 1000),
                 'created_at' => Time::isoMs((int) $d['created_at'] * 1000),
@@ -192,9 +192,9 @@ final class Devices
     }
 
     /**
-     * Sperrt ein Gerät des Nutzers samt Schlüsseln (Grund 'revoked'); wiederholtes Sperren ist harmlos (der erste
-     * Zeitpunkt und Grund bleiben). Neu koppeln hebt die Sperre des Geräts wieder auf (Pairing::redeem).
-     * false: unbekanntes oder fremdes Gerät.
+     * Blocks a device of the user along with its keys (reason 'revoked'); blocking again is harmless (the first
+     * point in time and reason stay). Pairing again lifts the block on the device again (Pairing::redeem).
+     * false: unknown device or another user's.
      */
     public function revoke(int $uid, int $deviceId, int $now): bool
     {
@@ -213,10 +213,10 @@ final class Devices
     }
 
     /**
-     * Benennt ein Gerät des Nutzers um (auch ein gesperrtes); der Name wird mit Names::clean bereinigt.
-     * false: unbekanntes oder fremdes Gerät.
+     * Renames a device of the user (also a blocked one); the name is cleaned with Names::clean.
+     * false: unknown device or another user's.
      *
-     * @throws InvalidArgumentException bei unzulässigem Namen
+     * @throws InvalidArgumentException for an inadmissible name
      */
     public function rename(int $uid, int $deviceId, string $name): bool
     {
@@ -226,31 +226,31 @@ final class Devices
         return $st->rowCount() > 0;
     }
 
-    /** Mindestzahl überlappender abgeschlossener Tage mit Tokens für einen Hinweis zum Zusammenlegen. */
+    /** Minimum number of overlapping completed days with tokens for a merge hint. */
     public const MERGE_MIN_DAYS = 3;
 
     /**
-     * Paare von Geräten des Nutzers, die wahrscheinlich derselbe Rechner sind: Ihre überlappenden abgeschlossenen
-     * Tage des Altbestands sind alle exakt gleich (je Modell die Tokens, dazu Nachrichten, Sitzungen und
-     * Werkzeugaufrufe), und mindestens MERGE_MIN_DAYS davon haben Tokens. Nur ein Hinweis; die Daten ändern sich erst
-     * mit merge(). Gesperrte Geräte zählen mit. Paare mit einem Eintrag in device_predecessors fallen weg: Ein offenes
-     * Paar fragt schon der Vorgänger-Hinweis (predecessorHints), ein abgelehntes heißt nie wieder fragen.
+     * Pairs of devices of the user that are probably the same computer: their overlapping completed
+     * legacy days are all exactly equal (per model the tokens, plus messages, sessions and
+     * tool calls), and at least MERGE_MIN_DAYS of them have tokens. Only a hint; the data changes only
+     * with merge(). Blocked devices count too. Pairs with an entry in device_predecessors are left out: an open
+     * pair is already asked about by the predecessor hint (predecessorHints), a rejected one never asks again.
      *
-     * Gleiche Altbestandstage speichert nur das erste Gerät; ein weiteres weist sie ab (Store::storeLegacy) und
-     * bekommt dafür Treffer in elsewhere_hits mit seinen eigenen gelieferten Werten und seinem eigenen Abschluss.
-     * Verglichen wird daher je Gerät sein Altbestand samt dieser Treffer, als wären sie gespeicherte Zeilen; hat das
-     * Gerät die Zeile inzwischen selbst, gilt seine Zeile. Woher der Treffer kam (welches Gerät, welcher Benutzer),
-     * spielt keine Rolle: Zwei Geräte mit denselben eigenen Werten haben denselben Altbestand.
+     * The same legacy days are stored only by the first device; another one rejects them (Store::storeLegacy) and
+     * gets hits in elsewhere_hits for it with its own delivered values and its own completion.
+     * Compared is therefore per device its legacy data plus these hits, as if they were stored rows; if the
+     * device has the row itself by now, its row counts. Where the hit came from (which device, which user)
+     * does not matter: two devices with the same values of their own have the same legacy data.
 
-     * Ein Tag ist für ein Gerät abgeschlossen, wenn es Altbestand für ihn hat und alle diese Zeilen complete = 1
-     * tragen; überlappend heißt: für beide Geräte abgeschlossen. Fehlende Werte zählen als 0, Modelle ohne Tokens
-     * fallen beim Vergleich weg. into ist das ältere Gerät (kleinere id), from das neuere.
+     * A day is completed for a device if it has legacy data for it and all these rows carry complete = 1;
+     * overlapping means: completed for both devices. Missing values count as 0, models without tokens
+     * are left out of the comparison. into is the older device (smaller id), from the newer one.
      *
-     * Der Vergleich läuft ganz in SQLite, damit der Speicher in PHP nicht mit dem Altbestand wächst (Altbestand
-     * ist je Gerät unbegrenzt). Nur Sprachmittel bis SQLite 3.27 (Requirements::MIN_SQLITE): Fensterfunktionen gibt es ab 3.25,
-     * ORDER BY in Aggregaten erst ab 3.44 und FULL JOIN erst ab 3.39, beide also nicht.
+     * The comparison runs entirely in SQLite so that memory in PHP does not grow with the legacy data (legacy data
+     * is unlimited per device). Only language features up to SQLite 3.27 (Requirements::MIN_SQLITE): window functions exist from 3.25,
+     * ORDER BY in aggregates only from 3.44 and FULL JOIN only from 3.39, so neither.
      *
-     * @return list<array{from:int, into:int}> nach into, dann from
+     * @return list<array{from:int, into:int}> by into, then from
      */
     public function mergeCandidates(int $uid): array
     {
@@ -266,22 +266,22 @@ final class Devices
     }
 
     /**
-     * lm/la: der Altbestand je Gerät des Nutzers samt der Treffer (Modelle bzw. Aktivität) mit ihren eigenen Werten,
-     * ein Treffer nur, wenn das Gerät keine gespeicherte Zeile mit demselben Schlüssel hat (Primärschlüssel).
-     * Treffer gesucht über den Primärschlüssel von elsewhere_hits (device_id, kind, …). „limit -1“ hält lm und la als
-     * eigene Zwischentabellen, die SQLite einmal füllt, statt sie in jede Unterabfrage einzubetten.
-     * days: je Gerät und Tag, ob alle Zeilen abgeschlossen sind (c), Zahl (n) und Summe (tok) der Modelle mit Tokens,
-     * Nachrichten (m), Sitzungen (s), Werkzeugaufrufe (t).
-     * grp: die abgeschlossenen Tage; rep ist je Tag das kleinste Gerät mit denselben Kopfzahlen.
-     * cls: die Klasse eines Gerätetags ist das kleinste Gerät, dessen Tag ganz gleich ist (Kopfzahlen und je Modell
-     * mit Tokens dieselben Tokens). Gleichheit ist transitiv, also haben zwei Gerätetage genau dann dieselbe Klasse,
-     * wenn sie gleich sind. Verglichen wird erst mit rep (der übliche Fall: ein Vergleich je Gerätetag), nur bei
-     * Abweichung mit den übrigen Geräten derselben Kopfzahlen. Modelle: Hat jedes Modell mit Tokens von e am selben
-     * Tag bei d dieselben Tokens und ist n gleich, sind die Modellmengen gleich.
-     * pairs/cand: Paare mit mindestens :min gleichen Tagen mit Tokens; overlap: davon die Paare, deren überlappende
-     * Tage alle gleich sind.
-     * „limit -1“ hält cls als eigene Zwischentabelle: Ohne würde SQLite die Abfrage in den Verbund in cand einbetten
-     * und die Klasse je Paar von Zeilen neu berechnen.
+     * lm/la: the legacy data per device of the user plus the hits (models and activity) with their own values,
+     * a hit only if the device has no stored row with the same key (primary key).
+     * Hits searched via the primary key of elsewhere_hits (device_id, kind, …). "limit -1" keeps lm and la as
+     * separate intermediate tables that SQLite fills once, instead of embedding them into every subquery.
+     * days: per device and day, whether all rows are completed (c), number (n) and sum (tok) of the models with tokens,
+     * messages (m), sessions (s), tool calls (t).
+     * grp: the completed days; rep is per day the smallest device with the same header figures.
+     * cls: the class of a device day is the smallest device whose day is exactly the same (header figures and per model
+     * with tokens the same tokens). Equality is transitive, so two device days have the same class exactly when
+     * they are equal. Comparison is first done with rep (the usual case: one comparison per device day), only on
+     * deviation with the remaining devices with the same header figures. Models: if every model with tokens of e on the same
+     * day at d has the same tokens and n is equal, the model sets are equal.
+     * pairs/cand: pairs with at least :min equal days with tokens; overlap: of those the pairs whose overlapping
+     * days are all equal.
+     * "limit -1" keeps cls as its own intermediate table: without it SQLite would embed the query into the join in cand
+     * and recompute the class for every pair of rows.
      */
     private const MERGE_DAYS_SQL = <<<'SQL'
         with lm as (
@@ -344,7 +344,7 @@ final class Devices
         ),
         SQL;
 
-    /** Paare mit gleichen Tagen (MERGE_DAYS_SQL); Paare mit Eintrag in device_predecessors fallen weg. */
+    /** Pairs with equal days (MERGE_DAYS_SQL); pairs with an entry in device_predecessors are left out. */
     private const MERGE_CANDIDATES_SQL = self::MERGE_DAYS_SQL . <<<'SQL'
         cand as (
             select x.device_id as a, y.device_id as b, count(*) as k
@@ -364,9 +364,9 @@ final class Devices
         SQL;
 
     /**
-     * Zahl gleicher abgeschlossener Tage mit Tokens je offenem Vorgänger-Paar, auf derselben Grundlage wie
-     * mergeCandidates (MERGE_DAYS_SQL), aber ohne Mindestzahl und ohne die Bedingung, dass alle überlappenden Tage
-     * gleich sind. a ist das kleinere Gerät.
+     * Number of equal completed days with tokens per open predecessor pair, on the same basis as
+     * mergeCandidates (MERGE_DAYS_SQL), but without a minimum number and without the condition that all overlapping days
+     * are equal. a is the smaller device.
      */
     private const OVERLAP_SQL = self::MERGE_DAYS_SQL . <<<'SQL'
         open as (
@@ -380,14 +380,14 @@ final class Devices
         SQL;
 
     /**
-     * Offene Vorgänger-Paare des Nutzers als Frage für die Webseite (protocol/doc.md, „Predecessor“, Antwort later),
-     * je neuem Gerät B höchstens eines (das älteste offene; nach einem Zusammenlegen kann B mehrere haben, die
-     * Antwort gilt dann diesem, das nächste folgt danach). predecessor: Angaben zu A wie beim Koppeln
-     * (Pairing::predecessorInfo, mit den Signaturschlüsseln von B; sign_key_match gilt auch, wenn B beim Koppeln einen
-     * Schlüssel von A meldete), recommended wie beim Koppeln (Pairing::recommendation), overlap_days: gleiche
-     * abgeschlossene Tage mit Tokens von A und B, nur als Angabe.
+     * Open predecessor pairs of the user as a question for the website (protocol/doc.md, "Predecessor", answer later),
+     * at most one per new device B (the oldest open one; after a merge B can have several, the
+     * answer then applies to this one, the next follows afterwards). predecessor: details about A as when pairing
+     * (Pairing::predecessorInfo, with the signing keys of B; sign_key_match also applies if B reported a
+     * key of A when pairing), recommended as when pairing (Pairing::recommendation), overlap_days: equal
+     * completed days with tokens from A and B, only as information.
      *
-     * @return list<array{device_id:int, predecessor:array<string,mixed>, recommended:string, overlap_days:int}> nach device_id
+     * @return list<array{device_id:int, predecessor:array<string,mixed>, recommended:string, overlap_days:int}> by device_id
      */
     public function predecessorHints(int $uid, int $now): array
     {
@@ -419,13 +419,13 @@ final class Devices
     }
 
     /**
-     * Antwort auf der Webseite für das offene Paar des Geräts $deviceId (B, wie in predecessorHints), in einer
-     * Transaktion. 'same': erst alle aktiven Geräteschlüssel von A gesperrt (Grund 'repaired', wie Neukoppeln beim
-     * Koppeln), dann B in A zusammengelegt (merge; die Schlüssel von B bleiben aktiv, das Paar fällt weg). 'new': das
-     * Paar wird abgelehnt (nie wieder fragen, auch nicht zum Zusammenlegen).
+     * Answer on the website for the open pair of device $deviceId (B, as in predecessorHints), in one
+     * transaction. 'same': first block all active device keys of A (reason 'repaired', like re-pairing when
+     * pairing), then merge B into A (merge; the keys of B stay active, the pair is deleted). 'new': the
+     * pair is rejected (never ask again, and do not suggest merging either).
      *
      * @param 'same'|'new' $answer
-     * @return int|null Gerät A; null ohne offenes Paar für $deviceId beim Nutzer (unbekannt, fremd, beantwortet)
+     * @return int|null device A; null without an open pair for $deviceId at the user (unknown, another user's, answered)
      */
     public function answerPredecessor(int $uid, int $deviceId, string $answer, int $now): ?int
     {
@@ -450,10 +450,10 @@ final class Devices
     }
 
     /**
-     * Offene Paare des Nutzers, je Gerät B das älteste (created_at, dann A); mit $deviceId nur das von B. Beide
-     * Geräte gehören dem Nutzer (device_predecessors.user_id, Löschen räumt die Paare mit ab).
+     * Open pairs of the user, per device B the oldest (created_at, then A); with $deviceId only the one from B. Both
+     * devices belong to the user (device_predecessors.user_id, deleting cleans up the pairs too).
      *
-     * @return list<array{device_id:int, predecessor_id:int, sign_key_match:bool}> nach device_id
+     * @return list<array{device_id:int, predecessor_id:int, sign_key_match:bool}> by device_id
      */
     private static function openPairs(PDO $pdo, int $uid, ?int $deviceId): array
     {
@@ -476,20 +476,20 @@ final class Devices
     }
 
     /**
-     * Legt Gerät $from in Gerät $into zusammen, beide vom Nutzer, in einer Transaktion: Anfragen, Fehlerzeilen und Sitzungen gehen
-     * an $into; von der Vorgeschichte bleibt je Tag die Zeile mit der größeren Summe der Tokens als Ganzes (bei
-     * Gleichstand die von $into), samt Modellen und Aktivität des Tags; die Treffer „schon woanders“
-     * (elsewhere_hits) gehen an $into, ein gleicher Schlüssel bleibt eine Zeile (je Feld das Maximum, der frühere
-     * erste Zeitpunkt), und Altbestandstreffer, deren Tag $into danach selbst mit denselben Werten führt, fallen weg;
-     * Schlüssel (aktive bleiben aktiv), frühere Signaturschlüssel (device_sign_keys), Kennungen und Vorgänger-Paare (movePredecessorPairs) gehen an $into,
-     * sodass das Plugin von $from ohne Neukoppeln an $into liefert; danach hält capSignKeys die Grenze, und nur der
-     * zuletzt gemeldete aktuelle Signaturschlüssel ist sicher (die übrigen zählen als frühere); offene Kopplungscodes für $from und seine Liefersperre fallen weg; $from wird
-     * gelöscht. Hat $into danach einen aktiven Schlüssel, ist seine Sperre aufgehoben, sonst bleibt sie.
+     * Merges device $from into device $into, both from the user, in one transaction: requests, error lines and sessions go
+     * to $into; from the history, per day the row with the larger sum of tokens is kept as a whole (on
+     * a tie the one from $into), along with the models and activity of the day; the "already elsewhere"
+     * hits (elsewhere_hits) go to $into, an equal key stays one row (per field the maximum, the earlier
+     * first point in time), and legacy hits whose day $into itself carries with the same values afterwards are deleted;
+     * keys (active ones stay active), earlier signing keys (device_sign_keys), identifiers and predecessor pairs (movePredecessorPairs) go to $into,
+     * so that the plugin of $from delivers to $into without re-pairing; afterwards capSignKeys holds the limit, and only the
+     * most recently reported current signing key is safe (the others count as earlier); open pairing codes for $from and its delivery lock are deleted; $from is
+     * deleted. If $into has an active key afterwards, its block is lifted, otherwise it stays.
      *
-     * Anfragen, Fehlerzeilen und Sitzungen sind über alle Benutzer eindeutig (ohne Benutzer und Gerät im Schlüssel); dieselbe Anfrage
-     * zweier Geräte ist also schon beim Liefern eine Zeile, und das Umhängen erzeugt keinen Konflikt.
+     * Requests, error lines and sessions are unique across all users (without user and device in the key); the same request
+     * of two devices is therefore already one row when delivering, and the moving creates no conflict.
      *
-     * false: $from gleich $into, unbekanntes oder fremdes Gerät; dann ändert sich nichts.
+     * false: $from same as $into, unknown device or another user's; then nothing changes.
      */
     public function merge(int $uid, int $into, int $from): bool
     {
@@ -499,7 +499,7 @@ final class Devices
         return (bool) $this->db->tx(static fn(PDO $pdo): bool => self::mergeIn($pdo, $uid, $into, $from));
     }
 
-    /** merge über eine gegebene Verbindung innerhalb einer laufenden Transaktion ($into und $from verschieden). */
+    /** merge over a given connection inside a running transaction ($into and $from different). */
     private static function mergeIn(PDO $pdo, int $uid, int $into, int $from): bool
     {
         $own = $pdo->prepare('select count(*) from devices where user_id = ? and id in (?, ?)');
@@ -514,9 +514,9 @@ final class Devices
         Summaries::moveDevice($pdo, $uid, $into, $from);
         $run('update request_errors set device_id = ? where user_id = ? and device_id = ?', [$into, $uid, $from]);
         $run('update sessions set device_id = ? where user_id = ? and device_id = ?', [$into, $uid, $from]);
-        // Vorgeschichte: Werte und Signatur gehören immer zu genau einer Zeile. Haben beide Geräte denselben Tag,
-        // bleibt der Tag des Geräts mit der größeren Summe der Tokens als Ganzes (Zeile, Modelle, Aktivität), bei
-        // Gleichstand der von $into; der andere fällt weg. Danach gehen die Tage von $from an $into.
+        // History: values and signature always belong to exactly one row. If both devices have the same day,
+        // the day of the device with the larger sum of tokens stays as a whole (row, models, activity), on
+        // a tie the one from $into; the other is deleted. Afterwards the days from $from go to $into.
         $sums = $pdo->prepare(
             'select date, sum(tokens) from (select date, coalesce(tokens, 0) as tokens from legacy_model_days where user_id = :uid and device_id = :dev'
             . ' union all select date, 0 from legacy_activity_days where user_id = :uid and device_id = :dev'
@@ -539,8 +539,8 @@ final class Devices
         foreach (['legacy_day_lines', 'legacy_model_days', 'legacy_activity_days'] as $t) {
             $run("update $t set device_id = ? where user_id = ? and device_id = ?", [$into, $uid, $from]);
         }
-        // Treffer „schon woanders“ wie Store::storeHits: gleicher Schlüssel einmal, je Feld das Maximum (NULL ersetzt
-        // keinen Wert), complete das Maximum, first_at der frühere Zeitpunkt.
+        // Hits "already elsewhere" like Store::storeHits: same key once, per field the maximum (NULL does not replace
+        // a value), complete the maximum, first_at the earlier point in time.
         $set = [];
         foreach (['tokens', 'messages', 'sessions', 'tool_calls'] as $f) {
             $set[] = " $f = max(coalesce(elsewhere_hits.$f, excluded.$f), coalesce(excluded.$f, elsewhere_hits.$f))";
@@ -555,9 +555,9 @@ final class Devices
             [$into, $from],
         );
         $run('delete from elsewhere_hits where device_id = ?', [$from]);
-        // Treffer, die nur auf eines der beiden Geräte zeigten, fallen weg: $into führt den Tag jetzt selbst mit
-        // genau den Werten des Treffers (verglichen mit „is“, NULL gleich NULL). Anfragen betreffen nur fremde
-        // Benutzer und bleiben.
+        // Hits that pointed to only one of the two devices are deleted: $into now carries the day itself with
+        // exactly the values of the hit (compared with "is", NULL equal to NULL). Requests only concern other
+        // users and stay.
         $run(
             "delete from elsewhere_hits where device_id = ? and kind = 'legacy_model' and exists ("
             . ' select 1 from legacy_model_days m where m.user_id = ? and m.device_id = elsewhere_hits.device_id'
@@ -572,16 +572,16 @@ final class Devices
             [$into, $uid],
         );
         $run('update device_keys set device_id = ? where device_id = ?', [$into, $from]);
-        // Frühere Signaturschlüssel ziehen mit; ein Schlüssel gehört genau einem Gerät, Doppelte gibt es also nicht.
+        // Earlier signing keys come along; a key belongs to exactly one device, so there are no duplicates.
         $run('update device_sign_keys set device_id = ? where device_id = ?', [$into, $from]);
         self::capSignKeys($pdo, $into);
         $run('update device_sources set device_id = ? where user_id = ? and device_id = ?', [$into, $uid, $from]);
         self::movePredecessorPairs($pdo, $into, $from);
-        // Offene Codes für $from fallen weg; eingelöste bleiben als Verlauf bei $into.
+        // Open codes for $from are deleted; redeemed ones stay as history at $into.
         $run('delete from pair_codes where user_id = ? and device_id = ? and used_at is null', [$uid, $from]);
         $run('update pair_codes set device_id = ? where user_id = ? and device_id = ?', [$into, $uid, $from]);
         $run('delete from device_locks where device_id = ?', [$from]);
-        // Zuletzt gesehen: der spätere Zeitpunkt beider Geräte (max() übergeht NULL).
+        // Last seen: the later point in time of both devices (max() ignores NULL).
         $run('update devices set last_seen_at = (select max(last_seen_at) from devices where id in (?, ?)) where id = ?', [$into, $from, $into]);
         $run('delete from devices where id = ? and user_id = ?', [$from, $uid]);
         $run(
@@ -593,10 +593,10 @@ final class Devices
     }
 
     /**
-     * Vorgänger-Paare (device_predecessors) beim Zusammenlegen: Paare zwischen $into und $from fallen weg (danach wären
-     * es Selbst-Paare); die übrigen Paare von $from, als neues Gerät wie als Vorgänger, zeigen danach auf $into, denn
-     * dorthin wandern auch die Kennungen. Hat $into dasselbe Paar schon, bleibt ein Eintrag, und abgelehnt gewinnt:
-     * Abgelehnt heißt, für dieses Paar nie wieder fragen.
+     * Predecessor pairs (device_predecessors) when merging: pairs between $into and $from are deleted (afterwards they would
+     * be self-pairs); the remaining pairs from $from, as a new device and as a predecessor, then point to $into, because
+     * the identifiers move there too. If $into already has the same pair, one entry stays, and rejected wins:
+     * rejected means never asking again for this pair.
      */
     private static function movePredecessorPairs(PDO $pdo, int $into, int $from): void
     {
@@ -609,17 +609,17 @@ final class Devices
             )->execute([$into, $from]);
             $pdo->prepare("update or ignore device_predecessors set $mine = ? where $mine = ?")->execute([$into, $from]);
         }
-        // Übrig sind nur Paare, die $into schon hatte; sie fallen mit $from weg.
+        // Only pairs remain that $into already had; they are deleted with $from.
         $pdo->prepare('delete from device_predecessors where device_id = ? or predecessor_id = ?')->execute([$from, $from]);
     }
 
     /**
-     * Hält das Gerät unter Limits::MAX_SIGN_KEYS_PER_DEVICE (nach Koppeln und Zusammenlegen). Der zuletzt gemeldete
-     * aktuelle Schlüssel (am neuesten aktiven Geräteschlüssel mit Signaturschlüssel) bleibt immer. Alle übrigen gelten
-     * als frühere, auch die an anderen aktiven Geräteschlüsseln nach einem Zusammenlegen (Entscheidung Z8 a); von ihnen
-     * bleiben die zuletzt gemeldeten, bis die Grenze erreicht ist. Die ältesten fallen weg: aus device_sign_keys
-     * gelöscht, an Geräteschlüsseln geleert. Zeilen mit einem so entfernten Schlüssel nimmt der Server von diesem Gerät
-     * nicht mehr an; gespeicherte Zeilen bleiben.
+     * Holds the device at Limits::MAX_SIGN_KEYS_PER_DEVICE (after pairing and merging). The most recently reported
+     * current key (at the newest active device key with a signing key) always stays. All others count
+     * as earlier, also the ones at other active device keys after a merge (decision Z8 a); from them
+     * the most recently reported ones stay, until the limit is reached. The oldest are dropped: deleted from device_sign_keys
+     * and cleared at device keys. The server no longer accepts rows with a key removed this way from this device;
+     * stored rows stay.
      */
     public static function capSignKeys(PDO $pdo, int $deviceId): void
     {
@@ -631,8 +631,8 @@ final class Devices
         $current = $cur->fetchColumn();
         $cur->closeCursor();
         $keep = $current === false ? [] : [(string) $current => true];
-        // Gleich alt: der Schlüssel am Geräteschlüssel ist der neuere (die früheren hat er beim selben Koppeln ersetzt),
-        // in device_sign_keys der zuletzt gesendete (das Plugin sendet die ältesten zuerst).
+        // Same age: the key at the device key is the newer one (it replaced the earlier ones at the same pairing),
+        // in device_sign_keys the one sent last (the plugin sends the oldest first).
         $prev = $pdo->prepare(
             'select sign_public_key from ('
             . ' select sign_public_key, created_at, 1 as at_key, rowid as r from device_keys'

@@ -1,17 +1,17 @@
--- Anfangsschema der SQLite-Datenbank (entspricht Go-Migrationen 0001-0004 plus Ergänzungen für PHP).
+-- Initial schema of the SQLite database (matches Go migrations 0001-0004 plus additions for PHP).
 --
--- Abbildung der PostgreSQL-Typen:
---   Zeitpunkte (timestamptz)   -> INTEGER, Unix-Sekunden; nur requests.ts in Unix-MILLISEKUNDEN
---   date                       -> TEXT 'JJJJ-MM-TT'
+-- Mapping of the PostgreSQL types:
+--   timestamps (timestamptz)   -> INTEGER, Unix seconds; only requests.ts in Unix MILLISECONDS
+--   date                       -> TEXT 'YYYY-MM-DD'
 --   bytea -> BLOB, bigserial -> INTEGER PRIMARY KEY, jsonb -> TEXT (JSON), boolean -> INTEGER 0/1
--- Prüfungen mit regulären Ausdrücken (z. B. users.username) macht der PHP-Code, nicht die Datenbank.
--- Die Go-Umstellung 0004 (alle Web-Sitzungen löschen) entfällt: die Tabelle ist hier neu und leer.
+-- Checks with regular expressions (e.g. users.username) are done by the PHP code, not the database.
+-- The Go migration 0004 (delete all web sessions) is left out: the table is new and empty here.
 
 create table users (
     id integer primary key,
     username text unique not null,
     pw_hash text not null,
-    -- Schlüssel für device_sources.source (Devices\Pairing::storedSource); verlässt den Server nie.
+    -- Key for device_sources.source (Devices\Pairing::storedSource); never leaves the server.
     source_salt blob not null,
     failed_logins integer not null default 0,
     locked_until integer,
@@ -28,7 +28,7 @@ create table web_sessions (
     expires_at integer not null
 );
 
--- autoincrement: Die Nummer eines gelöschten (zusammengelegten) Geräts wird nie neu vergeben.
+-- autoincrement: the number of a deleted (merged) device is never reused.
 create table devices (
     id integer primary key autoincrement,
     user_id integer not null references users(id),
@@ -42,10 +42,10 @@ create table devices (
     revoked_at integer
 );
 
--- revoked_reason: warum der Schlüssel gesperrt ist ('repaired' = Gerät neu gekoppelt, 'revoked' = in der
--- Geräte-Ansicht gesperrt); leer, solange der Schlüssel gilt. Die Datenannahme nennt den Grund im 401.
--- sign_public_key: öffentlicher Ed25519-Schlüssel (32 Byte roh), den das Gerät beim Koppeln mit diesem Schlüssel
--- gemeldet hat; bleibt auch am gesperrten Eintrag. Leer, wenn er schon einem anderen Gerät gehörte (sign_keys_refused).
+-- revoked_reason: why the key is blocked ('repaired' = device paired again, 'revoked' = blocked in the
+-- device view); empty while the key is valid. The data intake names the reason in the 401.
+-- sign_public_key: public Ed25519 key (32 raw bytes) that the device reported when pairing with this key;
+-- it stays on the blocked entry too. Empty if it already belonged to another device (sign_keys_refused).
 create table device_keys (
     key_hash blob primary key,
     device_id integer not null references devices(id),
@@ -56,9 +56,9 @@ create table device_keys (
 );
 create index device_keys_sign_idx on device_keys (sign_public_key);
 
--- Frühere Signaturschlüssel eines Geräts (sign_public_keys_previous beim Koppeln), 32 Byte roh. Zusammen mit
--- device_keys.sign_public_key sind das alle Signaturschlüssel des Geräts (Devices::signKeys). Ein Schlüssel gehört
--- genau einem Gerät; das prüft das Koppeln über beide Tabellen.
+-- Earlier signing keys of a device (sign_public_keys_previous when pairing), 32 raw bytes. Together with
+-- device_keys.sign_public_key these are all signing keys of the device (Devices::signKeys). A key belongs to
+-- exactly one device; pairing checks this across both tables.
 create table device_sign_keys (
     sign_public_key blob primary key check (typeof(sign_public_key) = 'blob' and length(sign_public_key) = 32),
     device_id integer not null references devices(id),
@@ -66,8 +66,8 @@ create table device_sign_keys (
 );
 create index device_sign_keys_device_idx on device_sign_keys (device_id);
 
--- Kennungen der Rechner (device_source des Plugins, 64 Hex-Zeichen) je Benutzer: Koppeln mit einer bekannten
--- Kennung trifft das Gerät, dem sie gehört. Ein Gerät kann mehrere Kennungen haben.
+-- Identifiers of the computers (device_source of the plugin, 64 hex characters) per user: pairing with a known
+-- identifier matches the device it belongs to. A device can have several identifiers.
 create table device_sources (
     user_id integer not null references users(id),
     source text not null check (length(source) = 64),
@@ -83,7 +83,7 @@ create table pair_codes (
     expires_at integer not null,
     used_at integer,
     failed_attempts integer not null default 0,
-    -- Leer: der Code legt ein neues Gerät an oder trifft das Gerät der Kennung; sonst koppelt er genau dieses Gerät neu.
+    -- Empty: the code creates a new device or matches the device with this identifier; otherwise it pairs exactly this device again.
     device_id integer references devices(id)
 );
 
@@ -96,7 +96,7 @@ create table accounts (
     primary key (user_id, account_id)
 );
 
--- Jede Sitzung liegt genau einmal auf dem Server, über alle Benutzer: wer sie zuerst liefert, besitzt sie.
+-- Each session is stored exactly once on the server, across all users: whoever delivers it first owns it.
 create table sessions (
     user_id integer not null references users(id),
     session_id text not null,
@@ -109,10 +109,10 @@ create table sessions (
 );
 create index sessions_user_idx on sessions (user_id, session_id);
 
--- ts in Unix-Millisekunden (Plausibilität je Sekunde, Sortierung).
--- Jede Anfrage liegt genau einmal auf dem Server, über alle Benutzer: wer sie zuerst liefert, besitzt sie.
--- z und s: die signierte Inhaltszeile und ihre Signatur (Base64, 88 Zeichen) unverändert, wie geliefert; die übrigen
--- Spalten sind aus genau diesem z gelesen. Eine gespeicherte Zeile wird nie ersetzt (wiederholte Lieferung ändert nichts).
+-- ts in Unix milliseconds (plausibility per second, sorting).
+-- Each request is stored exactly once on the server, across all users: whoever delivers it first owns it.
+-- z and s: the signed content line and its signature (Base64, 88 characters) unchanged, as delivered; the other
+-- columns are read from exactly this z. A stored row is never replaced (a repeated delivery changes nothing).
 create table requests (
     user_id integer not null references users(id),
     message_id text not null,
@@ -140,7 +140,7 @@ create table requests (
     primary key (message_id, request_id)
 );
 create index requests_session_ts_idx on requests (user_id, session_id, ts);
--- Besitz einer Sitzung über alle Benutzer (Store: fremde Sitzungen).
+-- Ownership of a session across all users (Store: other users' sessions).
 create index requests_session_idx on requests (session_id);
 create index requests_ts_idx on requests (user_id, ts);
 create index requests_account_idx on requests (user_id, account_id);
@@ -154,10 +154,10 @@ create table request_tools (
     primary key (message_id, request_id, tool)
 );
 
--- Signierte Vorgeschichte-Tage je Gerät: Inhaltszeile z und Signatur s unverändert, wie geliefert. Daraus gefüllt:
--- legacy_model_days (je Modell aus models) und legacy_activity_days (aus activity). Kommt ein Tag erneut, bleibt die
--- gespeicherte Zeile; beim Zusammenlegen zweier Geräte bleibt je Tag die Zeile mit der größeren Summe der Tokens als
--- Ganzes (Devices::merge), damit Werte und Signatur immer zu genau einer Zeile gehören.
+-- Signed history days per device: content line z and signature s unchanged, as delivered. Filled from:
+-- legacy_model_days (per model from models) and legacy_activity_days (from activity). If a day comes again, the
+-- stored row stays; when merging two devices, per day the row with the larger sum of tokens is kept as a whole
+-- (Devices::merge), so that values and signature always belong to exactly one row.
 create table legacy_day_lines (
     user_id integer not null references users(id),
     device_id integer not null,
@@ -173,11 +173,11 @@ create table legacy_model_days (
     date text not null,
     model text not null,
     tokens integer,
-    -- 1: Tag laut Plugin fertig gerechnet (complete_before der Zeile); wird nie wieder 0.
+    -- 1: day fully calculated according to the plugin (complete_before of the row); never 0 again.
     complete integer not null default 0,
     primary key (user_id, device_id, date, model)
 );
--- Gleiche Tage anderer Geräte (Store: Abweisen gleicher Altbestandstage).
+-- Same days from other devices (Store: rejecting the same legacy days).
 create index legacy_model_days_date_idx on legacy_model_days (date, model);
 
 create table legacy_activity_days (
@@ -192,14 +192,14 @@ create table legacy_activity_days (
 );
 create index legacy_activity_days_date_idx on legacy_activity_days (date);
 
--- Was ein Gerät lieferte, aber schon woanders lag: Anfragen eines anderen Benutzers (oder in dessen Sitzung) und
--- abgewiesene Altbestandstage mit gleichen Werten wie bei einem anderen Gerät. Jede Anfrage und jeder Tag zählt je
--- Gerät einmal, auch wenn das Plugin sie erneut schickt; first_at (Unix-Sekunden) bleibt der erste Zeitpunkt.
--- Schlüssel: request mit message_id und request_id (date und model ''), legacy_model mit date und model,
--- legacy_activity mit date (model ''); nicht benutzte Teile sind ''.
--- Abgewiesene Tage tragen die eigenen gelieferten Werte und den eigenen Abschluss (wie legacy_model_days bzw.
--- legacy_activity_days: je Feld das Maximum, NULL ersetzt keinen Wert, complete einmal 1 bleibt 1); der Hinweis zum
--- Zusammenlegen vergleicht sie wie gespeicherte Tage. Bei request bleiben die Werte NULL.
+-- What a device delivered but was already stored elsewhere: requests from another user (or in their session) and
+-- rejected legacy days with the same values as on another device. Each request and each day counts once per
+-- device, even if the plugin sends them again; first_at (Unix seconds) stays the first point in time.
+-- Key: request with message_id and request_id (date and model ''), legacy_model with date and model,
+-- legacy_activity with date (model ''); unused parts are ''.
+-- Rejected days carry their own delivered values and their own completion (like legacy_model_days and
+-- legacy_activity_days: per field the maximum, NULL does not replace a value, complete stays 1 once it is 1); the
+-- merge hint compares them like stored days. For request the values stay NULL.
 create table elsewhere_hits (
     device_id integer not null,
     kind text not null check (kind in ('request', 'legacy_model', 'legacy_activity')),
@@ -222,17 +222,17 @@ create table settings (
     flag_per_minute integer not null default 500
 );
 
--- Ergänzungen für PHP (kein dauerhaft laufender Prozess, Einrichtung über die Webseite).
+-- Additions for PHP (no permanently running process, setup through the website).
 
--- Schlüssel: public_url, trust_proxy ('0' | '1'), ca_pem, server_id.
+-- Keys: public_url, trust_proxy ('0' | '1'), ca_pem, server_id.
 create table server_settings (
     key text primary key,
     value text not null
 );
 
--- server_id: Kennung dieses Servers (32 zufällige Byte als 64 Hex-Zeichen, klein) für GET /api/plugin/info; das Plugin
--- bildet daraus device_source. Sie entsteht beim Anlegen der Datenbank (Einrichtung) und ändert sich nie, auch nicht bei
--- einem Umzug mit derselben Datenbank. Die Trigger verhindern Ändern, Ersetzen und Löschen.
+-- server_id: identifier of this server (32 random bytes as 64 hex characters, lowercase) for GET /api/plugin/info; the plugin
+-- derives device_source from it. It is created when the database is created (setup) and never changes, not even on
+-- a move with the same database. The triggers prevent changing, replacing and deleting.
 insert into server_settings (key, value) values ('server_id', lower(hex(randomblob(32))));
 create trigger server_id_no_update before update on server_settings
 when old.key = 'server_id' or new.key = 'server_id'
@@ -250,46 +250,46 @@ begin
     select raise(abort, 'server_id ist unveränderlich');
 end;
 
--- Rate-Limits (früher im Speicher des Go-Servers): Token-Bucket je Schlüssel.
+-- Rate limits (formerly in the memory of the Go server): token bucket per key.
 create table rate_limits (
     bucket text primary key,
     tokens real not null,
     updated_ms integer not null,
-    -- Rate (Tokens je ms) und Burst der letzten Anfrage: daran erkennt das Aufräumen volle Buckets.
+    -- Rate (tokens per ms) and burst of the last request: cleanup uses them to spot full buckets.
     per_ms real not null,
     burst integer not null
 );
--- Aufräumen (Leerlauf und Obergrenze) sucht die ältesten Einträge.
+-- Cleanup (idle and upper bound) looks for the oldest entries.
 create index rate_limits_updated_idx on rate_limits (updated_ms);
 
--- Sperre pro Gerät, damit dasselbe Gerät nicht zwei Lieferungen gleichzeitig schreibt.
+-- Lock per device so that the same device does not write two deliveries at the same time.
 create table device_locks (
     device_id integer primary key,
     until_ms integer not null
 );
 
--- Einmalcodes zum Zurücksetzen des Administrator-Zugangs.
+-- One-time codes for resetting the administrator access.
 create table recovery_codes (
     code_hash blob primary key,
     expires_at integer not null
 );
 
--- Stand der Umstellungen; Migrator führt die Zeile nach (genau eine).
+-- State of the migrations; the Migrator keeps the row up to date (exactly one).
 create table schema_version (
     version integer not null
 );
 
--- Tageswerte je Nutzer, Gerät, lokalem Tag und Modell.
+-- Daily values per user, device, local day and model.
 --
--- Altbestand (legacy_model_days, aus stats-cache.json) wird bewusst NIE mit
--- Einzelanfragen summiert. Messung vom 24.10.2026: stats-cache zählt jede
--- Zeile ohne Entdoppelung; auf 8 von 8 Tagen entsprach der Wert exakt der
--- Summe aller Zeilen über alle vier Token-Felder, also 2- bis 3-mal zu viel.
--- Zählweise und Modellnamen sind mit den Einzelanfragen nicht vergleichbar.
--- Deshalb erscheinen Altbestandszeilen nur für (Nutzer, Gerät, Tag) ohne
--- jede Anfrage (egal bei welchem Modell) und tragen source = 'legacy'.
--- Die Oberfläche darf Altbestandswerte nur gekennzeichnet anzeigen.
--- Lokaler Tag einer Anfrage: Sekunden seit 1970 plus Zeitzonenversatz des Geräts.
+-- Legacy data (legacy_model_days, from stats-cache.json) is deliberately NEVER summed
+-- with individual requests. Measurement from 24.10.2026: stats-cache counts every
+-- line without deduplication; on 8 of 8 days the value matched exactly the
+-- sum of all lines across all four token fields, i.e. 2 to 3 times too much.
+-- The counting method and model names are not comparable with the individual requests.
+-- That is why legacy rows only appear for (user, device, day) without
+-- any request (regardless of model) and carry source = 'legacy'.
+-- The interface may only show legacy values with a label.
+-- Local day of a request: seconds since 1970 plus the device's time zone offset.
 create view daily_model_usage as
 select r.user_id,
        r.device_id,

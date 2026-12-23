@@ -1,19 +1,19 @@
--- E-Mail-Adressen an Konten (Email\Addresses) und Codes per Mail (Email\Codes, Email\CodeQuota).
+-- E-mail addresses on accounts (Email\Addresses) and codes by mail (Email\Codes, Email\CodeQuota).
 --
--- users.email: die Adresse des Kontos, an die Codes und Hinweise gehen; bestätigt (email_confirmed = 1) per Code aus
--- der Mail, oder vom Admin gesetzt und noch nicht bestätigt (0). Eindeutig ohne Rücksicht auf Groß- und
--- Kleinschreibung (nur ASCII-Adressen, Mail\Message::validAddress; collate nocase reicht dafür).
--- users.email_pending: eine neue eigene Adresse, an die ein Code unterwegs ist; bis zum Eintippen gilt email weiter.
--- Nicht eindeutig: Vergeben ist eine Adresse erst als email (geprüft beim Bestätigen, gesichert vom Index).
+-- users.email: the address of the account, where codes and notices go; confirmed (email_confirmed = 1) by a code from
+-- the mail, or set by the admin and not yet confirmed (0). Unique without regard to upper and lower
+-- case (only ASCII addresses, Mail\Message::validAddress; collate nocase is enough for that).
+-- users.email_pending: the user's own new address to which a code is on the way; until it is typed in, email still applies.
+-- Not unique: an address counts as taken only once it is in email (checked when confirming, enforced by the index).
 alter table users add column email text;
 alter table users add column email_confirmed integer not null default 0 check (email_confirmed in (0, 1));
 alter table users add column email_pending text;
 create unique index users_email on users (email collate nocase) where email is not null;
 
--- Codes aus 8 Zeichen (Email\Codes). Gespeichert ist nur der Prüfwert HMAC-SHA256(Code, salt) mit zufälligem Salz je
--- Code. Höchstens ein Code je Konto und Zweck: ein neuer ersetzt den alten. Eingelöste löscht der Server sofort,
--- abgelaufene und verbrauchte (failed_attempts am Limit) beim nächsten Ausstellen, Einlösen oder Sperren des Kontos.
--- purpose 'confirm': Adresse bestätigen; 'reset': Passwort vergessen.
+-- Codes of 8 characters (Email\Codes). Only the check value HMAC-SHA256(code, salt) with a random salt per
+-- code is stored. At most one code per account and purpose: a new one replaces the old. The server deletes redeemed
+-- ones immediately, expired and used-up ones (failed_attempts at the limit) at the next issuing, redeeming or blocking
+-- of the account. purpose 'confirm': confirm address; 'reset': password forgotten.
 create table account_codes (
     id integer primary key,
     user_id integer not null references users(id),
@@ -26,9 +26,9 @@ create table account_codes (
 );
 create unique index account_codes_one on account_codes (user_id, purpose);
 
--- Verschickte Code-Mails für die Grenzen (Email\CodeQuota): je Konto und Zweck, dazu für den ganzen Server. Ein Platz
--- wird vor dem Versand belegt und bei gescheitertem Versand wieder freigegeben. Einträge älter als ein Tag löscht der
--- Server beim nächsten Belegen.
+-- Sent code mails for the limits (Email\CodeQuota): per account and purpose, plus for the whole server. A slot
+-- is reserved before sending and released again if sending fails. Entries older than a day are deleted by the
+-- server at the next reservation.
 create table code_mails (
     id integer primary key,
     user_id integer references users(id),

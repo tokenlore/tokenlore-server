@@ -7,9 +7,9 @@ namespace Tokenlore\Auth;
 use Tokenlore\Http\ErrorCode;
 use Tokenlore\Http\Response;
 
-// Erwartbare Fehler von Konten und Sitzungen (wie die Err…-Werte in internal/auth). $reason sagt,
-// welcher es ist; die Handler leiten daraus Status und Code ab (response()). Die API antwortet mit dem englischen Text
-// aus Http\ErrorCode, die Einrichtungsseite mit dem Text zu error.auth.<reason> aus Http\PageText.
+// Expected errors from accounts and sessions (like the Err… values in internal/auth). $reason says
+// which one it is; the handlers derive status and code from it (response()). The API answers with the English text
+// from Http\ErrorCode, the setup page with the text for error.auth.<reason> from Http\PageText.
 final class AuthError extends \RuntimeException
 {
     public const BAD_CREDENTIALS = 'bad_credentials';
@@ -20,17 +20,17 @@ final class AuthError extends \RuntimeException
     public const USERNAME_TAKEN = 'username_taken';
     public const INVALID_ROLE = 'invalid_role';
 
-    /** $uid: betroffenes Konto, wenn bekannt (nur fürs Sicherheitsprotokoll, nie nach außen). */
+    /** $uid: affected account, if known (only for the security log, never outward). */
     private function __construct(public readonly string $reason, public readonly ?int $uid)
     {
         parent::__construct('Auth error: ' . $reason);
     }
 
     /**
-     * Fehlerantwort der API; der Code ist $reason (nur für unknown_user, password_too_short, invalid_username und
-     * username_taken vorgesehen; bei password_too_short mit der Mindestlänge als min).
+     * Error response of the API; the code is $reason (only intended for unknown_user, password_too_short,
+     * invalid_username and username_taken; for password_too_short with the minimum length as min).
      *
-     * @param array<string, mixed> $extra weitere Felder, etwa path
+     * @param array<string, mixed> $extra further fields, such as path
      */
     public function response(int $status, array $extra = []): Response
     {

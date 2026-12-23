@@ -1,4 +1,4 @@
-# Nichts aus dem Datenordner wird ausgeliefert (Datenbank, Sicherungen, Sperrdatei).
+# Nothing from the data directory is served (database, backups, lock file).
 <IfModule mod_authz_core.c>
     Require all denied
 </IfModule>

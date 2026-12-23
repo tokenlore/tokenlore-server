@@ -4,17 +4,17 @@ declare(strict_types=1);
 
 namespace Tokenlore\Util;
 
-// Content-Type lesen wie mime.ParseMediaType im Go-Server: Der Typ muss aus zwei Tokens bestehen, und die
-// Parameter müssen als Ganzes stimmen. Ein kaputter Parameter ("application/json; charset", "…;;") macht den
-// ganzen Wert ungültig, auch wenn der Typ stimmt. Die Werte der Parameter braucht niemand und werden nicht
-// ausgegeben; die Fortsetzungs-Regeln nach RFC 2231 (name*0=…) können in Go nie einen Fehler auslösen.
+// Read Content-Type like mime.ParseMediaType in the Go server: the type must consist of two tokens, and the
+// parameters must be correct as a whole. A broken parameter ("application/json; charset", "…;;") makes the
+// entire value invalid, even if the type is correct. Nobody needs the parameter values and they are not
+// output; the continuation rules per RFC 2231 (name*0=…) can never cause an error in Go.
 final class MediaType
 {
-    // tspecials nach RFC 2045 (Go: isTSpecial).
+    // tspecials per RFC 2045 (Go: isTSpecial).
     private const TSPECIAL = '()<>@,;:\\"/[]?=';
 
-    // Leerraum wie unicode.IsSpace in Go (der Wert ist ein Bytestring): die ASCII-Zeichen \t \n \v \f \r und Leerzeichen
-    // (im Code) sowie NEL, NBSP und die Z-Zeichen jenseits von ASCII als UTF-8-Bytes.
+    // Whitespace like unicode.IsSpace in Go (the value is a byte string): the ASCII characters \t \n \v \f \r and space
+    // (in code) as well as NEL, NBSP and the Z characters (Unicode separators) beyond ASCII as UTF-8 bytes.
     private const UNICODE_SPACES = [
         "\xC2\x85", "\xC2\xA0", "\xE1\x9A\x80", "\xE2\x80\x80", "\xE2\x80\x81", "\xE2\x80\x82", "\xE2\x80\x83",
         "\xE2\x80\x84", "\xE2\x80\x85", "\xE2\x80\x86", "\xE2\x80\x87", "\xE2\x80\x88", "\xE2\x80\x89", "\xE2\x80\x8A",
@@ -26,9 +26,9 @@ final class MediaType
     }
 
     /**
-     * Der Medientyp klein geschrieben ohne Parameter (z. B. "application/json"), oder null, wenn Go
-     * ParseMediaType einen Fehler gäbe. Kleinschreibung nur für ASCII; Go bildet auch einzelne Unicode-Zeichen
-     * (etwa İ) auf ASCII ab, das wäre ein Typ, den kein Client sendet.
+     * The media type in lowercase without parameters (e.g. "application/json"), or null if Go
+     * ParseMediaType would give an error. Lowercasing only for ASCII; Go also maps individual Unicode characters
+     * (such as İ) to ASCII, that would be a type no client sends.
      */
     public static function parse(string $v): ?string
     {
@@ -48,13 +48,13 @@ final class MediaType
             }
             [$key, $value, $rest] = self::consumeParam($v);
             if ($key === '') {
-                // Ein einzelnes Semikolon am Ende ist erlaubt, alles andere ein Fehler.
+                // A single semicolon at the end is allowed, everything else is an error.
                 if (self::trim($rest) === ';') {
                     break;
                 }
                 return null;
             }
-            // Doppelte Namen sind falsch, werden aber bei gleichem Wert hingenommen.
+            // Duplicate names are wrong, but are accepted when the value is the same.
             if (array_key_exists($key, $seen) && $seen[$key] !== $value) {
                 return null;
             }
@@ -64,7 +64,7 @@ final class MediaType
         return $type;
     }
 
-    // checkMediaTypeDisposition: ein Token, oder zwei durch einen Schrägstrich getrennte, sonst nichts.
+    // checkMediaTypeDisposition: one token, or two separated by a slash, nothing else.
     private static function validType(string $s): bool
     {
         [$type, $rest] = self::consumeToken($s);
@@ -81,7 +81,7 @@ final class MediaType
         return $sub !== '' && $rest === '';
     }
 
-    /** @return array{string, string, string} Name (klein), Wert, Rest; Name leer bei Fehler (dann ist Rest der Eingang) */
+    /** @return array{string, string, string} name (lowercase), value, rest; name empty on error (then rest is the input) */
     private static function consumeParam(string $v): array
     {
         $rest = self::trimLeft($v);
@@ -106,7 +106,7 @@ final class MediaType
         return [$param, $value, $rest2];
     }
 
-    /** @return array{string, string} Wert (Token oder quoted-string) und Rest */
+    /** @return array{string, string} value (token or quoted-string) and rest */
     private static function consumeValue(string $v): array
     {
         if ($v === '') {
@@ -122,7 +122,7 @@ final class MediaType
             if ($c === '"') {
                 return [$out, substr($v, $i + 1)];
             }
-            // Maskiertes Sonderzeichen; ein Backslash vor etwas anderem bleibt stehen (Pfade des MSIE).
+            // Escaped special character; a backslash in front of something else stays (MSIE paths).
             if ($c === '\\' && $i + 1 < $n && strpos(self::TSPECIAL, $v[$i + 1]) !== false) {
                 $out .= $v[++$i];
                 continue;
@@ -132,11 +132,11 @@ final class MediaType
             }
             $out .= $c;
         }
-        // Das schließende Anführungszeichen fehlt.
+        // The closing quote is missing.
         return ['', $v];
     }
 
-    /** @return array{string, string} das Token am Anfang und der Rest */
+    /** @return array{string, string} the token at the start and the rest */
     private static function consumeToken(string $v): array
     {
         $n = strlen($v);
@@ -149,7 +149,7 @@ final class MediaType
         return [substr($v, 0, $i), substr($v, $i)];
     }
 
-    // Von Hand statt mit Regex: Bei langen Leerzeichen-Folgen stößt PCRE an seine Grenzen oder rechnet quadratisch.
+    // By hand instead of with regex: with long runs of whitespace PCRE hits its limits or works quadratically.
     private static function trimLeft(string $s): string
     {
         $i = 0;

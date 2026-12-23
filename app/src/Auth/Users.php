@@ -9,12 +9,12 @@ use PDO;
 use PDOException;
 use Tokenlore\Db\Database;
 
-// Konten mit Rollen (admin, member) und Sperre (disabled_at), wie internal/auth/users.go plus Rollen.
-// Fehler kommen als AuthError. Rollen wechseln (Übergabe) und den Admin vor dem Sperren schützen tut Team\Members;
-// die Datenbank lässt höchstens einen Admin zu (Index users_one_admin).
+// Accounts with roles (admin, member) and block (disabled_at), like internal/auth/users.go plus roles.
+// Errors come as AuthError. Changing roles (transfer) and protecting the admin from being blocked is done by Team\Members;
+// the database allows at most one admin (index users_one_admin).
 final class Users
 {
-    /** Mindestlänge in Zeichen (nicht Bytes). */
+    /** Minimum length in characters (not bytes). */
     public const MIN_PASSWORD_LEN = 12;
 
     public const ROLES = ['admin', 'member'];
@@ -23,13 +23,13 @@ final class Users
 
     private readonly Closure $clock;
 
-    /** @param (callable(): int)|null $clock Unix-Sekunden für disabled_at (Standard: time()) */
+    /** @param (callable(): int)|null $clock Unix seconds for disabled_at (default: time()) */
     public function __construct(private readonly Database $db, ?callable $clock = null)
     {
         $this->clock = $clock === null ? time(...) : Closure::fromCallable($clock);
     }
 
-    /** Legt Nutzer und Standard-Einstellungen in einer Transaktion an und liefert die ID. */
+    /** Creates the user and the default settings in one transaction and returns the ID. */
     public function create(string $username, string $pw, string $role = 'member'): int
     {
         self::checkName($username);
@@ -40,8 +40,8 @@ final class Users
     }
 
     /**
-     * Legt in einer laufenden Transaktion Nutzer und Standard-Einstellungen an (Name und Rolle schon geprüft, $hash
-     * aus Password::hash) und liefert die ID. Fehler: USERNAME_TAKEN; der Aufrufer rollt zurück (Database::tx).
+     * Creates the user and the default settings inside a running transaction (name and role already checked, $hash
+     * from Password::hash) and returns the ID. Errors: USERNAME_TAKEN; the caller rolls back (Database::tx).
      */
     public static function insert(PDO $pdo, string $username, string $hash, string $role = 'member'): int
     {
@@ -57,8 +57,8 @@ final class Users
     }
 
     /**
-     * Setzt in einer laufenden Transaktion den Benutzernamen von $id (Name schon mit checkName geprüft). Fehler:
-     * USERNAME_TAKEN, UNKNOWN_USER; der Aufrufer rollt zurück (Database::tx). Alles andere hängt an der ID und bleibt.
+     * Sets the username of $id inside a running transaction (name already checked with checkName). Errors:
+     * USERNAME_TAKEN, UNKNOWN_USER; the caller rolls back (Database::tx). Everything else is tied to the ID and stays.
      */
     public static function rename(PDO $pdo, int $id, string $username): void
     {
@@ -71,13 +71,13 @@ final class Users
         }
     }
 
-    /** Führt eine Anweisung aus, die users.username schreibt; ein schon vergebener Name wird USERNAME_TAKEN. */
+    /** Runs a statement that writes users.username; an already taken name becomes USERNAME_TAKEN. */
     private static function executeNamed(\PDOStatement $st): void
     {
         try {
             $st->execute();
         } catch (PDOException $e) {
-            // SQLITE_CONSTRAINT (19) beim eindeutigen Namen.
+            // SQLITE_CONSTRAINT (19) for the unique name.
             if (($e->errorInfo[1] ?? null) === 19 && str_contains($e->getMessage(), 'users.username')) {
                 throw AuthError::of(AuthError::USERNAME_TAKEN);
             }
@@ -85,7 +85,7 @@ final class Users
         }
     }
 
-    /** Wirft INVALID_USERNAME, wenn $username nicht den Namensregeln entspricht (3–32 Zeichen a-z, 0-9, Punkt, _ und -). */
+    /** Throws INVALID_USERNAME if $username does not match the name rules (3–32 characters a-z, 0-9, dot, _ and -). */
     public static function checkName(string $username): void
     {
         if (!preg_match(self::NAME_PATTERN, $username)) {
@@ -94,12 +94,12 @@ final class Users
     }
 
     /**
-     * Bedingung und Wert, mit denen ein Konto zur Eingabe „Benutzername oder E-Mail“ gefunden wird (Anmeldung,
-     * Notfall-Zugang): Mit „@“ ist es eine Adresse, denn Benutzernamen enthalten nie eines (NAME_PATTERN). Die Adresse
-     * zählt ohne Rücksicht auf Groß- und Kleinschreibung und ohne Leerraum am Rand; nur users.email, nie
-     * email_pending (eine neue Adresse gilt erst nach dem Code). Der Benutzername bleibt exakt.
+     * Condition and value with which an account is found for the "Benutzername oder E-Mail" input (sign-in,
+     * emergency access): with "@" it is an address, because usernames never contain one (NAME_PATTERN). The address
+     * counts without regard to upper and lower case and without whitespace at the edges; only users.email, never
+     * email_pending (a new address is only valid after the code). The username stays exact.
      *
-     * @return array{0:string,1:string} SQL-Bedingung mit einem Platzhalter und der Wert dafür
+     * @return array{0:string,1:string} SQL condition with one placeholder and the value for it
      */
     public static function loginMatch(string $login): array
     {
@@ -107,8 +107,8 @@ final class Users
     }
 
     /**
-     * email: Adresse des Kontos (bestätigt oder vom Admin gesetzt), email_pending: neue eigene Adresse, an die ein Code
-     * unterwegs ist (Email\Addresses).
+     * email: address of the account (confirmed or set by the admin), email_pending: the user's own new address to which a code
+     * is on the way (Email\Addresses).
      *
      * @return array{id:int,username:string,role:string,disabled_at:?int,created_at:int,email:?string,email_confirmed:bool,email_pending:?string}|null
      */
@@ -133,7 +133,7 @@ final class Users
         ];
     }
 
-    /** Sperrt das Konto und beendet alle seine Sitzungen; ein erneutes Sperren behält den ersten Zeitpunkt. */
+    /** Blocks the account and ends all its sessions; blocking again keeps the first point in time. */
     public function disable(int $id): void
     {
         $this->updateAndEndSessions($id, 'update users set disabled_at = coalesce(disabled_at, ?) where id = ?', [($this->clock)(), $id]);
@@ -144,7 +144,7 @@ final class Users
         $this->update('update users set disabled_at = null where id = ?', [$id]);
     }
 
-    /** Wirft PASSWORD_TOO_SHORT, wenn $pw kürzer als MIN_PASSWORD_LEN Zeichen ist. */
+    /** Throws PASSWORD_TOO_SHORT if $pw is shorter than MIN_PASSWORD_LEN characters. */
     public static function checkLength(string $pw): void
     {
         if (mb_strlen($pw, 'UTF-8') < self::MIN_PASSWORD_LEN) {
@@ -160,8 +160,8 @@ final class Users
     }
 
     /**
-     * Ändert die Zeile des Nutzers $id per $sql und löscht in derselben Transaktion seine Sitzungen.
-     * Unbekannter Nutzer: UNKNOWN_USER, es bleibt alles, wie es war (Database::tx rollt zurück).
+     * Changes the row of user $id via $sql and deletes their sessions in the same transaction.
+     * Unknown user: UNKNOWN_USER, everything stays as it was (Database::tx rolls back).
      *
      * @param list<int|string> $args
      */

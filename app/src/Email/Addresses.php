@@ -15,31 +15,31 @@ use Tokenlore\Mail\MailText;
 use Tokenlore\Mail\Message;
 use Tokenlore\Util\Sql;
 
-// E-Mail-Adressen der Konten (Spalten email, email_confirmed, email_pending in users, Umstellung 0009).
+// E-mail addresses of the accounts (columns email, email_confirmed, email_pending in users, migration 0009).
 //
-// Eigene Adresse: requestCode merkt die neue Adresse als ausstehend und schickt nach der Antwort einen Code dorthin
-// (Codes, Zweck confirm; Grenzen CodeQuota); bis confirm gilt die alte weiter. Nach dem Bestätigen bekommt eine andere
-// alte Adresse den Hinweis „Adresse geändert“. Ob das aktuelle Passwort nötig ist (bei schon bestätigter Adresse),
-// prüft der Handler.
-// Hängt die neue Adresse schon an einem anderen Konto, antwortet requestCode wie sonst, schickt aber keinen Code und
-// keine Mail (I5): So lässt sich nicht ausprobieren, welche Adressen vergeben sind; bestätigen lässt sie sich nie.
+// The user's own address: requestCode notes the new address as pending and sends a code there after the response
+// (Codes, purpose confirm; limits CodeQuota); until confirm the old one still applies. After confirming, the
+// old address gets the notice "Adresse geändert" if it was a different one. Whether the current password is needed (when the address is already
+// confirmed), the handler checks.
+// If the new address is already attached to another account, requestCode answers as usual, but sends no code and
+// no mail (I5): this way one cannot try out which addresses are taken; and it can never be confirmed.
 //
-// Der Admin setzt die Adresse eines Mitglieds direkt (setByAdmin): Sie gilt sofort, ist aber unbestätigt; das Mitglied
-// bestätigt sie nach der Anmeldung wie jede andere. Jede Änderung der Adresse löscht die offenen Codes des Kontos,
-// damit kein Code an eine nicht mehr gültige Adresse noch etwas freigibt.
+// The admin sets the address of a member directly (setByAdmin): it applies immediately, but is unconfirmed; the member
+// confirms it after sign-in like any other. Every change of the address deletes the open codes of the account,
+// so that no code sent to an address that is no longer valid can still unlock anything.
 //
-// Mails gehen in der Sprache der Seite, die sie auslöst ($lang), mit der öffentlichen Adresse des Servers ($server).
+// Mails go in the language of the page that triggers them ($lang), with the public address of the server ($server).
 final class Addresses
 {
     private readonly Closure $clock;
 
-    /** @param (callable(): int)|null $clock Unix-Sekunden (Standard: time()) */
+    /** @param (callable(): int)|null $clock Unix seconds (default: time()) */
     public function __construct(private readonly Database $db, private readonly Mailer $mailer, ?callable $clock = null)
     {
         $this->clock = $clock === null ? time(...) : Closure::fromCallable($clock);
     }
 
-    /** @return array{address:?string, confirmed:bool, pending:?string} Adresse des Kontos (alles leer bei unbekanntem Konto) */
+    /** @return array{address:?string, confirmed:bool, pending:?string} address of the account (all empty for an unknown account) */
     public function of(int $uid): array
     {
         $row = self::row($this->db->pdo(), $uid);
@@ -50,7 +50,7 @@ final class Addresses
         ];
     }
 
-    /** Die bestätigte Adresse des Kontos oder null (Testmail, Pflicht-Seite). */
+    /** The confirmed address of the account or null (test mail, duty page). */
     public function confirmed(int $uid): ?string
     {
         $a = $this->of($uid);
@@ -58,18 +58,18 @@ final class Addresses
     }
 
     /**
-     * Merkt die neue eigene Adresse $address als ausstehend und stellt einen Code dafür aus; ein früherer Code zum
-     * Bestätigen gilt danach nicht mehr. Verschickt wird der Code erst nach der Antwort (R4): Die Rückgabe send ist die
-     * Arbeit dafür (Http\Response::withAfter). Sie liefert null oder bei gescheitertem Versand die Art des Fehlers; dann
-     * ist der Code verworfen und der Platz in den Grenzen zurück, die Adresse bleibt ausstehend (wie bei einer vergebenen,
-     * damit /api/me nichts verrät). Der Fehler steht danach im Hinweis „Mailversand gestört“ (Mailer::lastError).
+     * Notes the user's own new address $address as pending and issues a code for it; an earlier code to
+     * confirm is no longer valid afterwards. The code is only sent after the response (R4): the return value send is the
+     * work for it (Http\Response::withAfter). It returns null or, if sending failed, the kind of error; then
+     * the code is discarded and the slot in the limits returned, the address stays pending (as with a taken one,
+     * so that /api/me reveals nothing). The error then appears in the notice "Mailversand gestört" (Mailer::lastError).
      *
-     * Hängt $address an einem anderen Konto, ist alles gleich (ausstehend, früherer Code ungültig, Platz in den Grenzen
-     * belegt), nur ohne Code: send tut nichts, issued ist false (nur fürs Protokoll, nie für die Antwort).
+     * If $address is attached to another account, everything is the same (pending, earlier code invalid, slot in the limits
+     * reserved), only without a code: send does nothing, issued is false (only for the log, never for the response).
      *
      * @return array{pending:string, expires_at:int, issued:bool, send:\Closure(): ?string}
-     * @throws AddressError INVALID, UNCHANGED (schon die bestätigte eigene)
-     * @throws CodeLimit wenn eine Grenze erreicht ist
+     * @throws AddressError INVALID, UNCHANGED (already the user's confirmed address)
+     * @throws CodeLimit if a limit is reached
      */
     public function requestCode(int $uid, string $address, string $lang, string $server): array
     {
@@ -80,7 +80,7 @@ final class Addresses
             if ($user['email_confirmed'] === 1 && self::same($user['email'], $address)) {
                 throw new AddressError(AddressError::UNCHANGED);
             }
-            // Auch bei vergebener Adresse belegt: sonst verriete die Wartezeit der nächsten Anfrage, dass sie vergeben ist.
+            // Reserved even for a taken address: otherwise the wait time of the next request would reveal that it is taken.
             $slot = CodeQuota::reserve($pdo, $uid, Codes::CONFIRM, $now);
             if (self::takenByOther($pdo, $address, $uid)) {
                 Codes::drop($pdo, $uid, Codes::CONFIRM);
@@ -116,12 +116,12 @@ final class Addresses
     }
 
     /**
-     * Bestätigt die ausstehende Adresse mit dem Code: Sie wird die Adresse des Kontos, bestätigt. Eine andere alte Adresse
-     * bekommt danach den Hinweis „Adresse geändert“ (scheitert der Versand, steht das nur im Stand des Mailversands).
-     * Liefert die neue Adresse.
+     * Confirms the pending address with the code: it becomes the address of the account, confirmed. The old address
+     * gets the notice "Adresse geändert" afterwards if it was a different one (if sending fails, this only appears in the state of mail sending).
+     * Returns the new address.
      *
-     * @throws AddressError WRONG_CODE (falsch, abgelaufen, verbraucht, keiner unterwegs; ein falscher zählt als
-     *         Fehlversuch), TAKEN (inzwischen an ein anderes Konto vergeben; der Code ist dann verbraucht)
+     * @throws AddressError WRONG_CODE (wrong, expired, used up, none outstanding; a wrong one counts as
+     *         a failed attempt), TAKEN (meanwhile taken by another account; the code is then used up)
      */
     public function confirm(int $uid, string $code, string $lang, string $server): string
     {
@@ -133,7 +133,7 @@ final class Addresses
             }
             $pending = $user['email_pending'];
             if ($pending === null) {
-                // Ein Code ohne ausstehende Adresse entsteht nicht; zur Sicherheit wie ein falscher Code.
+                // A code without a pending address does not arise; for safety like a wrong code.
                 return AddressError::WRONG_CODE;
             }
             if (self::takenByOther($pdo, $pending, $uid)) {
@@ -152,9 +152,9 @@ final class Addresses
     }
 
     /**
-     * Der Admin setzt die Adresse des Mitglieds $uid: gilt sofort, unbestätigt; ausstehende Adresse und offene Codes
-     * entfallen. Die alte Adresse bekommt den Hinweis, wenn es eine gab. Dieselbe Adresse (ohne Rücksicht auf Groß- und
-     * Kleinschreibung) ändert nichts: false.
+     * The admin sets the address of the member $uid: applies immediately, unconfirmed; pending address and open codes
+     * are dropped. The old address gets the notice, if there was one. The same address (without regard to upper and
+     * lower case) changes nothing: false.
      *
      * @throws AuthError UNKNOWN_USER
      * @throws AddressError INVALID, FOR_ADMIN, TAKEN
@@ -184,7 +184,7 @@ final class Addresses
         return true;
     }
 
-    /** Getrimmte, gültige Adresse. @throws AddressError INVALID */
+    /** Trimmed, valid address. @throws AddressError INVALID */
     public static function clean(string $address): string
     {
         $address = trim($address);
@@ -194,7 +194,7 @@ final class Addresses
         return $address;
     }
 
-    /** Hinweis an die alte Adresse, wenn es eine andere gab; ein Fehler beim Versand hält nichts auf (Mailer merkt ihn). */
+    /** Notice to the old address, if there was another; a sending error holds nothing up (Mailer notes it). */
     private function notifyChanged(?string $old, string $new, string $bodyKey, string $lang, string $server): void
     {
         if ($old === null || self::same($old, $new)) {
@@ -203,7 +203,7 @@ final class Addresses
         try {
             $this->mailer->send($old, MailText::get($lang, 'changed.subject'), MailText::get($lang, $bodyKey, ['server' => $server]));
         } catch (MailConfigError|MailError) {
-            // Steht als letzter Fehler im Stand des Mailversands (Hinweis für den Admin); die Änderung bleibt.
+            // Stands as the last error in the state of mail sending (notice for the admin); the change stays.
         }
     }
 

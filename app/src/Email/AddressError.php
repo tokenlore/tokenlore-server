@@ -7,25 +7,25 @@ namespace Tokenlore\Email;
 use Tokenlore\Http\ErrorCode;
 use Tokenlore\Http\Response;
 
-// Eine Adresse lässt sich nicht setzen oder bestätigen (Addresses). Handler: INVALID und UNCHANGED 400 mit path email,
-// TAKEN und FOR_ADMIN 409, WRONG_CODE 400 (ohne Zahl der verbleibenden Versuche).
+// An address cannot be set or confirmed (Addresses). Handlers: INVALID and UNCHANGED 400 with path email,
+// TAKEN and FOR_ADMIN 409, WRONG_CODE 400 (without the number of remaining attempts).
 final class AddressError extends \RuntimeException
 {
-    /** Keine gültige Adresse (Mail\Message::validAddress: nur ASCII, höchstens 254 Zeichen). */
+    /** No valid address (Mail\Message::validAddress: only ASCII, at most 254 characters). */
     public const INVALID = 'invalid';
     /**
-     * Die Adresse hängt schon an einem anderen Konto: beim Setzen durch den Admin und beim Bestätigen, wenn sie unterwegs
-     * vergeben wurde. Beim Anfordern eines Codes nie (Addresses::requestCode antwortet dann wie sonst, I5).
+     * The address is already attached to another account: when set by the admin and when confirming, if it was
+     * taken in the meantime. Never when requesting a code (Addresses::requestCode then answers as usual, I5).
      */
     public const TAKEN = 'taken';
-    /** Die Adresse ist schon die bestätigte eigene. */
+    /** The address is already the user's confirmed address. */
     public const UNCHANGED = 'unchanged';
-    /** Code falsch, abgelaufen, verbraucht oder keiner unterwegs: für alle dieselbe Antwort. */
+    /** Code wrong, expired, used up or none outstanding: the same answer for all. */
     public const WRONG_CODE = 'wrong_code';
-    /** Der Admin setzt Adressen nur für Mitglieder; seine eigene ändert er unter Einstellungen → Sicherheit. */
+    /** The admin only sets addresses for members; the admin's own address is changed under Settings -> Security. */
     public const FOR_ADMIN = 'for_admin';
 
-    /** Grund => Code der API-Antwort (Http\ErrorCode). */
+    /** Reason => code of the API response (Http\ErrorCode). */
     private const CODES = [
         self::INVALID => 'email_invalid',
         self::TAKEN => 'email_taken',
@@ -39,7 +39,7 @@ final class AddressError extends \RuntimeException
         parent::__construct(ErrorCode::message(self::CODES[$reason]));
     }
 
-    /** @param array<string, mixed> $extra weitere Felder, etwa path */
+    /** @param array<string, mixed> $extra further fields, such as path */
     public function response(int $status, array $extra = []): Response
     {
         return ErrorCode::response($status, self::CODES[$this->reason], $extra);

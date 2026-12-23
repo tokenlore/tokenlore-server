@@ -6,8 +6,8 @@ namespace Tokenlore\Setup;
 
 use Tokenlore\Http\ErrorCode;
 
-// Notfall-Zugang abgelehnt: Datei fehlt, ist zu alt, zu groß, kein reguläres File, oder Datei und Code passen
-// nicht zu einem ausgegebenen, gültigen Code. Bewusst ein Text für alle Fälle. Handler antworten mit 403.
+// Emergency access denied: file missing, too old, too large, not a regular file, or file and code do not
+// match an issued, valid code. Intentionally one text for all cases. Handlers answer with 403.
 final class RecoveryDenied extends \RuntimeException
 {
     public function __construct()

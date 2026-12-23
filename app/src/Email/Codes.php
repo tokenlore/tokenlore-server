@@ -6,27 +6,27 @@ namespace Tokenlore\Email;
 
 use PDO;
 
-// Codes per Mail (Tabelle account_codes, Umstellung 0009): 8 Zeichen aus Großbuchstaben und Ziffern ohne verwechselbare
-// Zeichen (kein 0/O, 1/I/L), angezeigt als XXXX-XXXX. Beim Eintippen sind Groß- und Kleinschreibung, Bindestriche und
-// Leerraum egal (normalize). Ein Code gilt TTL Sekunden und verfällt nach MAX_FAILURES falschen Versuchen; höchstens
-// einer je Konto und Zweck, ein neuer ersetzt den alten.
+// Codes by mail (table account_codes, migration 0009): 8 characters from uppercase letters and digits without
+// confusable characters (no 0/O, 1/I/L), displayed as XXXX-XXXX. When typing, upper and lower case, hyphens and
+// whitespace do not matter (normalize). A code is valid for TTL seconds and expires after MAX_FAILURES wrong
+// attempts; at most one per account and purpose, a new one replaces the old.
 //
-// Gespeichert ist nur HMAC-SHA256(Code, Salz) mit zufälligem Salz je Code. Grenze: Wer die Datenbank liest, kann die
-// 31^8 Möglichkeiten eines Codes in seiner Frist durchprobieren; er hält dann aber ohnehin alle Daten des Servers.
+// Only HMAC-SHA256(code, salt) with a random salt per code is stored. Limit: whoever reads the database can
+// try out the 31^8 possibilities of a code within its term; but then they already hold all data of the server anyway.
 //
-// Alle Methoden laufen in einer Transaktion des Aufrufers (PDO): Ausstellen gehört zum Belegen der Grenze
-// (CodeQuota), Einlösen zur Änderung, die der Code freigibt (etwa die Adresse bestätigen).
+// All methods run in a transaction of the caller (PDO): issuing belongs to reserving the limit
+// (CodeQuota), redeeming to the change that the code unlocks (such as confirming the address).
 final class Codes
 {
     public const CONFIRM = 'confirm';
     public const RESET = 'reset';
     public const PURPOSES = [self::CONFIRM, self::RESET];
 
-    /** Gültigkeit in Sekunden (15 Minuten), für beide Zwecke. */
+    /** Validity in seconds (15 minutes), for both purposes. */
     public const TTL = 15 * 60;
     public const MAX_FAILURES = 5;
     public const LENGTH = 8;
-    /** Ohne 0, O, 1, I und L: 31 Zeichen. */
+    /** Without 0, O, 1, I and L: 31 characters. */
     public const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
     private function __construct()
@@ -34,8 +34,8 @@ final class Codes
     }
 
     /**
-     * Neuer Code für $uid und $purpose; ersetzt einen früheren desselben Zwecks. Räumt abgelaufene Codes aller Konten ab.
-     * Liefert den Code ohne Bindestrich (format() für die Anzeige).
+     * New code for $uid and $purpose; replaces an earlier one of the same purpose. Cleans up expired codes of all accounts.
+     * Returns the code without hyphen (format() for the display).
      */
     public static function issue(PDO $pdo, int $uid, string $purpose, int $now): string
     {
@@ -63,9 +63,9 @@ final class Codes
     }
 
     /**
-     * Löst den Code $input für $uid und $purpose ein: true und gelöscht, wenn er stimmt, gilt und das Konto nicht gesperrt
-     * ist. Sonst false; ein falscher Code zählt als Fehlversuch (beim MAX_FAILURES-ten ist der Code verbraucht). Ob es
-     * gar keinen Code gab, abgelaufen oder falsch: dieselbe Antwort.
+     * Redeems the code $input for $uid and $purpose: true and deleted, when it matches, is valid and the account is not
+     * blocked. Otherwise false; a wrong code counts as a failed attempt (at the MAX_FAILURES-th the code is used up). Whether
+     * there was no code at all, expired or wrong: the same answer.
      */
     public static function redeem(PDO $pdo, int $uid, string $purpose, string $input, int $now): bool
     {
@@ -80,15 +80,15 @@ final class Codes
     }
 
     /**
-     * Prüft den Code wie redeem, verbraucht ihn aber nicht („Code prüfen“ vor dem neuen Passwort). Ein falscher zählt
-     * ebenso als Fehlversuch; wer ihn so durchprobiert, stößt an dieselbe Grenze MAX_FAILURES.
+     * Checks the code like redeem, but does not use it ("Code prüfen" before the new password). A wrong one counts
+     * likewise as a failed attempt; whoever tries it out this way hits the same limit MAX_FAILURES.
      */
     public static function check(PDO $pdo, int $uid, string $purpose, string $input, int $now): bool
     {
         return self::match($pdo, $uid, $purpose, $input, $now) !== null;
     }
 
-    /** ID des passenden Codes oder null; ein falscher zählt als Fehlversuch (gemeinsamer Teil von redeem und check). */
+    /** ID of the matching code or null; a wrong one counts as a failed attempt (common part of redeem and check). */
     private static function match(PDO $pdo, int $uid, string $purpose, string $input, int $now): ?int
     {
         self::checkPurpose($purpose);
@@ -114,7 +114,7 @@ final class Codes
         return $id;
     }
 
-    /** Löscht die Codes von $uid (alle Zwecke oder nur $purpose): Konto gesperrt, Adresse vom Admin geändert. */
+    /** Deletes the codes of $uid (all purposes or only $purpose): account blocked, address changed by the admin. */
     public static function drop(PDO $pdo, int $uid, ?string $purpose = null): void
     {
         $st = $pdo->prepare('delete from account_codes where user_id = ?' . ($purpose === null ? '' : ' and purpose = ?'));
@@ -126,13 +126,13 @@ final class Codes
         $st->execute();
     }
 
-    /** Eingabe in die gespeicherte Form: Großbuchstaben, ohne Bindestriche und Leerraum. */
+    /** Input into the stored form: uppercase letters, without hyphens and whitespace. */
     public static function normalize(string $input): string
     {
         return strtoupper((string) preg_replace('/[\s\-]+/u', '', $input));
     }
 
-    /** Anzeigeform XXXX-XXXX. */
+    /** Display form XXXX-XXXX. */
     public static function format(string $code): string
     {
         return substr($code, 0, 4) . '-' . substr($code, 4);

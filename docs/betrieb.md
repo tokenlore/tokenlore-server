@@ -18,9 +18,9 @@ This guide is written for private people. Work through the sections in order:
 10. [Estimated API costs](#10-estimated-api-costs)
 
 **Language of the website.** The tokenlore website comes in German and English. It picks German if your browser is set
-to German, English otherwise. You can switch with the "DE"/"EN" switch on the sign-in page and in the menu; your browser
-remembers the choice. This guide quotes the English labels. The setup page and the page about an old database follow
-your browser the same way and have a "DE"/"EN" switch of their own at the top; a cookie remembers that choice.
+to German, English otherwise. You can switch with the "DE"/"EN" switch on the sign-in page and in the menu. The setup
+page and the page about an old database have the same switch at the top. One choice applies to all of them, no matter
+where you switch; a cookie in your browser remembers it. This guide quotes the English labels.
 
 ---
 
@@ -563,8 +563,11 @@ your host. `--ca <fingerprint>` only appears in the line if you (as admin) store
 self-issued certificate. The website then adds it itself; you don't need to type anything.
 
 **About the address.** The server works out the address in the line by itself. If it is wrong (for example behind a
-proxy), correct it as admin under "Settings", tab "Server", "Public address". If the server is in a subfolder and the
-rewrite rules don't work, it contains `/index.php`. That is correct too.
+proxy), correct it as admin under "Settings", tab "Server", "Public address": enter the address your members open in
+the browser. If the server is in a subfolder and the rewrite rules don't work, it contains `/index.php`. That is
+correct too. A space or umlaut in the name of the folder appears the way browsers write it: `zähler` becomes
+`z%C3%A4hler`, `my numbers` becomes `my%20numbers`. Under "Public address" you can type the name as it is; tokenlore
+converts it when saving.
 
 **For testing:** the plugin only connects via HTTPS. On `http://localhost` you can therefore try out the server itself,
 but not pair it with the real plugin. Test pairing on your real web hosting: after pairing, your device and, shortly

@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace Tokenlore\Mail;
 
-// Texte der Mails je Sprache (de, en) mit denselben Schlüsseln (ein Test prüft das). Reiner Text, kein HTML;
-// {name} steht für einen Wert. Die Sprache kommt von der Seite, die die Mail auslöst. Schlüssel auf _no_server: dieselbe
-// Mail ohne Serveradresse, für Mails, die eine Anfrage ohne Anmeldung auslöst, wenn keine öffentliche Adresse gespeichert
-// ist (die Adresse aus dem Host-Kopf könnte ein Fremder bestimmen). Ändert sich ein Text, die Fassung daneben mitziehen.
+// Mail texts per language (de, en) with the same keys (a test checks that). Plain text only, no HTML;
+// {name} stands for a value. The language comes from the page that triggers the mail. Keys with _no_server: the same
+// mail without the server address, for mails that a request without a login triggers, when no public address is stored
+// (the address from the host header could be set by a stranger). If a text changes, update the other version too.
 final class MailText
 {
     public const LANGS = ['de', 'en'];
@@ -52,7 +52,7 @@ final class MailText
     {
     }
 
-    /** Text zum Schlüssel, {name} durch $vars[name] ersetzt. Unbekannte Sprache: englisch; unbekannter Schlüssel: LogicException. */
+    /** Text for the key, {name} replaced by $vars[name]. Unknown language: English; unknown key: LogicException. */
     public static function get(string $lang, string $key, array $vars = []): string
     {
         $table = $lang === 'de' ? self::DE : self::EN;
@@ -66,7 +66,7 @@ final class MailText
         return strtr($table[$key], $pairs);
     }
 
-    /** @return list<string> die Schlüssel einer Sprache (für den Test auf gleiche Schlüssel) */
+    /** @return list<string> the keys of a language (for the test on equal keys) */
     public static function keys(string $lang): array
     {
         return array_keys($lang === 'de' ? self::DE : self::EN);

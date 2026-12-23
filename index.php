@@ -2,27 +2,27 @@
 
 declare(strict_types=1);
 
-// Einstiegspunkt: Prüfung der Installation → Bootstrap → Kernel → Ausgabe, danach die Arbeit nach der Antwort
-// (Http\AfterResponse, etwa Code-Mails). Die Routen stehen in app/routes.php.
+// Entry point: check of the installation → bootstrap → kernel → output, then the work after the response
+// (Http\AfterResponse, such as code mails). The routes are in app/routes.php.
 
-// Fehlermeldungen gehören ins Protokoll, nicht in die Antwort (Pfade, SQL).
+// Error messages belong in the log, not in the response (paths, SQL).
 ini_set('display_errors', '0');
 
-// Vor allem anderen: Sind alle Dateien der Packliste da und unverändert (install-check.php)? Sonst läuft gerade ein
-// Update, und jede Anfrage bekommt 503 „Update läuft“, ohne dass app/ geladen oder die Datenbank angefasst wird. Fehlt
-// install-check.php selbst oder ist sie halb hochgeladen, gilt dasselbe in knapper Form (zweisprachig, ohne Dateiliste).
+// Before anything else: are all files of the package list there and unchanged (install-check.php)? If not, an update is
+// in progress, and every request gets 503 "Update läuft" without loading app/ or touching the database. If
+// install-check.php itself is missing or half uploaded, the same applies in brief form (bilingual, without a file list).
 $check = __DIR__ . '/install-check.php';
-// Ausgabepuffer um das Laden: Eine halbe Datei kann Text ausgeben (ein abgeschnittenes „<?php“ ist für PHP Text), der
-// sonst vor dem JSON stünde. ob_start() greift auch bei output_buffering=0. Die Datei endet ohne Zeilenumbruch auf der
-// letzten Klammer der Klasse, damit schon das Fehlen dieses einen Zeichens ein Parse-Fehler ist.
+// Output buffer around the loading: a half file can output text (a truncated "<?php" is text to PHP) that
+// would otherwise stand before the JSON. ob_start() works with output_buffering=0 too. The file ends without a line break on
+// the last brace of the class, so that even the lack of this one character is a parse error.
 ob_start();
 try {
     if (!is_file($check)) {
         throw new RuntimeException('install-check.php missing');
     }
     require_once $check;
-    // Eine leere oder im Kopfkommentar abgebrochene Datei ist gültiges PHP ohne die Klasse; erst bricht sie mitten im
-    // Code ab, gibt es einen Parse-Fehler. Beides heißt: halb hochgeladen.
+    // A file that is empty or breaks off in the header comment is valid PHP without the class; only if it breaks off in the
+    // middle of the code is there a parse error. Both mean: half uploaded.
     if (!class_exists(\Tokenlore\InstallCheck::class, false)) {
         throw new RuntimeException('install-check.php incomplete');
     }
@@ -35,7 +35,7 @@ try {
     header('X-Content-Type-Options: nosniff');
     header('Referrer-Policy: no-referrer');
     header("Content-Security-Policy: default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
-    // Pfad wie InstallCheck::routePath und Http\Request (ein Test hält sie gleich): JSON nur für /healthz und /api/….
+    // Path like InstallCheck::routePath and Http\Request (a test keeps them equal): JSON only for /healthz and /api/….
     $uri = is_string($_SERVER['REQUEST_URI'] ?? null) ? $_SERVER['REQUEST_URI'] : '/';
     if (preg_match('#^[A-Za-z][A-Za-z0-9+.-]*://[^/?\#]*#', $uri, $m) === 1) {
         $uri = substr($uri, strlen($m[0]));
@@ -48,7 +48,7 @@ try {
     if ($script[0] !== '/') {
         $script = '/' . $script;
     }
-    // Segmentweise wie InstallCheck::routePath: ein %2F im Präfix trennt nichts.
+    // Segment by segment like InstallCheck::routePath: a %2F in the prefix separates nothing.
     $decoded = array_map('rawurldecode', explode('/', $rawPath));
     $scriptSegs = explode('/', $script);
     $baseSegs = array_slice($scriptSegs, 0, -1);

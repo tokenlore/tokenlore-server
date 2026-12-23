@@ -7,25 +7,25 @@ namespace Tokenlore\Team;
 use Tokenlore\Http\ErrorCode;
 use Tokenlore\Http\Response;
 
-// Eine Einladung lässt sich nicht anlegen, prüfen, einlösen, erneut senden, zurückziehen oder entfernen.
-// Handler: GONE 404 (öffentlich immer dieselbe Meldung, auch für unbekannte Links), EMAIL_TAKEN 409, UNKNOWN 404,
-// NOT_OPEN 409, STILL_OPEN 409, INVITE_OPEN 409 mit id (der offenen Einladung).
+// An invitation cannot be created, checked, redeemed, sent again, withdrawn or removed.
+// Handlers: GONE 404 (publicly always the same message, also for unknown links), EMAIL_TAKEN 409, UNKNOWN 404,
+// NOT_OPEN 409, STILL_OPEN 409, INVITE_OPEN 409 with id (of the open invitation).
 final class LinkError extends \RuntimeException
 {
-    /** Link unbekannt, abgelaufen, eingelöst, zurückgezogen oder durch „Erneut senden“ ersetzt. */
+    /** Link unknown, expired, redeemed, withdrawn or replaced by "Erneut senden". */
     public const GONE = 'gone';
-    /** Die eingeladene Adresse hängt inzwischen an einem Konto; die Einladung gilt danach nicht mehr. */
+    /** The invited address is now attached to an account; the invitation is no longer valid afterwards. */
     public const EMAIL_TAKEN = 'email_taken';
-    /** Verwaltung: keine Einladung mit dieser ID. */
+    /** Management: no invitation with this ID. */
     public const UNKNOWN = 'unknown';
-    /** Zurückziehen: die Einladung gilt schon nicht mehr. */
+    /** Withdraw: the invitation is already no longer valid. */
     public const NOT_OPEN = 'not_open';
-    /** Entfernen: die Einladung gilt (noch oder nach „Erneut senden“ wieder). */
+    /** Removing: the invitation is valid (still, or again after "Erneut senden"). */
     public const STILL_OPEN = 'still_open';
-    /** Einladen: für die Adresse gibt es schon eine offene Einladung (dort „Erneut senden“). */
+    /** Invite: there is already an open invitation for this address ("Erneut senden" there). */
     public const INVITE_OPEN = 'invite_open';
 
-    /** Grund => Code der API-Antwort (Http\ErrorCode). */
+    /** Reason => code of the API response (Http\ErrorCode). */
     private const CODES = [
         self::GONE => 'link_gone',
         self::EMAIL_TAKEN => 'invite_email_taken',
@@ -35,16 +35,16 @@ final class LinkError extends \RuntimeException
         self::INVITE_OPEN => 'invite_open',
     ];
 
-    /** @param int|null $linkId bei INVITE_OPEN: ID der offenen Einladung */
+    /** @param int|null $linkId for INVITE_OPEN: ID of the open invitation */
     public function __construct(public readonly string $reason, public readonly ?int $linkId = null)
     {
         parent::__construct(ErrorCode::message(self::CODES[$reason]));
     }
 
     /**
-     * Fehlerantwort der API zu diesem Fehler; bei INVITE_OPEN mit id.
+     * API error response for this error; with id for INVITE_OPEN.
      *
-     * @param array<string, mixed> $extra weitere Felder, etwa path
+     * @param array<string, mixed> $extra additional fields, such as path
      */
     public function response(int $status, array $extra = []): Response
     {

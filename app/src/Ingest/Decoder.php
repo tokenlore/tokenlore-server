@@ -9,35 +9,35 @@ use Tokenlore\Protocol\Limits;
 use Tokenlore\Protocol\Signature;
 use Tokenlore\Protocol\Validator;
 
-// Liest und prüft Lieferpakete (Protokoll Version 2, protocol/doc.md im Plugin-Repo) in der Reihenfolge der
-// „Server validation rules“: Mindestversion (426), Paketform und Grenzen, Signatur je Zeile, Inhaltszeile (je 400 mit
-// Pfad). Fehler nennen nur den Feldpfad und was daran falsch ist, nie den Wert.
+// Reads and checks delivery batches (protocol version 2, protocol/doc.md in the plugin repo) in the order of the
+// "Server validation rules": minimum version (426), batch shape and limits, signature per line, content line (each 400 with
+// path). Errors only name the field path and what is wrong with it, never the value.
 //
-// JSON wird mit Objekten statt assoziativen Arrays dekodiert. Nur so bleiben {} und [] unterscheidbar, und ein
-// Objekt mit den Schlüsseln "0", "1" (z. B. Werkzeuge namens "0") wird nicht für eine Liste gehalten. Feldnamen des
-// Pakets passen wie bei Gos encoding/json auch ohne Beachtung der Groß-/Kleinschreibung; die Hüllen und die signierten
-// Inhaltszeilen dagegen nur mit genau den Schlüsseln aus dem Protokoll.
+// JSON is decoded with objects instead of associative arrays. Only that way do {} and [] stay distinguishable, and an
+// object with the keys "0", "1" (e.g. tools named "0") is not taken for a list. Field names of the
+// batch match, as with Go's encoding/json, even without regard to upper/lower case; the envelopes and the signed
+// content lines, on the other hand, only with exactly the keys from the protocol.
 final class Decoder
 {
-    /** Protokollversion, die jede Lieferung trägt. */
+    /** Protocol version that every delivery carries. */
     public const VERSION = Limits::PROTOCOL_VERSION;
 
     public const TYPE_ERROR = Validator::TYPE_ERROR;
 
-    // Kontenliste: Grenze vor dem Dekodieren der Elemente.
+    // Accounts list: limit before decoding the elements.
     private const MAX_ACCOUNTS = 1000;
 
-    // Höchste Schachtelungstiefe; Gos Dekodierer bricht ab 10.000 Ebenen mit einem Syntaxfehler ab.
+    // Maximum nesting depth; Go's decoder breaks off from 10,000 levels with a syntax error.
     private const MAX_DEPTH = 10_000;
 
     private const WS = " \t\n\r";
 
-    // Felder der Strukturen mit ihrem Typ.
+    // Fields of the structures with their type.
     private const DEVICE = ['os' => 'string', 'arch' => 'string', 'tz' => 'string', 'plugin_version' => 'string'];
     private const ACCOUNT = ['account_id' => 'string', 'email_mode' => 'string', 'email' => 'string'];
     private const SESSION = ['session_id' => 'string', 'cc_version' => 'string', 'account_id' => 'string'];
 
-    // Listen in der Reihenfolge, in der ihre Elemente dekodiert werden; null steht für Hüllen (z, s).
+    // Lists in the order in which their elements are decoded; null stands for envelopes (z, s).
     private const LISTS = [
         'accounts' => self::ACCOUNT,
         'sessions' => self::SESSION,
@@ -45,7 +45,7 @@ final class Decoder
         'legacy_days' => null,
     ];
 
-    // Listengrenzen in der Reihenfolge, in der sie vor den Elementen geprüft werden.
+    // List limits in the order in which they are checked before the elements.
     private const LIST_LIMITS = [
         'requests' => Limits::MAX_REQUESTS_PER_BATCH,
         'legacy_days' => Limits::MAX_LEGACY_LIST,
@@ -54,13 +54,13 @@ final class Decoder
     ];
 
     /**
-     * Liest genau ein Paket-Objekt. Zuerst die Mindestversion: ist device.plugin_version älter als
-     * Limits::MIN_PLUGIN_VERSION (oder fehlt sie), folgt PluginOutdated vor jeder weiteren Prüfung, damit auch ein
-     * altes Plugin mit anderer Paketform die Meldung „aktualisieren“ bekommt. Danach sind unbekannte Felder, falsche
-     * Typen und Text nach dem Objekt Fehler; null gilt als Nullwert.
-     * Ergebnis: v, device (os, arch, tz, plugin_version) und die Listen accounts und sessions (jedes Element mit allen
-     * Feldern, "" wenn nicht da) sowie requests und legacy_days als Hüllen ['z' => Text, 's' => Text oder null].
-     * Die Rumpfgrenze setzt der Aufrufer.
+     * Reads exactly one batch object. First the minimum version: if device.plugin_version is older than
+     * Limits::MIN_PLUGIN_VERSION (or missing), PluginOutdated follows before any further check, so that even an
+     * old plugin with a different batch shape gets the "update" message. After that, unknown fields, wrong
+     * types and text after the object are errors; null counts as the zero value.
+     * Result: v, device (os, arch, tz, plugin_version) and the lists accounts and sessions (each element with all
+     * fields, "" if not there) as well as requests and legacy_days as envelopes ['z' => text, 's' => text or null].
+     * The body limit is set by the caller.
      *
      * @return array<string, mixed>
      * @throws IngestError
@@ -88,8 +88,8 @@ final class Decoder
             throw new PluginOutdated();
         }
 
-        // Erste Stufe: Listen bleiben unzerlegt, damit ihre Länge vor den Elementen geprüft wird. Der Durchlauf merkt
-        // sich den ersten Fehler in Dokumentreihenfolge; ein Listenfehler bricht sofort ab.
+        // First stage: lists stay undecoded, so that their length is checked before the elements. The pass notes
+        // the first error in document order; a list error breaks off immediately.
         $batch = ['v' => 0, 'device' => self::zero(self::DEVICE)];
         $raw = [];
         $saved = null;
@@ -113,7 +113,7 @@ final class Decoder
                 }
                 $raw[$name] = $value ?? [];
             } else {
-                // Den Namen aus der Eingabe nie wiederholen.
+                // Never repeat the name from the input.
                 $saved ??= new IngestError('', 'unknown field');
             }
         }
@@ -121,7 +121,7 @@ final class Decoder
         if ($saved !== null) {
             throw $saved;
         }
-        // Nach dem Objekt darf nur Leerraum folgen.
+        // Only whitespace may follow after the object.
         if (strspn($body, self::WS, $end) !== strlen($body) - $end) {
             throw new IngestError('', 'text after the JSON object');
         }
@@ -131,7 +131,7 @@ final class Decoder
             }
         }
 
-        // Zweite Stufe: jedes Element streng für sich.
+        // Second stage: each element strictly on its own.
         foreach (self::LISTS as $name => $spec) {
             $out = [];
             foreach ($raw[$name] ?? [] as $i => $el) {
@@ -160,17 +160,17 @@ final class Decoder
     }
 
     /**
-     * Prüft ein dekodiertes Paket und liest die signierten Zeilen. Reihenfolge laut „Server validation rules“: erst
-     * Paketform und Grenzen (Version, Gerät, Konten, Sitzungen, Hüllen), dann die Signatur jeder Zeile gegen $signKeys,
-     * dann jede Inhaltszeile. Der erste Fehler bricht ab.
+     * Checks a decoded batch and reads the signed lines. Order per "Server validation rules": first
+     * batch shape and limits (version, device, accounts, sessions, envelopes), then the signature of each line against $signKeys,
+     * then each content line. The first error breaks off.
      *
-     * Ergebnis: das Paket, in dem requests die gelesenen Anfragen und Fehlerzeilen (Validator::requestLine und
-     * errorLine, unterschieden an kind) und legacy_days die gelesenen Tage (Validator::dayLine) sind, je mit z und s
-     * wie geliefert.
+     * Result: the batch, in which requests holds the read requests and error lines (Validator::requestLine and
+     * errorLine, told apart by kind) and legacy_days the read days (Validator::dayLine), each with z and s
+     * as delivered.
      *
-     * @param array<string, mixed> $b Ergebnis von decode()
-     * @param int $nowMs Uhr des Servers in Millisekunden
-     * @param list<string> $signKeys Signaturschlüssel des liefernden Geräts (Devices::signKeys), 32 Byte roh
+     * @param array<string, mixed> $b result of decode()
+     * @param int $nowMs clock of the server in milliseconds
+     * @param list<string> $signKeys signing keys of the delivering device (Devices::signKeys), 32 bytes raw
      * @return array<string, mixed>
      * @throws IngestError
      */
@@ -184,7 +184,7 @@ final class Decoder
             throw self::fieldError('', $err, ['device.os', 'device.arch', 'device.tz', 'device.plugin_version']);
         }
         foreach ($b['accounts'] as $i => $a) {
-            // "Adresse …"-Fehler gelten dem ganzen Konto; die Adresse selbst kommt nie in die Meldung.
+            // "Address …" errors apply to the whole account; the address itself never comes into the message.
             $err = Validator::account($a);
             if ($err !== null) {
                 throw self::fieldError("accounts[$i]", $err, ['account_id', 'email_mode']);
@@ -207,7 +207,7 @@ final class Decoder
             }
         }
 
-        // Signatur: der zuletzt passende Schlüssel wird zuerst versucht (meist passt für alle Zeilen derselbe).
+        // Signature: the most recently matching key is tried first (usually the same one fits all lines).
         $order = $signKeys;
         foreach (['requests', 'legacy_days'] as $list) {
             foreach ($b[$list] as $i => $e) {
@@ -244,7 +244,7 @@ final class Decoder
                 if ($err !== null) {
                     throw new IngestError(self::join($path, $err[0]), $err[1]);
                 }
-                // In requests stehen Anfragen und Fehlerzeilen; unterschieden wird nach kind.
+                // requests holds requests and error lines; they are told apart by kind.
                 $lineCheck = $list === 'requests' && $line instanceof stdClass && ($line->kind ?? null) === 'error' ? 'errorLine' : $check;
                 $err = Validator::$lineCheck($line, $nowMs, $out);
                 if ($err !== null) {
@@ -258,9 +258,9 @@ final class Decoder
     }
 
     /**
-     * device.plugin_version, gelesen ohne die übrigen Prüfungen (Name ohne Beachtung der Groß-/Kleinschreibung wie
-     * beim Dekodieren): "" wenn Gerät oder Version fehlen oder null sind, null wenn ein Wert den falschen Typ hat
-     * (das meldet danach die Formprüfung).
+     * device.plugin_version, read without the other checks (name without regard to case, as
+     * when decoding): "" if device or version are missing or null, null if a value has the wrong type
+     * (the shape check reports that afterwards).
      */
     private static function pluginVersion(stdClass $top): ?string
     {
@@ -290,8 +290,8 @@ final class Decoder
     }
 
     /**
-     * Liest eine Hülle: ein Objekt mit genau den Schlüsseln z (Text, Pflicht) und s (Text; fehlt s, meldet das die
-     * Signaturprüfung mit ihrem Pfad).
+     * Reads an envelope: an object with exactly the keys z (text, required) and s (text; if s is missing, the
+     * signature check reports that with its path).
      *
      * @return array{z: string, s: string|null}
      */
@@ -320,11 +320,11 @@ final class Decoder
     }
 
     /**
-     * Dekodiert ein Objekt in die Textfelder von $spec (wie encoding/json in eine Struktur). Unbekannte Felder und
-     * Typfehler merkt sich $saved (nur der erste zählt); null lässt den Wert unverändert.
+     * Decodes an object into the text fields of $spec (like encoding/json into a structure). Unknown fields and
+     * type errors are noted by $saved (only the first counts); null leaves the value unchanged.
      *
-     * @param array<string, string> $spec Feld => 'string'
-     * @param array<string, mixed> $into Nullwerte bzw. bisheriger Stand
+     * @param array<string, string> $spec field => 'string'
+     * @param array<string, mixed> $into zero values or the state so far
      * @return array<string, mixed>
      */
     private static function struct(stdClass $o, array $spec, string $typePrefix, string $path, ?IngestError &$saved, array $into): array
@@ -354,9 +354,9 @@ final class Decoder
     }
 
     /**
-     * Übersetzt eine Meldung des Validators in einen genauen Pfad (fieldError in validate.go): steht eines der
-     * genannten Felder vorn, wird es Teil des Pfads und fällt aus der Meldung. Typfehler ("<feld>: falscher Typ …")
-     * spaltet es immer ab; sie kommen nur vor, wenn der Dekodierer etwas durchließ.
+     * Translates a message of the validator into an exact path (fieldError in validate.go): if one of the
+     * named fields stands in front, it becomes part of the path and is removed from the message. For type errors ("<field>: wrong type …")
+     * the field is always split off; they only occur if the decoder let something through.
      *
      * @param list<string> $fields
      */
@@ -387,11 +387,11 @@ final class Decoder
     }
 
     /**
-     * Form einer Inhaltszeile, die json_decode nicht sieht: kompakt (kein Leerraum außerhalb von Texten, so schreibt das
-     * Plugin z mit MarshalLine) und kein Schlüssel doppelt in einem Objekt, auf jeder Ebene. json_decode nähme bei
-     * doppelten Schlüsseln still den letzten Wert; ein anderer Leser von z sähe dann andere Werte als die Spalten.
-     * Erwartet gültiges JSON (nach json_decode). Ergebnis: null oder [Pfad in z, Meldung]; der Pfad nennt das Objekt,
-     * einen Schlüssel nur, wenn er Limits::EXTRA_KEY erfüllt (sonst endet er beim Objekt davor), nie den doppelten.
+     * Shape of a content line that json_decode does not see: compact (no whitespace outside of texts, that is how the
+     * plugin writes z with MarshalLine) and no key duplicated in an object, on every level. json_decode would quietly
+     * take the last value for duplicate keys; another reader of z would then see different values than the columns.
+     * Expects valid JSON (after json_decode). Result: null or [path in z, message]; the path names the object,
+     * a key only if it satisfies Limits::EXTRA_KEY (otherwise it ends at the object before it), never the duplicated one.
      *
      * @return array{0:string, 1:string}|null
      */
@@ -413,7 +413,7 @@ final class Decoder
     }
 
     /**
-     * Prüft den Wert ab Position $i (kompaktes, gültiges JSON) auf doppelte Schlüssel und setzt $i hinter ihn.
+     * Checks the value from position $i (compact, valid JSON) for duplicate keys and sets $i behind it.
      *
      * @return array{0:string, 1:string}|null
      */
@@ -444,7 +444,7 @@ final class Decoder
                     return [$path, 'duplicate key'];
                 }
                 $seen[$key] = true;
-                $i = $end + 1; // hinter dem Doppelpunkt
+                $i = $end + 1; // behind the colon
                 $sub = preg_match(Limits::EXTRA_KEY, $key) === 1 ? self::join($path, $key) : $path;
             }
             $err = self::uniqueKeys($z, $i, $sub);
@@ -458,9 +458,9 @@ final class Decoder
     }
 
     /**
-     * Ende (Byte-Position danach) des ersten JSON-Werts nach führendem Leerraum, ohne ihn zu prüfen; null, wenn
-     * keiner da ist oder er nicht endet. So lässt sich Text nach dem Objekt von kaputtem JSON unterscheiden,
-     * wie bei Gos json.Decoder, der genau einen Wert liest.
+     * End (byte position after it) of the first JSON value after leading whitespace, without checking it; null if
+     * there is none or it does not end. That way text after the object can be told apart from broken JSON,
+     * like with Go's json.Decoder, which reads exactly one value.
      */
     private static function firstValueEnd(string $s): ?int
     {
@@ -474,7 +474,7 @@ final class Decoder
             return self::stringEnd($s, $i);
         }
         if ($c !== '{' && $c !== '[') {
-            // Zahl oder Literal: bis zum nächsten Leerraum oder Strukturzeichen.
+            // Number or literal: up to the next whitespace or structural character.
             return $i + max(1, strcspn($s, self::WS . '{}[],:"', $i));
         }
         $depth = 0;
@@ -500,7 +500,7 @@ final class Decoder
         }
     }
 
-    /** Position nach dem schließenden Anführungszeichen des Texts, der bei $i beginnt; null, wenn er nicht endet. */
+    /** Position after the closing quote of the text that starts at $i; null if it does not end. */
     private static function stringEnd(string $s, int $i): ?int
     {
         $n = strlen($s);

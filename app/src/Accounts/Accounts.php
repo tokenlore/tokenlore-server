@@ -8,14 +8,14 @@ use Tokenlore\Db\Database;
 use Tokenlore\Util\Names;
 use Tokenlore\Util\Sql;
 
-// Konten: Anzeigenamen (wie Rename in internal/accounts; Prüfung mit Util\Names wie names.Clean).
+// Accounts: display names (like Rename in internal/accounts; check with Util\Names like names.Clean).
 final class Accounts
 {
     public function __construct(private readonly Database $db)
     {
     }
 
-    /** Setzt den Anzeigenamen eines Kontos; ein leerer Name (nur Leerraum) entfernt ihn. */
+    /** Sets the display name of an account; an empty name (only whitespace) removes it. */
     public function rename(int $uid, string $accountId, string $name): void
     {
         $name = Names::trimSpace($name) === '' ? '' : (Names::clean($name) ?? throw AccountError::invalid());

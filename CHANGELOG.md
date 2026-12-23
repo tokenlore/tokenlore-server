@@ -2,6 +2,20 @@
 
 What changes for you as an operator, per version. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [Semantic Versioning](https://semver.org/). How to install an update: [docs/betrieb.md](docs/betrieb.md#5-updates). Entries up to 0.6.1 are in German. <!-- doku-ok: Ziel liegt im veröffentlichten Stand -->
 
+## 0.12.0 – 2026-12-23
+
+### Changed
+
+- If the database refuses to change the server ID, the message in your host's error log is now English ("server_id is immutable"). The update applies this itself on the first request.
+- The language you pick on the website also applies to the setup page and the page for old databases, and the other way round. Switching on one page no longer leaves the other in the old language. If you had picked different languages, the one from the website applies after the update.
+- tokenlore works in a folder with a space or an umlaut in its name as in any other: the setup page appears instead of an error (500) over http, checks the data folder itself and saves the "Public address", and the pairing command and invitation links lead to the right place. In addresses such a folder appears the way browsers write it, for example `https://example.com/z%C3%A4hler` for `zähler`. You can type the "Public address" with the space or umlaut; tokenlore converts it. If your tokenlore is in a folder without such characters, its address stays as it is.
+- If a proxy shows tokenlore under another path than its folder on the server, old page addresses such as `/models` lead to the website instead of ending in "too many redirects" or "Not found".
+
+### Fixed
+
+- If you open a page while signed out, or your session expires while you use the website, signing in takes you to the page you wanted. Before, you often ended up on the overview, depending on how fast the server answered.
+- The emergency access stays open. Before, with a slow server, the website could jump back to the sign-in page shortly after you opened it from there.
+
 ## 0.11.0 – 2026-12-23
 
 ### Added

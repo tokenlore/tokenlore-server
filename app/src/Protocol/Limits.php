@@ -4,12 +4,12 @@ declare(strict_types=1);
 
 namespace Tokenlore\Protocol;
 
-// Grenzen und Muster des Lieferformats, übernommen aus https://github.com/tokenlore/tokenlore/blob/main/protocol/limits.go und validate.go.
-// Go-Name MaxBatchBytes heißt hier MAX_BATCH_BYTES. Muster enden mit \z, weil $ in PCRE auch vor einem
-// abschließenden Zeilenumbruch passt, das Go-Muster aber nicht.
+// Limits and patterns of the delivery format, taken from https://github.com/tokenlore/tokenlore/blob/main/protocol/limits.go and validate.go.
+// The Go name MaxBatchBytes is MAX_BATCH_BYTES here. Patterns end with \z, because $ in PCRE also matches before a
+// trailing line break, which the Go pattern does not.
 final class Limits
 {
-    // Grenzen eines Lieferpakets (limits.go).
+    // Limits of a delivery batch (limits.go).
     public const MAX_BATCH_BYTES = 1 << 20;
     public const MAX_REQUESTS_PER_BATCH = 2000;
     public const MAX_EXTRA_FIELDS = 16;
@@ -18,86 +18,86 @@ final class Limits
     public const MAX_SESSIONS_PER_BATCH = 10_000;
     public const MAX_DEVICE_NAME = 64;
     public const MAX_TZ_LEN = 64;
-    /** Höchstzahl der Vorgeschichte-Tage (legacy_days) je Paket. */
+    /** Maximum number of history days (legacy_days) per batch. */
     public const MAX_LEGACY_LIST = 10_000;
     public const MAX_LEGACY_NUMBER = 1_000_000_000_000;
-    /** Höchstzahl der Modelle je Vorgeschichte-Tag. */
+    /** Maximum number of models per history day. */
     public const MAX_LEGACY_MODELS = 64;
 
-    /** Protokollversion jedes Lieferpakets (Feld v). */
+    /** Protocol version of each delivery batch (field v). */
     public const PROTOCOL_VERSION = 2;
 
-    // Signierte Zeile (Abschnitt „Envelope“ und „Content line“ in protocol/doc.md).
-    /** Höchstlänge der Inhaltszeile z in Byte (UTF-8, dekodierter Wert). */
+    // Signed line (section "Envelope" and "Content line" in protocol/doc.md).
+    /** Maximum length of the content line z in bytes (UTF-8, decoded value). */
     public const MAX_LINE_BYTES = 8192;
-    /** utc_offset_min: höchstens ±14 h in Minuten. */
+    /** utc_offset_min: at most ±14 h in minutes. */
     public const MAX_UTC_OFFSET_MIN = 840;
-    /** usage: höchstens so viele Ebenen (usage selbst ist Ebene 1), Werte insgesamt und Einträge je Liste. */
+    /** usage: at most this many levels (usage itself is level 1), values in total and entries per list. */
     public const USAGE_MAX_DEPTH = 4;
     public const USAGE_MAX_VALUES = 256;
     public const USAGE_MAX_LIST = 64;
 
-    /** Uhrabweichung, die ein Zeitstempel in der Zukunft haben darf (Go: MaxFutureSkew, 5 Minuten), in Millisekunden. */
+    /** Clock skew a timestamp may have in the future (Go: MaxFutureSkew, 5 minutes), in milliseconds. */
     public const MAX_FUTURE_SKEW_MS = 5 * 60 * 1000;
 
-    /** Älteste Plugin-Version, die der Server annimmt (x.y.z); GET /api/plugin/info nennt sie. */
+    /** Oldest plugin version the server accepts (x.y.z); GET /api/plugin/info names it. */
     public const MIN_PLUGIN_VERSION = '0.6.0';
 
-    /** Öffentlicher Ed25519-Signaturschlüssel beim Koppeln: 32 Byte, als Base64 mit Auffüllung genau 44 Zeichen. */
+    /** Public Ed25519 signing key when pairing: 32 bytes, as Base64 with padding exactly 44 characters. */
     public const SIGN_KEY_BYTES = 32;
-    /** Höchstzahl früherer Signaturschlüssel (sign_public_keys_previous) je Koppeln. */
+    /** Maximum number of previous signing keys (sign_public_keys_previous) per pairing. */
     public const MAX_SIGN_KEYS_PREVIOUS = 16;
     /**
-     * Höchstzahl verschiedener Signaturschlüssel je Gerät (aktuelle und frühere zusammen). Die Datenannahme prüft jede
-     * Zeile gegen alle Schlüssel des Geräts; ohne Grenze wüchse die Rechenzeit einer Lieferung mit jedem Koppeln. Ein
-     * Plugin meldet höchstens 1 + 16 Schlüssel. Der zuletzt gemeldete aktuelle Schlüssel bleibt immer; darüber fallen
-     * die ältesten übrigen weg, auch nach dem Zusammenlegen (Devices::capSignKeys). 2000 Zeilen kosten damit im schlechtesten Fall
-     * etwa 32 statt einer Prüfung je Zeile (gemessen gut 2 s statt 0,1 s).
+     * Maximum number of different signing keys per device (current and previous together). Ingest checks each
+     * line against all keys of the device; without a limit, the computation time of a delivery would grow with every
+     * pairing. A plugin reports at most 1 + 16 keys. The last reported current key always stays; beyond that the
+     * oldest ones drop off, also after merging (Devices::capSignKeys). 2000 lines then cost in the worst case about
+     * 32 instead of one check per line (measured a good 2 s instead of 0.1 s).
      */
     public const MAX_SIGN_KEYS_PER_DEVICE = 32;
 
     public const MODEL_PATTERN ='/^[A-Za-z0-9._-]{1,64}\z/';
 
-    /** Geräteschlüssel: tl_dk_ + 32 Byte base64url ohne Auffüllung. */
+    /** Device key: tl_dk_ + 32 bytes base64url without padding. */
     public const DEVICE_KEY_PATTERN = '/^tl_dk_[A-Za-z0-9_-]{43}\z/';
 
-    /** Kennung des Rechners beim Koppeln (device_source): Hex-HMAC-SHA256, genau 64 Zeichen, klein. */
+    /** Identifier of the computer when pairing (device_source): hex HMAC-SHA256, exactly 64 characters, lowercase. */
     public const DEVICE_SOURCE_PATTERN = '/^[0-9a-f]{64}\z/';
 
-    // Feldgrenzen (validate.go).
+    // Field limits (validate.go).
     public const MAX_ID_LEN = 128;
     public const MAX_SHORT_TEXT = 32;
     public const MAX_TOOLS = 64;
     public const MAX_TOKENS_PER_FIELD = 100_000_000;
     public const MAX_COUNT_PER_FIELD = 10_000;
-    /** tool_input_stream_ms und thinking_duration_ms einer Anfrage: höchstens ein Tag. */
+    /** tool_input_stream_ms and thinking_duration_ms of a request: at most one day. */
     public const MAX_DURATION_MS = 86_400_000;
-    /** api_error_status einer Fehlerzeile (HTTP-Status). */
+    /** api_error_status of an error line (HTTP status). */
     public const MIN_API_ERROR_STATUS = 100;
     public const MAX_API_ERROR_STATUS = 599;
-    /** resets_at einer Fehlerzeile in Unix-Sekunden. */
+    /** resets_at of an error line in Unix seconds. */
     public const MAX_RESETS_AT = 100_000_000_000;
 
     public const ID_PATTERN = '/^[A-Za-z0-9._:-]{1,128}\z/';
     public const TOOL_PATTERN = '/^[A-Za-z0-9._:-]{1,128}\z/';
     /**
-     * stop_reason, effort, entrypoint, prompt_cache_requested und cache_miss_reason; in Fehlerzeilen error,
-     * rate_limit_type, limit_status und overage_status.
+     * stop_reason, effort, entrypoint, prompt_cache_requested and cache_miss_reason; in error lines error,
+     * rate_limit_type, limit_status and overage_status.
      */
     public const STOP_PATTERN = '/^[A-Za-z0-9_.-]{1,32}\z/';
-    /** attribution_plugin und attribution_agent, etwa "codecycle:builder". */
+    /** attribution_plugin and attribution_agent, such as "codecycle:builder". */
     public const ATTRIBUTION_PATTERN = '/^[A-Za-z0-9._:-]{1,64}\z/';
     public const VERSION_PATTERN = '/^[0-9A-Za-z.+-]{1,32}\z/';
     public const EXTRA_KEY = '/^[A-Za-z0-9_]{1,64}\z/';
     public const LEGACY_DATE_PATTERN = '/^[0-9]{4}-[0-9]{2}-[0-9]{2}\z/';
-    /** ts einer Inhaltszeile: immer UTC mit Z, Bruchteile höchstens 9 Stellen. */
+    /** ts of a content line: always UTC with Z, fractions at most 9 digits. */
     public const TS_PATTERN = '/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,9})?Z\z/';
 
-    /** Frühester zulässiger Zeitstempel (Go: Earliest, 2024-01-01T00:00:00Z) als Unix-Sekunden und als Datum. */
+    /** Earliest allowed timestamp (Go: Earliest, 2024-01-01T00:00:00Z) as Unix seconds and as a date. */
     public const EARLIEST_UNIX = 1704067200;
     public const EARLIEST_DATE = '2024-01-01';
 
-    // Werte für email_mode (protocol.go).
+    // Values for email_mode (protocol.go).
     public const EMAIL_OFF = 'off';
     public const EMAIL_SHORT = 'short';
     public const EMAIL_FULL = 'full';

@@ -4,49 +4,49 @@ declare(strict_types=1);
 
 namespace Tokenlore\Mail;
 
-// Versand über SMTP mit eigenem kleinen Client (kein Composer, keine fremde Bibliothek): Verbindung mit
-// stream_socket_client, Verschlüsselung immer (STARTTLS, meist Port 587, oder TLS von Anfang an, meist 465), das
-// Zertifikat wird gegen die Zertifikate des Systems und den Namen des Servers geprüft, Anmeldung mit AUTH PLAIN oder
-// LOGIN. Eine Zeitgrenze gilt für den ganzen Vorgang, deutlich unter max_execution_time (30 s); jeder Fehler wird zu
-// einem MailError mit Art und der Antwort des Mailservers ohne Zugangsdaten.
+// Sending over SMTP with a small client of its own (no Composer, no outside library): connection with
+// stream_socket_client, encryption always (STARTTLS, usually port 587, or TLS from the start, usually 465), the
+// certificate is checked against the system's certificates and the name of the server, login with AUTH PLAIN or
+// LOGIN. A time limit applies to the whole operation, well below max_execution_time (30 s); every error becomes a
+// MailError with kind and the response of the mail server without credentials.
 //
-// Warnungen von PHP (Verbindung, TLS) fängt ein eigener Fehlerbehandler für die Dauer des Vorgangs ab: Sie verraten,
-// ob es am Zertifikat lag, und dürfen nicht als Ausnahme ohne Art beim Aufrufer landen.
+// Warnings from PHP (connection, TLS) are caught by a separate error handler for the duration of the operation: they
+// reveal whether the certificate was the problem, and must not reach the caller as an exception without a kind.
 final class SmtpTransport implements Transport
 {
-    /** Standard für den ganzen Vorgang in Sekunden. */
+    /** Default for the whole operation in seconds. */
     public const TIMEOUT = 20.0;
-    /** Höchstens so lange für den Verbindungsaufbau. */
+    /** At most this long for setting up the connection. */
     private const CONNECT_TIMEOUT = 10.0;
     /**
-     * Höchstens so lange (und höchstens die Hälfte der verbleibenden Zeit) auf die Begrüßung bei 'starttls'. Bleibt sie
-     * aus, wartet der Server meist auf einen TLS-Handschlag (Port 465 mit 'starttls'); die andere Hälfte bleibt für die
-     * Probe, ob er TLS spricht. Übliche Server grüßen in Millisekunden, manche nach einer Pause von wenigen Sekunden.
+     * At most this long (and at most half of the remaining time) for the greeting with 'starttls'. If it does not
+     * come, the server is usually waiting for a TLS handshake (port 465 with 'starttls'); the other half stays for the
+     * probe whether it speaks TLS. Usual servers greet in milliseconds, some after a pause of a few seconds.
      */
     private const GREETING_TIMEOUT = 8.0;
-    /** Schutz gegen einen Server, der endlos Zeilen schickt. */
+    /** Protection against a server that sends lines endlessly. */
     private const MAX_REPLY_LINES = 100;
-    /** Schutz gegen eine Zeile ohne Ende (Bytes); erlaubt sind nach RFC 5321 512. */
+    /** Protection against a line without an end (bytes); RFC 5321 allows 512. */
     private const MAX_LINE = 2048;
 
     /** @var resource|null */
     private $socket = null;
     private float $deadline = 0.0;
-    /** @var list<string> Warnungen von PHP während des Vorgangs */
+    /** @var list<string> warnings from PHP during the operation */
     private array $warnings = [];
-    /** Hat der Server schon geantwortet? Davor zählt jedes Scheitern als „keine Verbindung“. */
+    /** Has the server answered yet? Before that, every failure counts as "no connection". */
     private bool $greeted = false;
-    /** Kam schon irgendetwas vom Server (auch ein TLS-Handschlag)? Danach heißt Zeitablauf SLOW statt CONNECT. */
+    /** Has anything come from the server yet (a TLS handshake included)? After that, a timeout is SLOW instead of CONNECT. */
     private bool $heard = false;
-    /** Gelesen, aber noch keine ganze Zeile oder noch nicht gebraucht (readLine). */
+    /** Read, but not a whole line yet or not needed yet (readLine). */
     private string $buffer = '';
-    /** So lange hat greetingArrives zuletzt auf die Begrüßung gewartet (Sekunden), für die Meldung SLOW. */
+    /** How long greetingArrives last waited for the greeting (seconds), for the SLOW message. */
     private float $greetingWait = 0.0;
 
     /**
-     * @param float $timeout Sekunden für den ganzen Vorgang (Verbindung bis QUIT)
-     * @param array<string,mixed> $tlsExtra zusätzliche ssl-Optionen, nur für Tests (cafile eines Test-Zertifikats);
-     *        die Prüfung des Zertifikats und des Namens lässt sich damit nicht abschalten
+     * @param float $timeout seconds for the whole operation (connection to QUIT)
+     * @param array<string,mixed> $tlsExtra extra ssl options, only for tests (cafile of a test certificate);
+     *        the check of the certificate and of the name cannot be switched off with them
      */
     public function __construct(
         private readonly MailConfig $config,
@@ -68,7 +68,7 @@ final class SmtpTransport implements Transport
     public function send(Message $message): void
     {
         $this->run(function () use ($message): void {
-            // Umschlag mit der Rücksendeadresse: Meldungen über nicht zustellbare Mails gehen dorthin, nicht an from.
+            // Envelope with the return address: messages about undeliverable mails go there, not to from.
             $this->expect('MAIL FROM:<' . $message->bounceTo . '>', [250], MailError::SENDER);
             $this->expect('RCPT TO:<' . $message->to . '>', [250, 251], MailError::RECIPIENT);
             $this->expect('DATA', [354], MailError::OTHER);
@@ -78,7 +78,7 @@ final class SmtpTransport implements Transport
         });
     }
 
-    /** Verbinden, verschlüsseln, anmelden, dann $then; die Verbindung wird in jedem Fall geschlossen. */
+    /** Connect, encrypt, log in, then $then; the connection is closed in any case. */
     private function run(\Closure $then): void
     {
         $this->deadline = microtime(true) + $this->timeout;
@@ -110,7 +110,7 @@ final class SmtpTransport implements Transport
             $host = '[' . $host . ']';
         }
         $peer = trim($this->config->host, '[]');
-        // Pflichtwerte zuletzt: tlsExtra (Tests) kann sie nicht überschreiben.
+        // Required values last: tlsExtra (tests) cannot override them.
         $ssl = array_replace($this->tlsExtra, [
             'verify_peer' => true,
             'verify_peer_name' => true,
@@ -120,8 +120,8 @@ final class SmtpTransport implements Transport
             'crypto_method' => self::cryptoMethod(),
         ]);
         $context = stream_context_create(['ssl' => $ssl]);
-        // Auch bei 'tls' erst ohne Verschlüsselung verbinden: ssl:// gäbe dem Handschlag eine eigene Frist nach der des
-        // Verbindungsaufbaus, zusammen über der Grenze des Vorgangs.
+        // With 'tls' too, connect without encryption first: ssl:// would give the handshake its own deadline after that of
+        // setting up the connection, together above the limit of the operation.
         $socket = stream_socket_client('tcp://' . $host . ':' . $this->config->port, $errno, $errstr,
             min(self::CONNECT_TIMEOUT, max(0.1, $this->remaining())), STREAM_CLIENT_CONNECT, $context);
         if ($socket === false) {
@@ -137,9 +137,9 @@ final class SmtpTransport implements Transport
                 throw $this->error(MailError::TLS, "The mail server sent no greeting but answers with TLS: this port expects 'tls' (usually port 465), not 'starttls'.");
             }
             if ($probe === 'plain') {
-                // Auch ein Dienst ohne Begrüßung, der den Handschlag in Klartext beantwortet (etwa ein Webserver), landet
-                // hier: OpenSSL hat die ersten Bytes schon gelesen, beides ist nicht sicher zu trennen (R3). Darum nennt
-                // die Meldung auch den Port.
+                // A service without a greeting that answers the handshake in clear text (such as a web server) also ends up
+                // here: OpenSSL has already read the first bytes, the two cannot be told apart safely (R3). So the
+                // message names the port as well.
                 throw $this->error(MailError::SLOW, sprintf('The mail server answered too slowly: its greeting came after more than %s seconds. Or no mail server is running on this port; check the port.', self::seconds($this->greetingWait)));
             }
             if ($probe === 'slow') {
@@ -154,7 +154,7 @@ final class SmtpTransport implements Transport
         $this->greeted = true;
     }
 
-    /** STARTTLS, falls nötig; danach EHLO. Gibt die Fähigkeiten des Servers nach der Verschlüsselung zurück. */
+    /** STARTTLS if needed; then EHLO. Returns the capabilities of the server after the encryption. */
     private function secure(): array
     {
         $caps = $this->ehlo();
@@ -169,7 +169,7 @@ final class SmtpTransport implements Transport
         return $this->ehlo();
     }
 
-    /** Verschlüsselt die Verbindung, höchstens $limit Sekunden lang; ein Scheitern wird zu CERTIFICATE oder TLS. */
+    /** Encrypts the connection, for at most $limit seconds; a failure becomes CERTIFICATE or TLS. */
     private function encrypt(float $limit = INF): void
     {
         $ok = $this->handshake($limit);
@@ -183,7 +183,7 @@ final class SmtpTransport implements Transport
         throw $this->error(MailError::TLS, $why);
     }
 
-    /** Kommt die Begrüßung innerhalb von GREETING_TIMEOUT (oder der halben Restzeit)? Liest noch nichts. */
+    /** Does the greeting arrive within GREETING_TIMEOUT (or half the remaining time)? Reads nothing yet. */
     private function greetingArrives(): bool
     {
         $this->greetingWait = max(0.0, min(self::GREETING_TIMEOUT, $this->remaining() / 2));
@@ -191,8 +191,8 @@ final class SmtpTransport implements Transport
     }
 
     /**
-     * Wartet höchstens $seconds, bis etwas zu lesen ist (auch das Ende der Verbindung); false: Es kam nichts. Ein
-     * unterbrochenes Warten zählt wie angekommen, der Aufrufer liest dann nichts und prüft die Zeit selbst.
+     * Waits at most $seconds until there is something to read (the end of the connection included); false: nothing came. An
+     * interrupted wait counts as arrived, the caller then reads nothing and checks the time itself.
      */
     private function awaitData(float $seconds): bool
     {
@@ -202,16 +202,16 @@ final class SmtpTransport implements Transport
     }
 
     /**
-     * Probe nach ausgebliebener Begrüßung mit einem TLS-Handschlag.
+     * Probe after a missing greeting with a TLS handshake.
      *
-     * 'tls': Er gelingt, der Server spricht TLS von Anfang an. Ein Zertifikat, das nicht passt, zeigt das ebenso; dann
-     * gilt zuerst, Port und Verschlüsselung zu richten.
-     * 'plain': Der Server hat inzwischen etwas geschickt, das kein TLS ist – meist seine Begrüßung, nur zu spät.
-     * OpenSSL liest davon nur den Kopf eines Datensatzes (5 Byte) und meldet „wrong version number“; der Rest liegt
-     * noch auf der Verbindung. Beides gilt als Beleg, damit weder der Wortlaut von OpenSSL noch eine kurze Begrüßung
-     * allein entscheidet.
-     * 'slow': Es kam etwas, aber bis zum Ablauf der Zeit zu wenig, um es zu deuten (Server, der tröpfelt).
-     * 'none': nichts in der Zeit (oder die Verbindung ist zu) – keine Antwort.
+     * 'tls': it succeeds, the server speaks TLS from the start. A certificate that does not fit shows the same; then
+     * fixing port and encryption comes first.
+     * 'plain': the server has meanwhile sent something that is not TLS – usually its greeting, just too late.
+     * OpenSSL reads only the header of a record from it (5 bytes) and reports "wrong version number"; the rest is
+     * still on the connection. Both count as evidence, so that neither OpenSSL's wording nor a short greeting decides
+     * on its own.
+     * 'slow': something came, but until the time ran out too little to interpret it (a server that drips).
+     * 'none': nothing within the time (or the connection is closed) – no answer.
      */
     private function probeTls(): string
     {
@@ -228,7 +228,7 @@ final class SmtpTransport implements Transport
         return 'none';
     }
 
-    /** Liegen ungelesene Bytes auf der Verbindung? Schaut nur nach (ohne zu lesen und ohne zu warten). */
+    /** Are there unread bytes on the connection? Only looks (without reading and without waiting). */
     private function pendingBytes(): bool
     {
         stream_set_blocking($this->socket, false);
@@ -239,14 +239,14 @@ final class SmtpTransport implements Transport
         }
     }
 
-    /** Wie pendingBytes, wenn die Verbindung schon nicht blockierend ist. */
+    /** Like pendingBytes when the connection is already non-blocking. */
     private function peek(): bool
     {
         $peek = stream_socket_recvfrom($this->socket, 1, STREAM_PEEK);
         return is_string($peek) && $peek !== '';
     }
 
-    /** Meldet OpenSSL, dass die Gegenseite etwas anderes als TLS geschickt hat? */
+    /** Does OpenSSL report that the other side sent something other than TLS? */
     private function notTlsProblem(): bool
     {
         foreach ($this->warnings as $w) {
@@ -258,16 +258,16 @@ final class SmtpTransport implements Transport
     }
 
     /**
-     * TLS-Handschlag mit der Zeitgrenze des Vorgangs, höchstens $limit Sekunden. Blockierend hielte sich PHP nicht an stream_set_timeout, sondern
-     * an die Frist des Verbindungsaufbaus; darum nicht blockierend mit stream_select.
+     * TLS handshake with the time limit of the operation, at most $limit seconds. Blocking, PHP would not keep to stream_set_timeout, but
+     * to the deadline for setting up the connection; therefore non-blocking with stream_select.
      *
-     * @return bool|null true gelungen, false gescheitert, null Zeit abgelaufen
+     * @return bool|null true succeeded, false failed, null time expired
      */
     private function handshake(float $limit = INF): ?bool
     {
         $until = min($this->deadline, microtime(true) + $limit);
-        // Was der Server vor der Verschlüsselung zu viel schickte, darf danach nicht als seine Antwort gelten: Es kann von
-        // jemandem auf der Leitung stammen.
+        // Anything extra the server sent before the encryption must not count as its answer afterwards: it may come from
+        // someone on the line.
         $this->buffer = '';
         stream_set_blocking($this->socket, false);
         try {
@@ -282,7 +282,7 @@ final class SmtpTransport implements Transport
                     return null;
                 }
                 $this->awaitData($left);
-                // Nachsehen, bevor OpenSSL es liest: Danach ist nicht mehr zu erkennen, dass etwas kam.
+                // Look before OpenSSL reads it: afterwards it can no longer be seen that something came.
                 $this->heard = $this->heard || $this->peek();
             }
         } finally {
@@ -314,7 +314,7 @@ final class SmtpTransport implements Transport
         throw $this->error(MailError::AUTH, 'The mail server offers no login with PLAIN or LOGIN on this connection.');
     }
 
-    /** @return list<string> Fähigkeiten in Großbuchstaben, ohne die erste Zeile (Begrüßung) */
+    /** @return list<string> capabilities in upper case, without the first line (greeting) */
     private function ehlo(): array
     {
         $text = $this->expect('EHLO ' . $this->heloName(), [250], MailError::OTHER);
@@ -324,7 +324,7 @@ final class SmtpTransport implements Transport
 
     private function quit(): void
     {
-        // Die Antwort auf QUIT ist egal: Die Arbeit ist getan.
+        // The answer to QUIT does not matter: the work is done.
         try {
             $this->write("QUIT\r\n");
             $this->readReply();
@@ -333,10 +333,10 @@ final class SmtpTransport implements Transport
     }
 
     /**
-     * Schickt einen Befehl und erwartet einen der Codes; sonst MailError $kind mit der Antwort.
+     * Sends a command and expects one of the codes; otherwise MailError $kind with the response.
      *
      * @param list<int> $codes
-     * @return string Text der Antwort (Zeilen ohne Code, mit \n verbunden)
+     * @return string text of the response (lines without code, joined with \n)
      */
     private function expect(string $command, array $codes, string $kind): string
     {
@@ -349,13 +349,13 @@ final class SmtpTransport implements Transport
     {
         [$code, $text] = $this->readReply();
         if (!in_array($code, $codes, true)) {
-            // 421: Der Server schließt die Verbindung (überlastet, Zeitlimit) – kein Fehler der Angaben.
+            // 421: the server closes the connection (overloaded, time limit) – not an error of the settings.
             throw $this->error($code === 421 ? MailError::CONNECT : $kind, $code . ' ' . $text);
         }
         return $text;
     }
 
-    /** @return array{int, string} Code und Text (mehrzeilig mit \n) */
+    /** @return array{int, string} code and text (multiline with \n) */
     private function readReply(): array
     {
         $lines = [];
@@ -375,8 +375,8 @@ final class SmtpTransport implements Transport
     }
 
     /**
-     * Die nächste Zeile ohne Zeilenende. Nicht blockierend mit stream_select: Eine Frist mit stream_set_timeout gälte für
-     * jeden Leseversuch neu, und ein Server, der jede Sekunde ein Zeichen schickt, hielte den Vorgang beliebig lange auf.
+     * The next line without its line ending. Non-blocking with stream_select: a deadline with stream_set_timeout would apply
+     * anew to every read attempt, and a server that sends one character every second would hold up the operation indefinitely.
      */
     private function readLine(): string
     {
@@ -390,7 +390,7 @@ final class SmtpTransport implements Transport
                 if ($left <= 0) {
                     throw $this->timedOut();
                 }
-                // Erst lesen, dann warten: Bei TLS kann schon Entschlüsseltes bereitliegen, von dem stream_select nichts weiß.
+                // Read first, then wait: with TLS, decrypted data that stream_select knows nothing about may already be available.
                 $chunk = fread($this->socket, 8192);
                 if (is_string($chunk) && $chunk !== '') {
                     $this->buffer .= $chunk;
@@ -409,7 +409,7 @@ final class SmtpTransport implements Transport
         return rtrim($line, "\r");
     }
 
-    /** Blockierend mit Frist je Schreibversuch: Eine Nachricht passt in den Sendepuffer, ein zweiter Versuch ist selten. */
+    /** Blocking with a deadline per write attempt: a message fits into the send buffer, a second attempt is rare. */
     private function write(string $data): void
     {
         while ($data !== '') {
@@ -439,7 +439,7 @@ final class SmtpTransport implements Transport
         return $this->deadline - microtime(true);
     }
 
-    /** Die Zeit des Vorgangs ist um: SLOW, wenn schon etwas vom Server kam, sonst CONNECT. */
+    /** The time of the operation is up: SLOW if something had already come from the server, otherwise CONNECT. */
     private function timedOut(): MailError
     {
         return $this->heard
@@ -452,7 +452,7 @@ final class SmtpTransport implements Transport
         return new MailError($kind, $this->config->redact($detail));
     }
 
-    /** Die Warnung, die auf ein ungültiges Zertifikat zeigt; null, wenn keine. */
+    /** The warning that points to an invalid certificate; null if there is none. */
     private function certificateProblem(): ?string
     {
         foreach ($this->warnings as $w) {
@@ -469,26 +469,26 @@ final class SmtpTransport implements Transport
         return $last === false ? '' : $last;
     }
 
-    /** Name für EHLO: die Domain der Absenderadresse (ein echter, auflösbarer Name; „localhost“ lehnen manche ab). */
+    /** Name for EHLO: the domain of the sender address (a real, resolvable name; some reject "localhost"). */
     private function heloName(): string
     {
         return substr($this->config->from, strrpos($this->config->from, '@') + 1);
     }
 
-    /** Sekunden für eine Meldung: ganze Zahl, sonst eine Stelle nach dem Komma („2“, „1.5“). */
+    /** Seconds for a message: whole number, otherwise one digit after the decimal point ("2", "1.5"). */
     private static function seconds(float $s): string
     {
         $rounded = round($s, 1);
         return $rounded == floor($rounded) ? (string) (int) $rounded : number_format($rounded, 1, '.', '');
     }
 
-    /** Nur TLS 1.2 und 1.3. */
+    /** Only TLS 1.2 and 1.3. */
     private static function cryptoMethod(): int
     {
         return STREAM_CRYPTO_METHOD_TLSv1_2_CLIENT | STREAM_CRYPTO_METHOD_TLSv1_3_CLIENT;
     }
 
-    /** Zeilen, die mit einem Punkt beginnen, bekommen einen zweiten (RFC 5321, 4.5.2). */
+    /** Lines that start with a dot get a second one (RFC 5321, 4.5.2). */
     private static function dotStuff(string $data): string
     {
         return (string) preg_replace('/^\./m', '..', $data);

@@ -9,24 +9,24 @@ use Tokenlore\Db\Database;
 use Tokenlore\Util\Sql;
 use Tokenlore\Util\Time;
 
-// Sitzungen eines Nutzers für die Seite „Sitzungen“: GET /api/stats/sessions (Liste im Filter, Starts je Tag)
-// und GET /api/stats/sessions/{id} (Herzschlag einer Sitzung: jede Anfrage mit Zeit und Token).
-// Eine Sitzung zählt im Filter, wenn sie dort mindestens eine Anfrage hat; Dauer und Größe nur aus diesen Anfragen.
+// Sessions of a user for the "Sessions" page: GET /api/stats/sessions (list in the filter, starts per day)
+// and GET /api/stats/sessions/{id} (heartbeat of a session: every request with time and tokens).
+// A session counts in the filter if it has at least one request there; duration and size only from those requests.
 final class Sessions
 {
-    /** Höchstzahl der Sitzungen in der Liste (die jüngsten). */
+    /** Maximum number of sessions in the list (the most recent). */
     public const MAX_SESSIONS = 2000;
-    /** Höchstzahl der Schläge einer Sitzung; darüber gleichmäßig ausgedünnt. */
+    /** Maximum number of beats of a session; thinned out evenly beyond that. */
     public const MAX_BEATS = 3000;
     private const ID_PATTERN = '/^[A-Za-z0-9._:-]{1,128}\z/';
 
-    /** @param bool $summaries false: immer aus den Einzelanfragen rechnen (Vergleich in Tests) */
+    /** @param bool $summaries false: always compute from the individual requests (comparison in tests) */
     public function __construct(private readonly Database $db, private readonly bool $summaries = true)
     {
     }
 
     /**
-     * @param array<string,mixed> $f Filter wie Stats::NO_FILTER
+     * @param array<string,mixed> $f filter like Stats::NO_FILTER
      * @return array{per_day: list<array{date:string,sessions:int}>, sessions: list<array<string,mixed>>, truncated: bool}
      */
     public function list(int $uid, array $f): array
@@ -47,7 +47,7 @@ final class Sessions
         $args = array_merge([$uid], $args);
 
         $perDay = [];
-        // Starttag: lokaler Tag der Arbeit der ersten Anfrage im Filter.
+        // Start day: local day of work of the first request in the filter.
         foreach (Sql::run($pdo, "select d, count(*) as n from (
                 select r.session_id, min({$src->localDay}) as d from {$src->from} where $where group by r.session_id)
               group by d order by d", $args) as $row) {
@@ -79,8 +79,8 @@ final class Sessions
     }
 
     /**
-     * Herzschlag einer Sitzung des Nutzers (ohne Zeitraum- und andere Filter): Beginn, Ende, Anzahl und je Anfrage
-     * [Millisekunden seit Beginn, Token, Index des Modells in models]. Null, wenn der Nutzer die Sitzung nicht hat.
+     * Heartbeat of a session of the user (without time range and other filters): start, end, count and per request
+     * [milliseconds since start, tokens, index of the model in models]. Null if the user does not have the session.
      *
      * @return array<string,mixed>|null
      */

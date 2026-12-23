@@ -8,12 +8,12 @@ use Tokenlore\Http\Kernel;
 use Tokenlore\Http\Request;
 use Tokenlore\Http\Response;
 
-// Liefert die gebaute SvelteKit-Seite aus dem Installationsordner (Gegenstück zu internal/web/web.go):
-// index.html mit CSP samt Hashes der Inline-Skripte, dazu notfalls _app/…, favicon.svg und theme-init.js.
-// Im Normalfall liefert Apache die statischen Dateien selbst; hier landen nur Aufrufe über index.php/….
+// Serves the built SvelteKit page from the installation directory (counterpart to internal/web/web.go):
+// index.html with CSP including the hashes of the inline scripts, plus if needed _app/…, favicon.svg and theme-init.js.
+// Normally Apache serves the static files itself; only calls via index.php/… end up here.
 final class SpaPage
 {
-    // Typen ausdrücklich, unabhängig von der Mime-Zuordnung des Servers.
+    // Types explicitly, independent of the server's MIME mapping.
     private const TYPES = [
         'js' => 'text/javascript; charset=utf-8',
         'mjs' => 'text/javascript; charset=utf-8',
@@ -28,7 +28,7 @@ final class SpaPage
         'txt' => 'text/plain; charset=utf-8',
     ];
 
-    // Ausführbare Skripttypen; alles andere (application/json, importmap …) sind Datenblöcke ohne Hash.
+    // Executable script types; everything else (application/json, importmap …) is data blocks without a hash.
     private const JS_TYPES = [
         'application/javascript', 'application/ecmascript', 'application/x-javascript', 'application/x-ecmascript',
         'text/javascript', 'text/ecmascript', 'text/javascript1.0', 'text/javascript1.1', 'text/javascript1.2',
@@ -36,13 +36,13 @@ final class SpaPage
         'text/x-javascript', 'text/x-ecmascript',
     ];
 
-    // Dateien im Wurzelordner, die ausgeliefert werden dürfen (zusätzlich alles unter _app/).
+    // Files in the root directory that may be served (in addition everything under _app/).
     private const ROOT_FILES = ['favicon.svg', 'favicon-light.svg', 'favicon-dark.svg', 'theme-init.js'];
 
     /**
-     * Die Startseite: $dir/index.html mit CSP (Grund-CSP des Kerns, script-src um die Hashes der Inline-Skripte
-     * erweitert) und Cache-Control: no-cache. Fehlt die Datei oder steht darin ein style-Attribut oder <style>
-     * (die CSP bleibt ohne unsafe-inline), wirft sie eine RuntimeException.
+     * The start page: $dir/index.html with CSP (base CSP of the core, script-src extended by the hashes of the inline
+     * scripts) and Cache-Control: no-cache. If the file is missing or contains a style attribute or <style>
+     * (the CSP stays without unsafe-inline), it throws a RuntimeException.
      */
     public static function render(string $dir): Response
     {
@@ -60,11 +60,11 @@ final class SpaPage
     }
 
     /**
-     * Eine erlaubte statische Datei oder null. Erlaubt sind nur favicon.svg, favicon-light.svg, favicon-dark.svg, theme-init.js und Dateien unter
-     * _app/ (Pfad relativ zum Installationsordner, ohne führenden Schrägstrich); versteckte Segmente (".…"),
-     * "..", leere Segmente, Backslash, Doppelpunkt und Steuerzeichen werden abgelehnt, ebenso Symlinks, die aus
-     * dem erlaubten Bereich hinausführen. Unter _app/immutable/ steht der Dateiname mit Hash, dort gilt ein
-     * Jahr Cache, sonst no-cache.
+     * An allowed static file or null. Only favicon.svg, favicon-light.svg, favicon-dark.svg, theme-init.js and files under
+     * _app/ are allowed (path relative to the installation directory, without leading slash); hidden segments (".…"),
+     * "..", empty segments, backslash, colon and control characters are rejected, as are symlinks leading out of
+     * the allowed area. Under _app/immutable/ the file name contains a hash, there one
+     * year of cache applies, otherwise no-cache.
      */
     public static function asset(string $dir, string $name): ?Response
     {
@@ -84,8 +84,8 @@ final class SpaPage
         } elseif ($real !== $root . DIRECTORY_SEPARATOR . $name) {
             return null;
         }
-        // Den ETag rechnet hash_file stückweise; die Datei selbst gibt Response::send mit readfile aus. So liegt auch
-        // eine große Datei (Schrift, Bundle) nie ganz im Speicher.
+        // hash_file computes the ETag in chunks; Response::send outputs the file itself with readfile. That way even
+        // a large file (font, bundle) is never entirely in memory.
         $hash = @hash_file('sha256', $real, true);
         if ($hash === false) {
             return null;
@@ -94,7 +94,7 @@ final class SpaPage
         return self::file($hash, strtolower(pathinfo($name, PATHINFO_EXTENSION)), $cache, '', $real);
     }
 
-    /** Antwortet auf If-None-Match mit 304 (ohne Inhalt), wenn der ETag der Seite passt; sonst bleibt die Antwort. */
+    /** Responds to If-None-Match with 304 (without content) if the page's ETag matches; otherwise the response stays. */
     public static function revalidate(Request $request, Response $page): Response
     {
         $etag = $page->header('ETag');
@@ -112,9 +112,9 @@ final class SpaPage
     }
 
     /**
-     * Sortierte, eindeutige CSP-Hashes ("sha256-…") aller ausführbaren <script> ohne src. Datenblöcke
-     * (type="application/json") brauchen keinen Hash. Wirft bei <style>, style-Attribut und <script>
-     * ohne schließendes Tag. Liest HTML wie der Browser: Kommentare, Anführungszeichen in Attributen.
+     * Sorted, unique CSP hashes ("sha256-…") of all executable <script> without src. Data blocks
+     * (type="application/json") do not need a hash. Throws on <style>, style attribute and <script>
+     * without a closing tag. Reads HTML like the browser: comments, quotes in attributes.
      *
      * @return list<string>
      */
@@ -144,7 +144,7 @@ final class SpaPage
             $tag = strtolower(substr($b, $i + 1, $j - $i - 1));
             $hasSrc = false;
             $type = '';
-            // Attribute bis zum schließenden '>' (Anführungszeichen beachten).
+            // Attributes up to the closing '>' (mind the quotes).
             while ($j < $n && $b[$j] !== '>') {
                 while ($j < $n && (self::isSpace($b[$j]) || $b[$j] === '/')) {
                     $j++;
@@ -206,7 +206,7 @@ final class SpaPage
         return $out;
     }
 
-    /** $hash: SHA-256 des Inhalts (rohe Bytes); $body im Speicher oder $path einer Datei, die Response ausgibt. */
+    /** $hash: SHA-256 of the content (raw bytes); $body in memory or $path of a file that Response outputs. */
     private static function file(string $hash, string $ext, string $cache, string $body = '', ?string $path = null): Response
     {
         $etag = '"' . rtrim(strtr(base64_encode(substr($hash, 0, 16)), '+/', '-_'), '=') . '"';
@@ -221,12 +221,12 @@ final class SpaPage
         if (!in_array($name, self::ROOT_FILES, true) && !str_starts_with($name, '_app/')) {
             return false;
         }
-        // Steuerzeichen (auch NUL), Backslash und Doppelpunkt (Laufwerk, NTFS-Stream) kommen in keiner Datei vor.
+        // Control characters (including NUL), backslash and colon (drive, NTFS stream) do not occur in any file.
         if (preg_match('/[\x00-\x1F\x7F\\\\:]/', $name) === 1) {
             return false;
         }
         foreach (explode('/', $name) as $segment) {
-            if ($segment === '' || $segment[0] === '.') { // leer, ".", ".." und versteckte Dateien
+            if ($segment === '' || $segment[0] === '.') { // empty, ".", ".." and hidden files
                 return false;
             }
         }
@@ -245,8 +245,8 @@ final class SpaPage
     }
 
     /**
-     * Stelle hinter dem Kommentar, dessen Inhalt bei $i beginnt. Wie der Browser: "<!-->" und "<!--->" sind leere
-     * Kommentare, "--!>" schließt ebenfalls; ein offener Kommentar reicht bis zum Ende.
+     * Position after the comment whose content starts at $i. Like the browser: "<!-->" and "<!--->" are empty
+     * comments, "--!>" closes as well; an open comment extends to the end.
      */
     private static function skipComment(string $b, int $i): int
     {
@@ -264,7 +264,7 @@ final class SpaPage
         return $e2 !== false ? $e2 + 4 : strlen($b);
     }
 
-    // Nur ausführbare Skripte werden gehasht: ohne type, leer, module oder JavaScript-MIME-Typ.
+    // Only executable scripts are hashed: without type, empty, module or a JavaScript MIME type.
     private static function executable(string $type): bool
     {
         $t = strtolower(trim($type, " \t\n\r\f"));

@@ -15,31 +15,31 @@ use Tokenlore\Util\Parse;
 use Tokenlore\Util\Sql;
 use Tokenlore\Util\Time;
 
-// Kennzahlen je Nutzer und Filter aus den Einzelanfragen (wie internal/stats und stats_handlers.go im Go-Server).
-// Der Altbestand (stats-cache) wird nie mit Einzelanfragen summiert, sondern getrennt ausgewiesen.
+// Metrics per user and filter from the individual requests (like internal/stats and stats_handlers.go in the Go server).
+// The legacy data (stats-cache) is never summed up with individual requests, but shown separately.
 //
-// Zeitrechnung: requests.ts sind Unix-Millisekunden. Tagesuhr, Wochenrhythmus, aktive Tage und Serien zählen in der
-// Ortszeit der Arbeit (ts plus utc_offset_min der Anfrage). Die Tagesreihe zählt in der Zeitzone des Betrachters;
-// SQLite kennt keine Zeitzonen, deshalb rechnet PHP die Abschnitte gleichen Versatzes der Zone im Zeitraum der Daten
-// aus (DateTimeZone::getTransitions), und die Abfrage ordnet jede Anfrage ihrem Abschnitt zu.
+// Time computation: requests.ts are Unix milliseconds. Day clock, weekly rhythm, active days and streaks count in the
+// local time of the work (ts plus utc_offset_min of the request). The day series counts in the time zone of the viewer;
+// SQLite knows no time zones, so PHP computes the segments of the zone with the same offset within the time range of the data
+// (DateTimeZone::getTransitions), and the query assigns each request to its segment.
 //
-// Ein Filter ist ein Feld wie NO_FILTER: from/to in Unix-Sekunden (from inklusive, to exklusiv), tz ein IANA-Name.
+// A filter is an array like NO_FILTER: from/to in Unix seconds (from inclusive, to exclusive), tz an IANA name.
 final class Stats
 {
     public const NO_FILTER = [
         'model' => '', 'account' => '', 'unknown_account' => false, 'device' => 0, 'from' => null, 'to' => null, 'tz' => 'UTC',
     ];
 
-    /** Lokaler Tag der Arbeit (wie die View daily_model_usage). */
+    /** Local day of work (like the view daily_model_usage). */
     public const LOCAL_DAY = "date(r.ts / 1000 + r.utc_offset_min * 60, 'unixepoch')";
-    /** Ortszeit der Arbeit in Unix-Sekunden. */
+    /** Local time of the work in Unix seconds. */
     private const LOCAL_SEC = '(r.ts / 1000 + r.utc_offset_min * 60)';
     public const TOKENS = '(coalesce(r.input, 0) + coalesce(r.output, 0) + coalesce(r.cache_create, 0) + coalesce(r.cache_read, 0))';
 
-    /** Tage je Zeitraum-Schlüssel; 0 = alles. „custom“ liest from und to (Tage, inklusive). */
+    /** Days per time range key; 0 = everything. "custom" reads from and to (days, inclusive). */
     private const RANGE_DAYS = ['today' => 1, '7d' => 7, '30d' => 30, 'all' => 0];
     private const DATE_PATTERN = '/^\d{4}-\d{2}-\d{2}\z/';
-    /** Längster wählbarer eigener Zeitraum in Tagen (etwa zehn Jahre). */
+    /** Longest selectable custom time range in days (about ten years). */
     private const MAX_CUSTOM_DAYS = 3660;
     private const TZ_PATTERN = '/^[A-Za-z0-9_+\-\/]{1,64}\z/';
 
@@ -48,12 +48,12 @@ final class Stats
 
     private readonly Closure $clock;
 
-    /** Ob die letzte Auswertung aus den Summen (Summaries) rechnete; für Tests. */
+    /** Whether the last analysis computed from the totals (Summaries); for tests. */
     public bool $usedSummaries = false;
 
     /**
-     * @param (callable(): int)|null $clock Unix-Sekunden (Standard: time())
-     * @param bool $summaries false: immer aus den Einzelanfragen rechnen (Vergleich in Tests)
+     * @param (callable(): int)|null $clock Unix seconds (default: time())
+     * @param bool $summaries false: always compute from the individual requests (comparison in tests)
      */
     public function __construct(private readonly Database $db, ?callable $clock = null, private readonly bool $summaries = true)
     {
@@ -61,8 +61,8 @@ final class Stats
     }
 
     /**
-     * Antwort von GET /api/stats für einen Nutzer: liest range, tz und die Filter aus $query
-     * (Abfrageparameter wie $_GET). Wirft ParamError bei ungültigen Parametern.
+     * Answer of GET /api/stats for a user: reads range, tz and the filters from $query
+     * (query parameters like $_GET). Throws ParamError on invalid parameters.
      *
      * @param array<string,mixed> $query
      * @return array<string,mixed>
@@ -73,7 +73,7 @@ final class Stats
     }
 
     /**
-     * Wie forUser, aber summiert über mehrere Nutzer (Team-Übersicht). Sitzungen zählen je Nutzer getrennt.
+     * Like forUser, but summed over several users (team overview). Sessions count separately per user.
      *
      * @param list<int> $uids
      * @param array<string,mixed> $query
@@ -103,11 +103,11 @@ final class Stats
     }
 
     /**
-     * Token je Art, Anfragen, Sitzungen, aktive Tage und längste Sitzung je Nutzer im Filter, für die Team-Übersicht (alle Mitglieder). Jeder Nutzer aus $uids
-     * steht darin, auch ohne Anfragen (dann mit 0), sortiert nach Token absteigend, bei Gleichstand nach Name.
+     * Tokens per kind, requests, sessions, active days and longest session per user in the filter, for the team overview (all members). Every user from $uids
+     * is in it, also without requests (then with 0), sorted by tokens descending, on a tie by name.
      *
      * @param list<int> $uids
-     * @param array<string,mixed> $query wie forUsers
+     * @param array<string,mixed> $query like forUsers
      * @return list<array{user_id: int, username: string, input: int, output: int, cache_create: int, cache_read: int, total: int, requests: int, sessions: int, active_days: int, longest_session_sec: int}>
      */
     public function byUser(array $uids, array $query): array
@@ -133,7 +133,7 @@ final class Stats
         [$fc, $fa] = $src->conds($f);
         $join = implode(' and ', array_merge(['r.user_id = u.id'], $fc));
         $out = [];
-        // Längste Sitzung je Nutzer (Abstand erste bis letzte Anfrage), im selben Filter.
+        // Longest session per user (distance from the first to the last request), in the same filter.
         $longest = [];
         foreach (Sql::run($pdo, "select u.id, {$src->last} - {$src->first} as d
               from users u join {$src->from} on $join where $uc group by u.id, r.session_id", array_merge($fa, $ua)) as $row) {
@@ -159,12 +159,12 @@ final class Stats
     }
 
     /**
-     * Liest range, tz und die Filter model, account oder unknown_account, device; gesetzte Filter gelten zusammen
-     * (Schnittmenge), nur account und unknown_account schließen sich aus. from ist die lokale Mitternacht von
-     * „heute − (N−1) Tage“ in tz, to bleibt null. Werte, die keine Texte sind (model[]=…), gelten als nicht gesetzt.
+     * Reads range, tz and the filters model, account or unknown_account, device; set filters apply together
+     * (intersection), only account and unknown_account exclude each other. from is the local midnight of
+     * "today − (N−1) days" in tz, to stays null. Values that are not texts (model[]=…) count as not set.
      *
      * @param array<string,mixed> $query
-     * @return array{0: array<string,mixed>, 1: string} Filter und Zeitraum-Schlüssel
+     * @return array{0: array<string,mixed>, 1: string} filter and time range key
      */
     public static function parseQuery(array $query, int $now): array
     {
@@ -178,7 +178,7 @@ final class Stats
         $days = self::RANGE_DAYS[$key] ?? 0;
 
         $f['tz'] = $get('tz') ?? 'UTC';
-        // Nur Regionsnamen (mit /) und UTC: Abkürzungen wie CET deuten Zeitzonen-Bibliotheken verschieden.
+        // Only region names (with /) and UTC: abbreviations like CET are interpreted differently by time zone libraries.
         if (preg_match(self::TZ_PATTERN, $f['tz']) !== 1 || ($f['tz'] !== 'UTC' && !str_contains($f['tz'], '/'))) {
             throw new ParamError('tz', 'invalid_timezone');
         }
@@ -224,10 +224,10 @@ final class Stats
     }
 
     /**
-     * Zeitraum für die Antwort (range). Ende: jetzt, bei einem eigenen Zeitraum in der Vergangenheit die letzte Sekunde
-     * seines letzten Tags.
+     * Time range for the response (range). End: now, for a custom time range in the past the last second
+     * of its last day.
      *
-     * @param array<string,mixed> $f Filter aus parseQuery
+     * @param array<string,mixed> $f filter from parseQuery
      * @return array{key: string, from: ?string, to: string}
      */
     public static function rangeOut(string $key, array $f, int $now): array
@@ -237,8 +237,8 @@ final class Stats
     }
 
     /**
-     * Eigener Zeitraum: from und to sind Tage (JJJJ-MM-TT) in der Zeitzone, beide inklusive. Ergibt from als lokale
-     * Mitternacht des ersten Tags und to als lokale Mitternacht nach dem letzten Tag (exklusiv), in Unix-Sekunden.
+     * Custom time range: from and to are days (YYYY-MM-DD) in the time zone, both inclusive. Results in from as the local
+     * midnight of the first day and to as the local midnight after the last day (exclusive), in Unix seconds.
      *
      * @return array{0: int, 1: int}
      */
@@ -249,7 +249,7 @@ final class Stats
                 throw new ParamError($name, 'invalid_day');
             }
             $d = DateTimeImmutable::createFromFormat('!Y-m-d', $v, new DateTimeZone('UTC'));
-            // Der letzte Tag vierstelliger Jahre hat keinen Folgetag JJJJ-MM-TT, den das Ende unten braucht.
+            // The last day of four-digit years has no following day YYYY-MM-DD, which the end below needs.
             if ($d === false || $d->format('Y-m-d') !== $v || $v === '9999-12-31') {
                 throw new ParamError($name, 'day_not_exist');
             }
@@ -269,8 +269,8 @@ final class Stats
     }
 
     /**
-     * Zeitzone nur, wenn PHP den Namen genau so kennt (einschließlich Altnamen); sonst null. PHP nähme auch
-     * „europe/berlin“ oder Abkürzungen an, die Go und PostgreSQL anders deuten.
+     * Time zone only if PHP knows the name exactly like this (including old names); otherwise null. PHP would also
+     * accept "europe/berlin" or abbreviations that Go and PostgreSQL interpret differently.
      */
     public static function zone(string $tz): ?DateTimeZone
     {
@@ -285,13 +285,13 @@ final class Stats
         }
     }
 
-    /** Höchstzahl der Punkte in thinking_points. */
+    /** Maximum number of points in thinking_points. */
     private const THINKING_POINTS = 400;
 
     /**
-     * Anfragen und Token je Rufer (main, subagent, agent, plugin), fehlende mit 0.
+     * Requests and tokens per caller (main, subagent, agent, plugin), missing ones with 0.
      *
-     * @param list<array<string,mixed>> $rows Zeilen mit k, n, t
+     * @param list<array<string,mixed>> $rows rows with k, n, t
      * @return array<string,array{requests:int,tokens:int}>
      */
     private static function callers(array $rows): array
@@ -307,11 +307,11 @@ final class Stats
     }
 
     /**
-     * Alle Kennzahlen der Nutzer für den Filter, in den JSON-Feldern von GET /api/stats (ohne range und headline).
-     * Jede Abfrage ist an die Nutzer gebunden; alle laufen in einer Lese-Transaktion (ein Stand der Daten).
+     * All metrics of the users for the filter, in the JSON fields of GET /api/stats (without range and headline).
+     * Every query is bound to the users; all run in one read transaction (one state of the data).
      *
      * @param list<int> $uids
-     * @param array<string,mixed> $filter Teilfeld von NO_FILTER
+     * @param array<string,mixed> $filter subset of the array NO_FILTER
      * @return array<string,mixed>
      */
     public function compute(array $uids, array $filter): array
@@ -322,7 +322,7 @@ final class Stats
             throw new ParamError('tz', 'unknown_timezone');
         }
         Src::prepare($this->db, $this->summaries);
-        // Lesetransaktion (BEGIN): alle Teilabfragen sehen denselben Stand.
+        // Read transaction (BEGIN): all partial queries see the same state.
         return $this->db->tx(fn(PDO $pdo): array => $this->computeIn($pdo, array_values($uids), $f, $zone), false);
     }
 
@@ -340,13 +340,13 @@ final class Stats
         [$fc, $fa] = $src->conds($f);
         $cond = implode(' and ', array_merge([$uc], $fc));
         $args = array_merge($ua, $fa);
-        // Bedingung auf requests (Alias r) für die Abfragen, die immer die Einzelanfragen lesen.
+        // Condition on requests (alias r) for the queries that always read the individual requests.
         [$rfc, $rfa] = $raw->conds($f);
         $rcond = implode(' and ', array_merge([$uc], $rfc));
         $rargs = array_merge($ua, $rfa);
         $from = $src->from;
         $tok = $src->tokens;
-        // Mehrere Nutzer können dieselbe Sitzungskennung haben.
+        // Several users can have the same session identifier.
         $session = count($uids) === 1 ? 'r.session_id' : "r.user_id || ':' || r.session_id";
         $sub = $src->sum ? 'coalesce(sum(r.sub), 0)' : 'coalesce(sum(case when r.subagent then 1 else 0 end), 0)';
 
@@ -390,7 +390,7 @@ final class Stats
         ];
 
         if ($n > 0) {
-            // Längste Sitzung in Sekunden, gerundet wie numeric::bigint in PostgreSQL.
+            // Longest session in seconds, rounded like numeric::bigint in PostgreSQL.
             $ms = (int) Sql::run($pdo, "select coalesce(max(d), 0) from (
                     select {$src->last} - {$src->first} as d from $from where $cond group by r.user_id, r.session_id)", $args)->fetchColumn();
             $res['longest_session_sec'] = intdiv($ms + 500, 1000);
@@ -400,7 +400,7 @@ final class Stats
                 $res['models'][] = ['model' => $m['model'], 'tokens' => (int) $m['t'], 'requests' => (int) $m['n']];
             }
 
-            // Muster der Person: lokale Tage der Arbeit.
+            // Pattern of the person: local days of work.
             $workDays = self::days(Sql::run($pdo, "select {$src->localDay} as d, $tok as t, {$src->n} as n
                     from $from where $cond group by d order by d", $args));
             $res['active_days'] = count($workDays);
@@ -411,8 +411,8 @@ final class Stats
                 }
             }
 
-            // Tagesreihe in der Zeitzone des Betrachters: Abschnitte gleichen Versatzes als Tabelle z. Liegen sie nicht
-            // auf Viertelstunden, rechnen diese drei Abfragen aus den Einzelanfragen.
+            // Day series in the time zone of the viewer: segments with the same offset as table z. If they do not lie
+            // on quarter hours, these three queries compute from the individual requests.
             $segments = self::segments($zone, (int) $row['first'], (int) $row['last']);
             [$zs, $zc, $za] = Src::aligned($segments) ? [$src, $cond, $args] : [$raw, $rcond, $rargs];
             $values = implode(', ', array_fill(0, count($segments), '(?, ?, ?)'));
@@ -421,7 +421,7 @@ final class Stats
                     select date({$zs->ms} / 1000 + z.o, 'unixepoch') as d, {$zs->tokens} as t, {$zs->n} as n
                       from {$zs->from} join z on {$zs->ms} >= z.s and {$zs->ms} < z.e
                      where $zc group by d order by d", $zargs));
-            // Dieselbe Tagesreihe nach Token-Art (gleiche Tage, gleiche Reihenfolge wie daily).
+            // The same day series by token kind (same days, same order as daily).
             foreach (Sql::run($pdo, "with z(s, e, o) as (values $values)
                     select date({$zs->ms} / 1000 + z.o, 'unixepoch') as d, {$zs->col('input')} as i,
                            {$zs->col('output')} as o, {$zs->col('cache_create')} as cc, {$zs->col('cache_read')} as cr
@@ -433,8 +433,8 @@ final class Stats
                 ];
             }
 
-            // Token-Arten je Stunde des Betrachters (0–23, alle Tage des Zeitraums zusammen): „Token pro Stunde“,
-            // wenn nur ein Tag gewählt ist.
+            // Token kinds per hour of the viewer (0–23, all days of the time range together): "Tokens per hour",
+            // when only one day is chosen.
             foreach (Sql::run($pdo, "with z(s, e, o) as (values $values)
                     select cast(strftime('%H', {$zs->ms} / 1000 + z.o, 'unixepoch') as integer) as h, {$zs->col('input')} as i,
                            {$zs->col('output')} as o, {$zs->col('cache_create')} as cc, {$zs->col('cache_read')} as cr
@@ -445,7 +445,7 @@ final class Stats
                 ];
             }
 
-            // Aufteilung je Gerät und je Claude-Konto im selben Filter; Summen ergeben zusammen die Gesamtsumme.
+            // Breakdown per device and per Claude account in the same filter; the totals add up to the grand total.
             foreach (Sql::run($pdo, "select r.device_id as id, d.name, $tok as t, {$src->n} as n
                     from $from left join devices d on d.id = r.device_id
                    where $cond group by r.device_id, d.name order by t desc, r.device_id", $args) as $d) {
@@ -465,13 +465,13 @@ final class Stats
                     from $from where $cond group by h", $args) as $b) {
                 $res['clock'][(int) $b['h']] = (int) $b['n'];
             }
-            // %w: 0 = Sonntag; week[0] ist Montag.
+            // %w: 0 = Sunday; week[0] is Monday.
             foreach (Sql::run($pdo, "select cast(strftime('%w', {$src->localSec}, 'unixepoch') as integer) as w, {$src->n} as n
                     from $from where $cond group by w", $args) as $b) {
                 $res['week'][((int) $b['w'] + 6) % 7] = (int) $b['n'];
             }
 
-            // Die Anfragenzahl der längsten Antwort gehört nicht in die Antwort.
+            // The request count of the longest answer does not belong in the answer.
             $a = $src->sum
                 ? Sql::run($pdo, "select date(r.max_o_ts / 1000 + r.off * 60, 'unixepoch') as d, r.max_o as o
                     from $from where $cond order by o desc, r.max_o_ts limit 1", $args)->fetch(PDO::FETCH_ASSOC)
@@ -492,7 +492,7 @@ final class Stats
                     ['k' => 'subagent', 'n' => $c['ns'], 't' => $c['ts']],
                     ['k' => 'main', 'n' => $n - (int) $c['np'] - (int) $c['na'] - (int) $c['ns'], 't' => (int) $c['t'] - (int) $c['tp'] - (int) $c['ta'] - (int) $c['ts']],
                 ];
-                // Wie die Gruppierung über die Einzelanfragen: nur Rufer mit Anfragen.
+                // Like the grouping over the individual requests: only callers with requests.
                 $res['callers'] = self::callers(array_values(array_filter($rows, static fn(array $r): bool => (int) $r['n'] > 0)));
                 foreach (Sql::run($pdo, "select r.label as a, max(r.plugin) as p, sum(r.n) as n, sum(r.t) as t from sum_labels r
                        where r.kind = 'agent' and $lc group by r.label order by n desc, a limit 10", $la) as $g) {
@@ -510,30 +510,30 @@ final class Stats
                        where $cond group by t.tool order by c desc, t.tool limit 10", $args) as $t) {
                     $res['tools'][] = ['tool' => $t['tool'], 'count' => (int) $t['c']];
                 }
-                // Wer das Modell ruft: Plugin vor eigenem Agenten vor Subagent, der Rest ist das Hauptgespräch.
+                // Who calls the model: plugin before custom agent before subagent, the rest is the main conversation.
                 $res['callers'] = self::callers(Sql::run($pdo, "select case
                             when r.attribution_plugin is not null then 'plugin'
                             when r.attribution_agent is not null then 'agent'
                             when r.subagent then 'subagent' else 'main' end as k,
                         count(*) as n, sum(" . self::TOKENS . ") as t
                         from requests r where $cond group by k", $args)->fetchAll(PDO::FETCH_ASSOC));
-                // Benannte Agenten (attribution_agent, sonst das Plugin), die meisten Anfragen zuerst.
+                // Named agents (attribution_agent, otherwise the plugin), most requests first.
                 foreach (Sql::run($pdo, "select coalesce(r.attribution_agent, r.attribution_plugin) as a,
                         max(r.attribution_plugin) as p, count(*) as n, sum(" . self::TOKENS . ") as t
                         from requests r where $cond and coalesce(r.attribution_agent, r.attribution_plugin) is not null
                        group by a order by n desc, a limit 10", $args) as $g) {
                     $res['agents'][] = ['name' => $g['a'], 'plugin' => $g['p'], 'requests' => (int) $g['n'], 'tokens' => (int) $g['t']];
                 }
-                // Ausgang der Anfragen (stop_reason, null ohne Angabe), die häufigsten zuerst.
+                // Outcome of the requests (stop_reason, null if not given), the most frequent first.
                 foreach (Sql::run($pdo, "select r.stop_reason as k, count(*) as n
                         from requests r where $cond group by r.stop_reason order by n desc, k", $args) as $o) {
                     $res['stop_reasons'][] = ['reason' => $o['k'], 'requests' => (int) $o['n']];
                 }
                 $tn = (int) Sql::run($pdo, "select count(*) from requests r where $cond and r.thinking_duration_ms is not null", $args)->fetchColumn();
             }
-            // Nachdenkzeit je Anfrage als Punkte [Millisekunden, Nachdenk-Token, Ausgabe-Token]; höchstens
-            // THINKING_POINTS, gleichmäßig über die Anfragen mit Nachdenkzeit verteilt (jede k-te nach Zeit). Immer aus
-            // den Einzelanfragen (Index requests_thinking_idx).
+            // Thinking time per request as points [milliseconds, thinking tokens, output tokens]; at most
+            // THINKING_POINTS, spread evenly over the requests with thinking time (every k-th by time). Always from
+            // the individual requests (index requests_thinking_idx).
             if ($tn > 0) {
                 $k = intdiv($tn + self::THINKING_POINTS - 1, self::THINKING_POINTS);
                 foreach (Sql::run($pdo, "select ms, th, o from (
@@ -552,7 +552,7 @@ final class Stats
     }
 
     /**
-     * Bedingung auf sum_labels (Alias r) aus der Nutzer- und Filterbedingung der Summen.
+     * Condition on sum_labels (alias r) from the user and filter condition of the totals.
      *
      * @param list<int> $ua
      * @param list<string> $fc
@@ -565,8 +565,8 @@ final class Stats
     }
 
     /**
-     * Altbestand, nur gekennzeichnet und nur für (Gerät, lokaler Tag) ohne jede Anfrage dieses Geräts.
-     * Ein Konto-Filter blendet ihn aus (der Altbestand kennt keine Konten).
+     * Legacy data, only marked and only for (device, local day) without any request of this device.
+     * An account filter hides it (the legacy data knows no accounts).
      *
      * @param list<int> $uids
      * @param array<string,mixed> $f
@@ -574,7 +574,7 @@ final class Stats
      */
     public static function legacy(PDO $pdo, array $uids, array $f, DateTimeZone $zone): ?array
     {
-        // Der Altbestand hat kein Konto: Er fehlt bei einem bestimmten Konto, gehört aber zu „Ohne Konto“ (unknown_account).
+        // The legacy data has no account: it is missing for a specific account, but belongs to "No account" (unknown_account).
         if ($f['account'] !== '') {
             return null;
         }
@@ -597,7 +597,7 @@ final class Stats
             $conds[] = 'l.date < ?';
             $args[] = $to;
         }
-        // Das Zeitfenster um den Tag (−2 bis +3 Tage UTC) lässt den Index (user_id, ts) greifen.
+        // The time window around the day (−2 to +3 days UTC) lets the index (user_id, ts) be used.
         $days = self::days(Sql::run($pdo, 'select l.date as d, coalesce(sum(l.tokens), 0) as t, 0 as n
               from legacy_model_days l
              where ' . implode(' and ', $conds) . " and not exists (
@@ -618,8 +618,8 @@ final class Stats
     }
 
     /**
-     * from/to als lokale Tage der Zeitzone: von (inklusive) und bis (exklusiv); null = offen.
-     * Reicht to in einen Tag hinein, gehört der Tag noch (teilweise) dazu.
+     * from/to as local days of the time zone: from (inclusive) and to (exclusive); null = open.
+     * If to reaches into a day, that day still belongs (partly) to it.
      *
      * @param array<string,mixed> $f
      * @return array{0: ?string, 1: ?string}
@@ -639,8 +639,8 @@ final class Stats
     }
 
     /**
-     * Abschnitte gleichen Versatzes der Zone, die den Zeitraum [first, last] (Millisekunden) abdecken:
-     * [von ms, bis ms exklusiv, Versatz in Sekunden]; der erste beginnt offen, der letzte endet offen.
+     * Segments of the zone with the same offset that cover the time range [first, last] (milliseconds):
+     * [from ms, to ms exclusive, offset in seconds]; the first starts open, the last ends open.
      *
      * @return list<array{int,int,int}>
      */
@@ -663,9 +663,9 @@ final class Stats
     }
 
     /**
-     * Erster Tag mit Daten über die Nutzer (JJJJ-MM-TT, Ortszeit der Arbeit wie die Tageswerte), Altbestand
-     * eingeschlossen; null ohne Daten. null statt einer Liste heißt: alle Nutzer. Je Nutzer greift der Index
-     * (user_id, ts).
+     * First day with data across the users (YYYY-MM-DD, local time of the work like the day values), legacy data
+     * included; null without data. null instead of a list means: all users. Per user the index
+     * (user_id, ts) is used.
      *
      * @param list<int>|null $uids
      */
@@ -697,7 +697,7 @@ final class Stats
     }
 
     /**
-     * Die vier festen Abzeichen aus dem Ergebnis.
+     * The four fixed badges from the result.
      *
      * @param array<string,mixed> $r
      * @return list<array{id:string,value:int}>
@@ -726,7 +726,7 @@ final class Stats
     }
 
     /**
-     * Längste Folge aufeinanderfolgender Tage in der nach Datum sortierten Liste.
+     * Longest run of consecutive days in the list sorted by date.
      *
      * @param list<array{date:string}> $days
      */
@@ -764,7 +764,7 @@ final class Stats
     }
 
     /**
-     * Bedingungen des Filters auf requests (Alias r) ohne die Nutzerbedingung; Werte nur als Parameter.
+     * Conditions of the filter on requests (alias r) without the user condition; values only as parameters.
      *
      * @param array<string,mixed> $f
      * @return array{0: list<string>, 1: list<int|string>}

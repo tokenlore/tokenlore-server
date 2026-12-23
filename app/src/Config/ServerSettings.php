@@ -7,14 +7,14 @@ namespace Tokenlore\Config;
 use PDO;
 use Tokenlore\Db\Database;
 
-// Serverweite Einstellungen aus der Tabelle server_settings (nur Admins ändern sie):
-// public_url (öffentliche Adresse), trust_proxy ('0' | '1') und ca_pem (eigenes CA-Zertifikat für --ca); dazu die
-// unveränderliche server_id (nur lesbar). Die Schlüssel mail_verified und mail_error derselben Tabelle verwaltet
-// Mail\Mailer; save() kennt sie nicht.
-// Eine Instanz liest die Tabelle einmal beim Laden und führt sich bei save() nach.
+// Server-wide settings from the table server_settings (only admins change them):
+// public_url (public address), trust_proxy ('0' | '1') and ca_pem (the operator's own CA certificate for --ca); plus the
+// immutable server_id (read-only). The keys mail_verified and mail_error in the same table are managed by
+// Mail\Mailer; save() does not know them.
+// An instance reads the table once when loading and updates itself on save().
 final class ServerSettings
 {
-    /** Obergrenze für das hochgeladene Zertifikat (wie maxCAFile in cafp.go). */
+    /** Upper bound for the uploaded certificate (like maxCAFile in cafp.go). */
     private const MAX_CA_BYTES = 64 * 1024;
 
     private const HOST = '(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*|\[[0-9A-Fa-f:.]+\])';
@@ -33,7 +33,7 @@ final class ServerSettings
         return new self($db, $values);
     }
 
-    /** Hinterlegte öffentliche Adresse ohne Schrägstrich am Ende; null: die Adresse wird aus der Anfrage erkannt. */
+    /** Stored public address without trailing slash; null: the address is detected from the request. */
     public function publicUrl(): ?string
     {
         $v = $this->values['public_url'] ?? '';
@@ -41,8 +41,8 @@ final class ServerSettings
     }
 
     /**
-     * Kennung dieses Servers (64 Hex-Zeichen, klein). Sie entsteht beim Anlegen der Datenbank und ist unveränderlich:
-     * save() kennt den Schlüssel nicht, Trigger der Datenbank verbieten Ändern und Löschen.
+     * Identifier of this server (64 hex characters, lowercase). It is created when the database is created and is immutable:
+     * save() does not know the key, database triggers forbid changing and deleting.
      */
     public function serverId(): string
     {
@@ -59,8 +59,8 @@ final class ServerSettings
     }
 
     /**
-     * Das hochgeladene CA-Zertifikat als PEM (nur der neu kodierte erste CERTIFICATE-Block); null ohne
-     * Zertifikat oder wenn die gespeicherte Zeile unbrauchbar ist (dann liefert der Server nichts aus).
+     * The uploaded CA certificate as PEM (only the re-encoded first CERTIFICATE block); null without
+     * certificate or if the stored row is unusable (then the server returns nothing).
      */
     public function caPem(): ?string
     {
@@ -68,7 +68,7 @@ final class ServerSettings
         return $stored === null ? null : (self::parseCa($stored)['pem'] ?? null);
     }
 
-    /** SHA-256 über das DER des Zertifikats als „AB:CD:…“ (Großbuchstaben); leer ohne Zertifikat. */
+    /** SHA-256 over the DER of the certificate as "AB:CD:…" (uppercase); empty without certificate. */
     public function caFingerprint(): string
     {
         $stored = $this->values['ca_pem'] ?? null;
@@ -77,9 +77,9 @@ final class ServerSettings
     }
 
     /**
-     * Speichert die genannten Einstellungen (alles oder nichts). Schlüssel:
-     * public_url (string; leer oder null entfernt), trust_proxy (bool), ca_pem (string; leer oder null entfernt).
-     * Ungültige Werte werfen einen SettingError (Code und Feldname), ohne etwas zu ändern.
+     * Saves the settings given in $changes (all or nothing). Keys:
+     * public_url (string; empty or null removes), trust_proxy (bool), ca_pem (string; empty or null removes).
+     * Invalid values throw a SettingError (code and field name), without changing anything.
      *
      * @param array<string,mixed> $changes
      */
@@ -95,9 +95,11 @@ final class ServerSettings
                     $url = self::optionalString($value, 'public_url');
                     if ($url === null) {
                         $remove[] = $key;
-                    } elseif (!self::validPublicUrl($url)) {
-                        throw new SettingError('invalid_public_url', $key);
                     } else {
+                        $url = self::encodePath($url);
+                        if (!self::validPublicUrl($url)) {
+                            throw new SettingError('invalid_public_url', $key);
+                        }
                         $set[$key] = rtrim($url, '/');
                     }
                     break;
@@ -142,15 +144,17 @@ final class ServerSettings
     }
 
     /**
-     * Prüft die öffentliche Adresse: https, Host (Name oder IP, optional Port), Pfad erlaubt (ohne . und ..),
-     * kein Benutzerteil, keine Abfrage, kein Fragment, keine Leer-, Steuer-, Format-, Prozent- oder Backslash-Zeichen.
+     * Checks the public address: https, host (name or IP, optional port), path allowed (without . and ..),
+     * no user part, no query, no fragment, no space, control, format or backslash characters. The path may contain spaces
+     * and characters beyond ASCII, but only percent-encoded like in the browser (uppercase hex digits, valid UTF-8); see
+     * validEncodedSegment. Any other percent sign is invalid, so nothing can hide a slash, a dot or a second encoding.
      */
     public static function validPublicUrl(string $url): bool
     {
-        if (preg_match('/[\s\p{Cc}\p{Cf}\\\\?#%]/u', $url) !== 0) {
+        if (preg_match('/[\s\p{Cc}\p{Cf}\\\\?#]/u', $url) !== 0) {
             return false;
         }
-        if (!preg_match('#^https://(' . self::HOST . ')(?::([0-9]{1,5}))?((?:/[A-Za-z0-9._~-]+)*/?)\z#', $url, $m)) {
+        if (!preg_match('#^https://(' . self::HOST . ')(?::([0-9]{1,5}))?((?:/(?:[A-Za-z0-9._~-]|%20|%[89A-F][0-9A-F])+)*/?)\z#', $url, $m)) {
             return false;
         }
         if ($m[1][0] === '[' && filter_var(substr($m[1], 1, -1), FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) === false) {
@@ -159,10 +163,45 @@ final class ServerSettings
         if (($m[2] ?? '') !== '' && ((int) $m[2] < 1 || (int) $m[2] > 65535)) {
             return false;
         }
-        return !in_array('.', explode('/', $m[3] ?? ''), true) && !in_array('..', explode('/', $m[3] ?? ''), true);
+        foreach (explode('/', $m[3] ?? '') as $segment) {
+            if ($segment === '.' || $segment === '..' || (str_contains($segment, '%') && !self::validEncodedSegment($segment))) {
+                return false;
+            }
+        }
+        return true;
     }
 
-    /** Leer oder null: null (entfernen); sonst der getrimmte Text. Andere Typen sind ungültig. */
+    /**
+     * A path segment with percent-encoded characters: decoded it must be valid UTF-8 without characters nobody sees in an
+     * address (control, format, unassigned, separators other than the space, fillers and variation selectors), and must
+     * not start or end with a space, which is a slip when copying rather than the name of a folder.
+     */
+    private static function validEncodedSegment(string $segment): bool
+    {
+        $name = rawurldecode($segment);
+        return trim($name, ' ') === $name && preg_match(
+            '/^(?:(?![\p{C}\p{Z}\x{034F}\x{115F}\x{1160}\x{17B4}\x{17B5}\x{180B}-\x{180F}\x{2800}\x{3164}\x{FE00}-\x{FE0F}\x{FFA0}\x{E0100}-\x{E01EF}]).| )+\z/u',
+            $name,
+        ) === 1;
+    }
+
+    /**
+     * Brings the path of a typed address into the form of the browser: spaces and characters beyond ASCII percent-encoded,
+     * hex digits uppercase. Everything else stays as it is; validPublicUrl decides about it.
+     */
+    private static function encodePath(string $url): string
+    {
+        if (preg_match('#^(https://[^/]*)(/.*)\z#s', $url, $m) !== 1) {
+            return $url;
+        }
+        return $m[1] . preg_replace_callback(
+            '/%[0-9A-Fa-f]{2}|[ \x80-\xFF]/',
+            static fn(array $c): string => $c[0][0] === '%' ? strtoupper($c[0]) : rawurlencode($c[0]),
+            $m[2],
+        );
+    }
+
+    /** Empty or null: null (remove); otherwise the trimmed text. Other types are invalid. */
     private static function optionalString(mixed $value, string $key): ?string
     {
         if ($value === null) {
@@ -176,11 +215,11 @@ final class ServerSettings
     }
 
     /**
-     * Liest den ersten CERTIFICATE-Block (wie readCACert in cafp.go): andere Blöcke, etwa ein
-     * versehentlich mitgelegter Schlüssel, werden übersprungen und nie zurückgegeben; Kopfzeilen im Block
-     * entfallen. Ist der erste CERTIFICATE-Block kein gültiges X.509-Zertifikat, gilt alles als ungültig.
+     * Reads the first CERTIFICATE block (like readCACert in cafp.go): other blocks, such as a
+     * key accidentally included, are skipped and never returned; header lines in the block
+     * are dropped. If the first CERTIFICATE block is not a valid X.509 certificate, everything counts as invalid.
      *
-     * @return array{pem:string, der:string}|null PEM neu kodiert (64 Zeichen je Zeile)
+     * @return array{pem:string, der:string}|null PEM re-encoded (64 characters per line)
      */
     private static function parseCa(string $pem): ?array
     {
@@ -199,7 +238,7 @@ final class ServerSettings
                 return null;
             }
             $out = "-----BEGIN CERTIFICATE-----\n" . chunk_split(base64_encode($der), 64, "\n") . "-----END CERTIFICATE-----\n";
-            // Ein unbrauchbares Zertifikat meldet openssl_x509_read als Warnung; hier ist das ein normaler Fall.
+            // openssl_x509_read reports an unusable certificate as a warning; here that is a normal case.
             set_error_handler(static fn(): bool => true);
             try {
                 $cert = openssl_x509_read($out);
@@ -207,7 +246,7 @@ final class ServerSettings
                 restore_error_handler();
             }
             while (openssl_error_string() !== false) {
-                // Fehlerwarteschlange leeren, damit spätere OpenSSL-Aufrufe sie nicht erben.
+                // Empty the error queue so that later OpenSSL calls do not inherit it.
             }
             return $cert === false ? null : ['pem' => $out, 'der' => $der];
         }

@@ -8,15 +8,15 @@ use Closure;
 use Tokenlore\Config\Paths;
 use Tokenlore\Http\PageText;
 
-// Prüft, ob der Server die Voraussetzungen für tokenlore erfüllt, und erklärt Fehlendes in einfachen Worten.
-// Die Texte erscheinen auf der Einrichtungsseite, die jeder Besucher sieht: keine Dateipfade, keine
-// Feinversion von PHP.
+// Checks whether the server meets the requirements for tokenlore, and explains what is missing in simple words.
+// The texts appear on the setup page, which every visitor sees: no file paths, no
+// patch version of PHP.
 //
-// Zwei Arten von Ergebnis: Ohne die Punkte in CRITICAL läuft der Server nicht (die Einrichtung wird dann
-// nicht angeboten); alles andere (HTTPS, Grenzwerte) ist eine Warnung, mit der die Einrichtung möglich bleibt.
+// Two kinds of result: without the items in CRITICAL the server does not run (setup is then
+// not offered); everything else (HTTPS, limits) is a warning, and setup stays possible.
 final class Requirements
 {
-    // Kennungen der Prüfungen (stabil, nie angezeigt); Name und Hinweis kommen in der Sprache der Seite aus Http\PageText.
+    // Identifiers of the checks (stable, never shown); name and hint come in the language of the page from Http\PageText.
     public const PHP = 'php';
     public const SQLITE = 'ext_pdo_sqlite';
     public const JSON = 'ext_json';
@@ -33,14 +33,14 @@ final class Requirements
     public const TIME = 'time';
     public const POST = 'post';
 
-    /** Ohne diese Punkte kann der Server nicht arbeiten. */
+    /** Without these items the server cannot work. */
     public const CRITICAL = [
         self::PHP, self::SQLITE, self::JSON, self::OPENSSL, self::MBSTRING, self::CTYPE, self::SODIUM,
         self::SQLITE_VERSION, self::SQLITE_JSON, self::ARGON2ID, self::DATA_DIR,
     ];
 
     private const MIN_PHP = '8.2.0';
-    // Untergrenze für SQLite (die Anfragen nutzen u. a. UPSERT und Fensterfunktionen); siehe docs/betrieb.md.
+    // Lower limit for SQLite (the queries use, among other things, UPSERT and window functions); see docs/betrieb.md.
     private const MIN_SQLITE = '3.27.0';
     private const MIN_MEMORY = 128 * 1024 * 1024;
     private const MIN_TIME = 30;
@@ -51,11 +51,11 @@ final class Requirements
     }
 
     /**
-     * @param bool $https die Seite wurde verschlüsselt aufgerufen
-     * @param (callable(string): mixed)|null $env Prüffunktion für Tests. Schlüssel: php_version (string),
+     * @param bool $https the page was requested over HTTPS
+     * @param (callable(string): mixed)|null $env check function for tests. Keys: php_version (string),
      *        ext:<name> (bool), argon2id (bool), writable (bool), ini:<name> (string|false)
-     * @param string $lang Sprache von label und hint (de oder en)
-     * @return list<array{name:string, label:string, ok:bool, hint:string}> name ist die Kennung (Konstanten oben)
+     * @param string $lang language of label and hint (de or en)
+     * @return list<array{name:string, label:string, ok:bool, hint:string}> name is the identifier (constants above)
      */
     public static function check(Paths $paths, bool $https, ?callable $env = null, string $lang = 'en'): array
     {
@@ -73,7 +73,7 @@ final class Requirements
                 $t('req.ext.ok', ['why' => $why]), $t('req.ext.fail', ['ext' => $ext, 'why' => $why]));
         }
 
-        // Sodium gehört zu PHP, lässt sich beim Hoster aber abschalten; ohne sie prüft der Server keine Signaturen.
+        // Sodium is part of PHP, but the host can switch it off; without it the server checks no signatures.
         $out[] = self::row(self::SODIUM, $t('req.ext.name', ['ext' => 'sodium']), (bool) $env('ext:sodium'),
             $t('req.sodium.ok'), $t('req.sodium.fail'));
 
@@ -109,7 +109,7 @@ final class Requirements
     }
 
     /**
-     * true, wenn einer der Punkte aus CRITICAL nicht erfüllt ist. Der Server kann dann nicht eingerichtet werden.
+     * true if one of the items from CRITICAL is not met. The server then cannot be set up.
      *
      * @param list<array{name:string, label:string, ok:bool, hint:string}> $checks
      */
@@ -135,7 +135,7 @@ final class Requirements
     }
 
     /**
-     * Wert einer php.ini-Größe („128M“, „8192K“, „1G“, Bytes, „-1“ = unbegrenzt) in Bytes; null, wenn unlesbar.
+     * Value of a php.ini size ("128M", "8192K", "1G", bytes, "-1" = unlimited) in bytes; null if unreadable.
      */
     private static function bytes(mixed $value): ?int
     {
@@ -179,8 +179,8 @@ final class Requirements
     }
 
     /**
-     * Ergebnis einer Abfrage an eine SQLite-Datenbank im Speicher: die Version als Text, bei json_valid true/false;
-     * null, wenn pdo_sqlite fehlt oder die Abfrage scheitert (etwa ohne JSON1: „no such function“).
+     * Result of a query to an in-memory SQLite database: the version as text, for json_valid true/false;
+     * null if pdo_sqlite is missing or the query fails (such as without JSON1: "no such function").
      */
     private static function sqliteProbe(string $sql): mixed
     {
@@ -195,7 +195,7 @@ final class Requirements
         return str_starts_with($sql, 'select json_valid') ? (int) $value === 1 : (is_string($value) ? $value : null);
     }
 
-    // Echter Schreibversuch: is_writable() sagt unter Windows und mit ACLs oft Falsches.
+    // A real write attempt: is_writable() often says the wrong thing under Windows and with ACLs.
     private static function dataDirWritable(string $dir): bool
     {
         if (!is_dir($dir)) {

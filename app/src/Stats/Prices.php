@@ -4,51 +4,51 @@ declare(strict_types=1);
 
 namespace Tokenlore\Stats;
 
-// Preisliste (app/prices.php) und Preis je Token für die Kosten (Costs). Rechnet in ganzen Billionstel Dollar (UNIT),
-// damit Summen über Tage, Modelle und Token-Arten genau aufgehen und die Reihenfolge des Addierens nichts ändert;
-// jeder Preis der Liste mal jedem Faktor ist darin eine ganze Zahl (geprüft in PricesTest).
+// Price list (app/prices.php) and price per token for the costs (Costs). Computes in whole trillionths of a dollar (UNIT),
+// so that totals over days, models and token kinds add up exactly and the order of adding changes nothing;
+// every price in the list times every factor is a whole number in it (checked in PricesTest).
 //
-// Was den Preis einer Anfrage neben Modell und Tag bestimmt, steht als Summe von Bits in ihrer Preisklasse (classSql).
-// Die Summen je Viertelstunde (Summaries) trennen danach; fast alle Anfragen haben Klasse 0.
+// What determines the price of a request besides model and day is in its price class as a sum of bits (classSql).
+// The totals per quarter hour (Summaries) separate by it; almost all requests have class 0.
 final class Prices
 {
-    /** Einheiten je Dollar. */
+    /** Units per dollar. */
     public const UNIT = 1_000_000_000_000;
 
-    /** Bits der Preisklasse. */
+    /** Bits of the price class. */
     public const FAST = 1;
     public const US = 2;
     public const BATCH = 4;
     public const LARGE = 8;
 
-    /** Token-Arten mit eigenem Preis, in der Reihenfolge von token in der Liste. */
+    /** Token kinds with their own price, in the order of token in the list. */
     public const RATES = ['input', 'write_5m', 'write_1h', 'cache_read', 'output'];
 
     private static ?self $default = null;
 
-    /** @var array<string,array<string,int>|null> Preise je Token, je Modell, Tag und Klasse */
+    /** @var array<string,array<string,int>|null> prices per token, per model, day and class */
     private array $cache = [];
 
-    /** @param array<string,mixed> $list Aufbau wie app/prices.php */
+    /** @param array<string,mixed> $list structure like app/prices.php */
     public function __construct(private readonly array $list)
     {
     }
 
-    /** Die mitgelieferte Liste. */
+    /** The bundled list. */
     public static function load(): self
     {
         return self::$default ??= new self(require dirname(__DIR__, 2) . '/prices.php');
     }
 
-    /** Ob das Modell von Anthropic ist: claude-…, auch hinter einem Vorsatz mit Punkt (us.anthropic.claude-…). */
+    /** Whether the model is from Anthropic: claude-…, also behind a prefix with a dot (us.anthropic.claude-…). */
     public static function isClaude(string $model): bool
     {
         return preg_match('/^(?:[A-Za-z0-9_-]+\.)*claude-/', $model) === 1;
     }
 
     /**
-     * Einheitlicher Name eines Claude-Modells: claude-<familie>-<haupt>[-<neben>], ohne Vorsatz, Datum und Fassung, auch aus
-     * dem alten Schema (claude-3-5-haiku-20241022). Passt der Name zu keinem Schema: der Name ohne Vorsatz.
+     * Uniform name of a Claude model: claude-<family>-<major>[-<minor>], without prefix, date and version suffix, also from
+     * the old scheme (claude-3-5-haiku-20241022). If the name fits no scheme: the name without the prefix.
      */
     public static function name(string $model): string
     {
@@ -62,31 +62,31 @@ final class Prices
         } else {
             return $bare;
         }
-        // claude-opus-4-0 ist ein anderer Name für claude-opus-4.
+        // claude-opus-4-0 is another name for claude-opus-4.
         return "claude-$family-$major" . ((int) $minor === 0 ? '' : '-' . $minor);
     }
 
-    /** Ob die Liste das Modell (name()) kennt. */
+    /** Whether the list knows the model (name()). */
     public function knows(string $name): bool
     {
         return isset($this->list['models'][$name]);
     }
 
-    /** Tag der letzten Prüfung (JJJJ-MM-TT). */
+    /** Day of the last check (YYYY-MM-DD). */
     public function checked(): string
     {
         return $this->list['checked'];
     }
 
-    /** Preis einer Websuche in Einheiten. */
+    /** Price of a web search in units. */
     public function search(): int
     {
         return (int) round($this->list['web_search'] * self::UNIT);
     }
 
     /**
-     * Preise je Token in Einheiten (Schlüssel RATES) für das Modell (name()) am Tag $day (JJJJ-MM-TT, UTC) in der
-     * Preisklasse $class; null ohne Preis. „fast“ ohne Fast-Preis und „us“ vor Version us.from_version: normaler Preis.
+     * Prices per token in units (keys RATES) for the model (name()) on the day $day (YYYY-MM-DD, UTC) in the
+     * price class $class; null without a price. "fast" without a fast price and "us" before version us.from_version: normal price.
      *
      * @return array<string,int>|null
      */
@@ -115,7 +115,7 @@ final class Prices
         return array_map(static fn(float $usd): int => (int) round($usd * $factor * self::UNIT / 1_000_000), self::table($this->entry($name, $day), $this->kind($name, $day, $class)));
     }
 
-    /** @return array<string,mixed> Eintrag, der am Tag gilt; vor dem ersten bekannten Preis der erste */
+    /** @return array<string,mixed> entry that applies on the day; before the first known price the first one */
     private function entry(string $name, string $day): array
     {
         $entry = $this->list['models'][$name][0];
@@ -127,7 +127,7 @@ final class Prices
         return $entry;
     }
 
-    /** Welche Preise des Modells (token, fast, large) am Tag für die Klasse gelten; das Modell muss in der Liste stehen. */
+    /** Which prices of the model (token, fast, large) apply to the class on the day; the model must be in the list. */
     public function kind(string $name, string $day, int $class): string
     {
         $entry = $this->entry($name, $day);
@@ -142,10 +142,10 @@ final class Prices
     }
 
     /**
-     * Preise eines Eintrags je Million Token in Dollar, ohne Faktoren.
+     * Prices of an entry per million tokens in dollars, without factors.
      *
      * @param array<string,mixed> $entry
-     * @param string $kind token, fast oder large
+     * @param string $kind token, fast or large
      * @return array<string,float>
      */
     private static function table(array $entry, string $kind): array
@@ -155,14 +155,14 @@ final class Prices
             return $base;
         }
         [$in, $out] = array_map('floatval', $entry['fast']);
-        // Auf 1e-9 Dollar gerundet: gleicht nur den Rechenfehler der Gleitkommazahlen aus.
+        // Rounded to 1e-9 dollars: only evens out the calculation error of the floating-point numbers.
         $cache = static fn(string $k): float => round($in * $base[$k] / $base['input'], 9);
         return ['input' => $in, 'write_5m' => $cache('write_5m'), 'write_1h' => $cache('write_1h'), 'cache_read' => $cache('cache_read'), 'output' => $out];
     }
 
     /**
-     * Tage (JJJJ-MM-TT, UTC), an denen sich irgendein Preis ändert, aufsteigend; der erste Preis eines Modells zählt nicht,
-     * er gilt auch davor.
+     * Days (YYYY-MM-DD, UTC) on which any price changes, ascending; the first price of a model does not count,
+     * it applies before that too.
      *
      * @return list<string>
      */
@@ -179,12 +179,12 @@ final class Prices
     }
 
     /**
-     * Preise zum Anzeigen (Dollar je Million Token) für die Modelle und Arten, die vorkamen, soweit sie zwischen den Tagen
-     * $first und $last (JJJJ-MM-TT, UTC, beide inklusive) galten. Wechselt ein Preis in dieser Zeit, steht jeder mit seinem
-     * from da; sonst ist from null. Wo ein Eintrag den Preis für fast oder large nicht hat, gilt wie in kind() der normale:
-     * Beginnt oder endet ein solcher Preis in dieser Zeit, ist auch das ein Wechsel. Galt er darin gar nicht, fehlt die Art.
+     * Prices for display (dollars per million tokens) for the models and kinds that occurred, as far as they applied between the
+     * days $first and $last (YYYY-MM-DD, UTC, both inclusive). If a price changes in this time, each is there with its
+     * from; otherwise from is null. Where an entry does not have the price for fast or large, the normal one applies as in kind():
+     * if such a price begins or ends in this time, that is a change too. If it did not apply in it at all, the kind is missing.
      *
-     * @param array<string,list<string>> $used Modell (name()) => Arten (token, fast, large)
+     * @param array<string,list<string>> $used model (name()) => kinds (token, fast, large)
      * @return list<array<string,mixed>>
      */
     public function rows(array $used, string $first, string $last): array
@@ -201,7 +201,7 @@ final class Prices
                     }
                     $applied = $applied || isset($e[$kind]);
                     $prices = self::table($e, isset($e[$kind]) ? $kind : 'token');
-                    // Ein Eintrag, der nur eine andere Art ändert, ist für diese kein neuer Preis.
+                    // An entry that changes only another kind is not a new price for this one.
                     if ($rows === [] || $rows[count($rows) - 1]['prices'] !== $prices) {
                         $rows[] = ['from' => $e['from'], 'prices' => $prices];
                     }
@@ -216,7 +216,7 @@ final class Prices
     }
 
     /**
-     * Regeln für die Antwort: Preis je Suche und Faktoren.
+     * Rules for the response: price per search and factors.
      *
      * @return array{web_search: float, us_factor: float, us_from_version: string, batch_factor: float}
      */
@@ -227,8 +227,8 @@ final class Prices
     }
 
     /**
-     * Grenzen für große Anfragen je Modell. Sie stecken in den Summen (classSql); Summaries::stamp erkennt an ihnen, dass die
-     * Summen neu zu rechnen sind.
+     * Limits for large requests per model. They are baked into the totals (classSql); from them Summaries::stamp recognizes that
+     * the totals have to be recomputed.
      *
      * @return array<string,int>
      */
@@ -255,8 +255,8 @@ final class Prices
     }
 
     /**
-     * SQL-Ausdruck der Preisklasse je Zeile von requests (Alias r). LARGE steht nur bei Modellen mit einer Grenze: Bei den
-     * anderen ändert die Größe nichts am Preis, und die Summen sollen nicht danach zerfallen.
+     * SQL expression of the price class per row of requests (alias r). LARGE is only there for models with a limit: for the
+     * others the size changes nothing about the price, and the totals should not split by it.
      */
     public function classSql(): string
     {
@@ -266,8 +266,8 @@ final class Prices
         $size = '(coalesce(r.input, 0) + coalesce(r.cache_create, 0) + coalesce(r.cache_read, 0))';
         $when = '';
         foreach ($this->thresholds() as $name => $over) {
-            // Beide Namensschemata; das Muster darf zu viel treffen (Datum, Vorsatz, spätere Nebenversion), denn ohne Preis
-            // für große Anfragen bleibt das Bit ohne Wirkung. „_“ steht für „-“ oder „.“ in der Version.
+            // Both naming schemes; the pattern may match too much (date, prefix, later minor version), because without a price
+            // for large requests the bit has no effect. "_" stands for "-" or "." in the version.
             preg_match('/^claude-([a-z]+)-(\d+)(?:-(\d+))?\z/', $name, $m);
             $v = $m[2] . (isset($m[3]) ? '_' . $m[3] : '');
             $when .= " when r.model like '%claude-{$m[1]}-$v%' or r.model like '%claude-$v-{$m[1]}%' then ($size > $over) * " . self::LARGE;

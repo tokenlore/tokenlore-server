@@ -4,12 +4,12 @@ declare(strict_types=1);
 
 namespace Tokenlore\Ingest;
 
-// Ungültiges Lieferpaket (ValidationError im Go-Server): Pfad des ersten schlechten Felds und feste Meldung.
-// Meldungen nennen nur den Feldpfad und was daran falsch ist, nie den Wert. $reason (leer: keiner) kennzeichnet einen Fall,
-// den das Plugin erkennen soll, unabhängig vom Wortlaut der Meldung.
+// Invalid delivery batch (ValidationError in the Go server): path of the first bad field and a fixed message.
+// Messages only name the field path and what is wrong with it, never the value. $reason (empty: none) marks a case
+// that the plugin should recognize, regardless of the wording of the message.
 final class IngestError extends \RuntimeException
 {
-    /** Signatur passt zu keinem Schlüssel des Geräts: meist hat ein anderes Gerät ihn übernommen (protocol/doc.md). */
+    /** Signature does not match any key of the device: usually another device has taken it over (protocol/doc.md). */
     public const REASON_SIGN_KEY_UNKNOWN = 'sign_key_unknown';
 
     public function __construct(

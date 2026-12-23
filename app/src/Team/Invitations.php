@@ -9,12 +9,12 @@ use Tokenlore\Mail\MailError;
 use Tokenlore\Mail\Mailer;
 use Tokenlore\Mail\MailText;
 
-// Einladen per Mail: legt die Einladung an (Links) und verschickt den Link in der gewählten Sprache an die eingeladene
-// Adresse (Erfolgssatz 9). Der Versand läuft in der Anfrage des Admins, damit er einen Fehler gleich sieht.
+// Inviting by mail: creates the invitation (Links) and sends the link in the chosen language to the invited
+// address (success criterion 9). Sending runs in the admin's request, so they see an error right away.
 //
-// Scheitert der Versand einer neuen Einladung, gibt es sie nicht (sonst stünde eine Einladung in der Liste, deren Link
-// niemand hat). Scheitert er bei „Erneut senden“, gilt der alte Link trotzdem nicht mehr; die Einladung bleibt offen,
-// und der Admin sendet erneut.
+// If sending a new invitation fails, it does not exist (otherwise an invitation would stand in the list whose link
+// nobody has). If it fails on "Send again", the old link is no longer valid all the same; the invitation stays open,
+// and the admin sends again.
 final class Invitations
 {
     public function __construct(private readonly Links $links, private readonly Mailer $mailer)
@@ -22,10 +22,10 @@ final class Invitations
     }
 
     /**
-     * Lädt $email in der Sprache $lang ein und schickt den Link. Fehler wie Links::invite, dazu MailConfigError und
-     * MailError (dann gibt es keine Einladung).
+     * Invites $email in the language $lang and sends the link. Errors like Links::invite, plus MailConfigError and
+     * MailError (then there is no invitation).
      *
-     * @param string $server öffentliche Adresse des Servers (Config\BaseUrl::effective)
+     * @param string $server public address of the server (Config\BaseUrl::effective)
      * @return array{id:int,email:string,lang:string,expires_at:int}
      */
     public function invite(int $by, string $email, string $lang, string $server): array
@@ -41,8 +41,8 @@ final class Invitations
     }
 
     /**
-     * „Erneut senden“: neuer Link für die Einladung $id in ihrer Sprache. Fehler wie Links::renew, dazu MailConfigError
-     * und MailError.
+     * "Send again": new link for the invitation $id in its language. Errors like Links::renew, plus MailConfigError
+     * and MailError.
      *
      * @return array{id:int,email:string,lang:string,expires_at:int}
      */
@@ -54,8 +54,8 @@ final class Invitations
     }
 
     /**
-     * Der Link der Einlöseseite: Startseite der Webseite plus Hash-Route #/link/<token>. Endet die Adresse auf
-     * /index.php (Umschreibregeln wirken nicht), ist das die Startseite; sonst die Adresse mit Schrägstrich.
+     * The link of the redemption page: start page of the website plus hash route #/link/<token>. If the address ends on
+     * /index.php (rewrite rules do not work), that is the start page; otherwise the address with a slash.
      */
     public static function url(string $server, string $token): string
     {
@@ -75,7 +75,7 @@ final class Invitations
     }
 
     /**
-     * Ohne Token: Das steht nur in der Mail.
+     * Without token: that is only in the mail.
      *
      * @param array{id:int,email:string,lang:string,token:string,expires_at:int} $link
      * @return array{id:int,email:string,lang:string,expires_at:int}

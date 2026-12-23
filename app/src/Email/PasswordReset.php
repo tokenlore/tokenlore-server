@@ -18,20 +18,20 @@ use Tokenlore\Mail\Message;
 use Tokenlore\Util\MinDuration;
 use Tokenlore\Util\Sql;
 
-// „Passwort vergessen?“ (Erfolgssätze 12 bis 14, 16): Code per Mail an die Adresse eines Kontos (bestätigt oder vom
-// Admin gesetzt), dann neues Passwort mit dem Code. Für Mitglieder und den Admin gleich; gesperrte Konten bekommen nichts.
+// "Passwort vergessen?" (success criteria 12 to 14, 16): code by mail to the address of an account (confirmed or set by
+// the admin), then new password with the code. Same for members and the admin; blocked accounts get nothing.
 //
-// Nichts davon verrät, ob es eine Adresse gibt: request liefert für jede gültige Adresse dieselbe Art Ergebnis, eine
-// Arbeit für nach der Antwort (Http\Response::withAfter); nur bei einem passenden Konto verschickt sie den Code. Eine
-// erreichte Grenze (CodeQuota, Zweck reset), ein nicht eingerichteter Versand oder ein gesperrtes Konto: keine Mail,
-// dieselbe Antwort. redeem antwortet bei unbekannter Adresse wie bei falschem Code und rechnet in beiden Fällen den
-// Passwort-Hash, damit auch die Dauer gleich ist. request und check („Code prüfen“) dauern immer mindestens MIN_SECONDS,
-// damit die Laufzeit nicht verrät, ob es zu einer Adresse ein Konto gibt oder ein Code offen ist.
+// None of this reveals whether an address exists: request returns the same kind of result for every valid address, one
+// piece of work for after the response (Http\Response::withAfter); only for a matching account does it send the code. A
+// reached limit (CodeQuota, purpose reset), sending that is not set up or a blocked account: no mail,
+// same answer. redeem answers for an unknown address as for a wrong code and computes the password hash in both
+// cases, so that the duration is the same too. request and check ("Code prüfen") always take at least MIN_SECONDS,
+// so that the run time does not reveal whether an address has an account or a code is open.
 final class PasswordReset
 {
     /**
-     * Mindestdauer von request und check; gemessen dauert check lokal rund 5 ms, mit und ohne offenen Code etwa 0,5 ms
-     * verschieden. request schreibt nur bei einem passenden Konto (Code, Platz in den Grenzen).
+     * Minimum duration of request and check; measured, check takes about 5 ms locally, with and without an open code about
+     * 0.5 ms apart. request writes only for a matching account (code, slot in the limits).
      */
     public const MIN_SECONDS = 0.1;
 
@@ -39,8 +39,8 @@ final class PasswordReset
     private readonly MinDuration $floor;
 
     /**
-     * @param (callable(): int)|null $clock Unix-Sekunden (Standard: time())
-     * @param MinDuration|null $floor Mindestdauer von request und check (Standard: MIN_SECONDS mit echter Uhr; Tests ersetzen sie)
+     * @param (callable(): int)|null $clock Unix seconds (default: time())
+     * @param MinDuration|null $floor minimum duration of request and check (default: MIN_SECONDS with a real clock; tests replace it)
      */
     public function __construct(private readonly Database $db, private readonly Mailer $mailer, ?callable $clock = null, ?MinDuration $floor = null)
     {
@@ -49,15 +49,15 @@ final class PasswordReset
     }
 
     /**
-     * Stellt einen Code für das Konto mit der Adresse $address aus, wenn es eines gibt, es nicht gesperrt ist, der Versand
-     * eingerichtet ist und keine Grenze erreicht ist. Liefert die Arbeit nach der Antwort: Sie verschickt den Code (sonst
-     * tut sie nichts) und liefert null oder bei gescheitertem Versand die Art des Fehlers; dann sind Code und Platz in
-     * den Grenzen verworfen (gescheiterte Versände zählen nicht). Dauert für jede gültige Adresse mindestens MIN_SECONDS.
+     * Issues a code for the account with the address $address if there is one, it is not blocked, sending is
+     * set up and no limit is reached. Returns the work for after the response: it sends the code (otherwise
+     * it does nothing) and returns null or, if sending failed, the kind of error; then the code and the slot in
+     * the limits are discarded (failed sendings do not count). Takes at least MIN_SECONDS for every valid address.
      *
-     * @param ?string $server gespeicherte öffentliche Adresse des Servers für den Mailtext; null: die Mail nennt keine
-     *                        (nie die Adresse aus der Anfrage: die bestimmt ohne Anmeldung jeder Fremde, M5)
+     * @param ?string $server stored public address of the server for the mail text; null: the mail names none
+     *                        (never the address from the request: without sign-in, any stranger can set it, M5)
      * @return Closure(): ?string
-     * @throws AddressError INVALID, wenn $address keine gültige Adresse ist (verrät nichts über Konten)
+     * @throws AddressError INVALID if $address is not a valid address (reveals nothing about accounts)
      */
     public function request(string $address, string $lang, ?string $server): Closure
     {
@@ -65,7 +65,7 @@ final class PasswordReset
         return $this->floor->run(fn(): Closure => $this->issue($address, $lang, $server));
     }
 
-    /** @return Closure(): ?string die Arbeit nach der Antwort (request) */
+    /** @return Closure(): ?string the work after the response (request) */
     private function issue(string $address, string $lang, ?string $server): Closure
     {
         $nothing = static fn(): ?string => null;
@@ -108,22 +108,22 @@ final class PasswordReset
     }
 
     /**
-     * Setzt mit dem Code $code das neue Passwort des Kontos mit der Adresse $address: hebt die Sperre nach falschen
-     * Anmeldungen auf, merkt den Zeitpunkt (password_reset_at), bestätigt die Adresse (Erfolgssatz 16), beendet alle
-     * Web-Sitzungen des Kontos und legt eine neue an; Geräte bleiben. Danach geht an die Adresse der Hinweis „Passwort
-     * geändert“ (scheitert er, steht das nur im Hinweis „Mailversand gestört“).
+     * Sets the new password of the account with the address $address using the code $code: lifts the block after wrong
+     * sign-ins, notes the point in time (password_reset_at), confirms the address (success criterion 16), ends all
+     * web sessions of the account and creates a new one; devices stay. Afterwards the notice "Passwort
+     * geändert" goes to the address (if it fails, this only appears in the notice "Mailversand gestört").
      *
-     * Reihenfolge: Länge des Passworts (AuthError PASSWORD_TOO_SHORT, kein Fehlversuch), dann der Hash, dann Konto und
-     * Code: unbekannte Adresse, gesperrtes Konto, kein, abgelaufener oder falscher Code ergeben alle AddressError
-     * WRONG_CODE; ein falscher zählt als Fehlversuch (Codes::MAX_FAILURES).
+     * Order: length of the password (AuthError PASSWORD_TOO_SHORT, no failed attempt), then the hash, then account and
+     * code: unknown address, blocked account, no, expired or wrong code all give AddressError
+     * WRONG_CODE; a wrong one counts as a failed attempt (Codes::MAX_FAILURES).
      *
-     * @param ?string $server wie bei request
+     * @param ?string $server as in request
      * @return array{uid:int,token:string,csrf:string}
      */
     public function redeem(string $address, string $code, string $password, string $lang, ?string $server, ?string $userAgent = null): array
     {
         Users::checkLength($password);
-        // Auch bei unbekannter Adresse: So dauert jede Antwort gleich lang.
+        // Also for an unknown address: this way every response takes the same time.
         $hash = Password::hash($password);
         $address = trim($address);
         $now = ($this->clock)();
@@ -144,16 +144,16 @@ final class PasswordReset
             $this->mailer->send($result['email'], MailText::get($lang, 'password_changed.subject'),
                 self::body($lang, 'password_changed.body', $server));
         } catch (MailConfigError|MailError) {
-            // Steht als letzter Fehler im Stand des Mailversands (Hinweis für den Admin); das Passwort bleibt neu.
+            // Stands as the last error in the state of mail sending (notice for the admin); the password stays new.
         }
         return ['uid' => $result['uid'], 'token' => $result['token'], 'csrf' => $result['csrf']];
     }
 
     /**
-     * „Code prüfen“: Stimmt $code für das Konto mit der Adresse $address? Verbraucht den Code nicht (das tut erst
-     * redeem, das ihn noch einmal prüft); ein falscher zählt als Fehlversuch wie bei redeem. Unbekannte oder ungültige
-     * Adresse, gesperrtes Konto, kein, abgelaufener oder falscher Code: AddressError WRONG_CODE, für alle gleich, und
-     * jeweils nach mindestens MIN_SECONDS.
+     * "Code prüfen": does $code match for the account with the address $address? Does not consume the code (only
+     * redeem does, which checks it once more); a wrong one counts as a failed attempt as in redeem. Unknown or invalid
+     * address, blocked account, no, expired or wrong code: AddressError WRONG_CODE, the same for all, and
+     * in each case after at least MIN_SECONDS.
      */
     public function check(string $address, string $code): void
     {
@@ -169,7 +169,7 @@ final class PasswordReset
     }
 
     /**
-     * Mailtext mit Serveradresse oder, ohne gespeicherte, die Fassung ohne (Schlüssel auf _no_server).
+     * Mail text with server address or, without a stored one, the version without (key ending in _no_server).
      *
      * @param array<string,int|string> $vars
      */
@@ -178,7 +178,7 @@ final class PasswordReset
         return $server === null ? MailText::get($lang, $key . '_no_server', $vars) : MailText::get($lang, $key, $vars + ['server' => $server]);
     }
 
-    /** @return array{id:int, email:string, disabled:bool}|null das Konto mit der Adresse $address (ohne Groß/Klein) */
+    /** @return array{id:int, email:string, disabled:bool}|null the account with the address $address (ignoring upper/lower case) */
     private static function account(PDO $pdo, string $address): ?array
     {
         $st = $pdo->prepare('select id, email, disabled_at from users where email = ? collate nocase');

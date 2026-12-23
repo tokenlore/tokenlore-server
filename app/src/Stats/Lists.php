@@ -9,19 +9,19 @@ use Tokenlore\Db\Database;
 use Tokenlore\Util\Sql;
 use Tokenlore\Util\Time;
 
-// Listen je Nutzer (wie internal/stats/lists.go): Modelle, Konten, Summen je Gerät.
-// Die Felder entsprechen den JSON-Antworten von /api/models und /api/accounts.
+// Lists per user (like internal/stats/lists.go): models, accounts, totals per device.
+// The fields match the JSON answers of /api/models and /api/accounts.
 final class Lists
 {
-    /** @param bool $summaries false: immer aus den Einzelanfragen rechnen (Vergleich in Tests) */
+    /** @param bool $summaries false: always compute from the individual requests (comparison in tests) */
     public function __construct(private readonly Database $db, private readonly bool $summaries = true)
     {
     }
 
     /**
-     * Modelle mit Anfragen und Token im Filter, meiste Token zuerst.
+     * Models with requests and tokens in the filter, most tokens first.
      *
-     * @param array<string,mixed> $f Filter wie Stats::NO_FILTER
+     * @param array<string,mixed> $f filter like Stats::NO_FILTER
      * @return list<array{model:string,requests:int,tokens:int,first:string,last:string}>
      */
     public function models(int $uid, array $f): array
@@ -44,8 +44,8 @@ final class Lists
     }
 
     /**
-     * Alle Konten des Nutzers mit ihren Anfragen im Filter (Konto-Filter bleiben außen vor) und die Anfragen
-     * ohne Konto getrennt zusammengefasst.
+     * All accounts of the user with their requests in the filter (account filters stay out of it) and the requests
+     * without an account summarized separately.
      *
      * @param array<string,mixed> $f
      * @return array{accounts: list<array<string,mixed>>, unknown: array{requests:int,sessions:int,tokens:int}}
@@ -66,7 +66,7 @@ final class Lists
     {
         $src = Src::pick($pdo, $f, $this->summaries, [$uid]);
         [$conds, $args] = $src->conds($f);
-        // Die Bedingungen des Filters hängen am Join, damit Konten ohne Anfragen erhalten bleiben.
+        // The conditions of the filter hang on the join, so accounts without requests are kept.
         $join = $conds === [] ? '' : ' and ' . implode(' and ', $conds);
         $n = $src->sum ? 'coalesce(sum(r.n), 0)' : 'count(r.message_id)';
         $accounts = [];
@@ -90,14 +90,14 @@ final class Lists
         $where = implode(' and ', array_merge(['r.user_id = ?'], $conds, ['r.account_id is null']));
         $u = Sql::run($pdo, "select coalesce({$src->n}, 0) as n, coalesce({$src->tokens}, 0) as t, count(distinct r.session_id) as s
                 from {$src->from} where $where", array_merge([$uid], $args))->fetch(PDO::FETCH_ASSOC);
-        // Schlüssel alphabetisch wie eine Go-Map.
+        // Keys alphabetically like a Go map.
         return ['accounts' => $accounts, 'unknown' => ['requests' => (int) $u['n'], 'sessions' => (int) $u['s'], 'tokens' => (int) $u['t']]];
     }
 
     /**
-     * Je Gerät mit Anfragen die Summen über alle Zeiten (für die Geräteliste).
+     * Per device with requests, the totals over all times (for the device list).
      *
-     * @return array<int, array{requests:int,tokens:int,first:string,last:string}> Geräte-ID => Summen
+     * @return array<int, array{requests:int,tokens:int,first:string,last:string}> device ID => totals
      */
     public function deviceTotals(int $uid): array
     {

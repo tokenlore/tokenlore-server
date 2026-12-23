@@ -6,18 +6,18 @@ namespace Tokenlore\Http;
 
 use Tokenlore\RateLimit\IpKey;
 
-// Eingehende Anfrage. Der Pfad ist relativ zur Installation (z. B. /api/me), egal ob der Server in einem
-// Unterordner liegt oder über index.php/… aufgerufen wird. Unveränderlich; die Middleware hängt per withAttr() an.
+// Incoming request. The path is relative to the installation (e.g. /api/me), regardless of whether the server lies in a
+// subdirectory or is called via index.php/…. Immutable; the middleware attaches via withAttr().
 final class Request
 {
-    /** Obergrenze für den gelesenen Rumpf (post_max_size der Hoster liegt darunter oder gleich). */
+    /** Upper limit for the body that is read (post_max_size of the hosts lies below or equal to it). */
     public const MAX_READ = 16 * 1024 * 1024;
 
     /** @var array<string, mixed> */
     private array $attrs = [];
 
     /**
-     * @param array<string,string> $headers Namen klein geschrieben
+     * @param array<string,string> $headers names lowercased
      * @param array<string,string> $cookies
      * @param array<string,mixed> $query
      */
@@ -32,22 +32,22 @@ final class Request
         public readonly string $scriptBase = '',
         public readonly bool $viaIndexPhp = false,
         public readonly array $query = [],
-        // Adresse genau wie vom Server geliefert (REQUEST_URI, mit Abfrage, nicht dekodiert). Der Pfad oben
-        // verliert z. B. den Schrägstrich am Ende von /sub und macht aus %2F ein Segmenttrennzeichen.
+        // Address exactly as delivered by the server (REQUEST_URI, with query, not decoded). The path above
+        // loses e.g. the slash at the end of /sub and turns %2F into a segment separator.
         public readonly string $rawUri = '',
-        // Eigene Adresse und eigener Port des Servers laut SERVER_ADDR und SERVER_PORT (nicht vom Client bestimmbar,
-        // anders als der Host-Header). Die Einrichtung verbindet für ihre Selbstprüfung nur dorthin.
+        // The server's own address and own port per SERVER_ADDR and SERVER_PORT (not determinable by the client,
+        // unlike the Host header). The setup connects only there for its self-check.
         public readonly string $serverAddr = '',
         public readonly int $serverPort = 0,
-        // Die Segmente des Pfades (wie path relativ zur Installation), noch nicht dekodiert; null bei von Hand gebauten
-        // Anfragen. Der Router verteilt danach, damit %2F im Segment bleibt, siehe segments().
+        // The segments of the path (like path relative to the installation), not yet decoded; null for hand-built
+        // requests. The router dispatches by these, so that %2F stays in the segment, see segments().
         public readonly ?array $rawSegments = null,
     ) {
     }
 
     /**
-     * Die Pfadsegmente, einzeln dekodiert: %2F bleibt Teil seines Segments und wird nicht zum Trenner (anders als in
-     * path, wo alles dekodiert ist). "/" hat keine Segmente; ein Schrägstrich am Ende ergibt ein leeres letztes.
+     * The path segments, decoded individually: %2F stays part of its segment and does not become a separator (unlike in
+     * path, where everything is decoded). "/" has no segments; a slash at the end yields an empty last one.
      *
      * @return list<string>
      */
@@ -62,10 +62,10 @@ final class Request
     }
 
     /**
-     * Name des ausgeführten Skripts. Manche CGI-Setups hängen PATH_INFO an SCRIPT_NAME an
-     * (/sub/index.php/api/me): Das wird erkannt, wenn PATH_INFO ein Suffix von SCRIPT_NAME ist (und davor ein
-     * .php-Skript steht) oder SCRIPT_NAME nicht auf .php endet, aber /index.php/ enthält. Fehlt SCRIPT_NAME,
-     * gilt PHP_SELF (SCRIPT_NAME plus PATH_INFO), zuletzt /index.php.
+     * Name of the executed script. Some CGI setups append PATH_INFO to SCRIPT_NAME
+     * (/sub/index.php/api/me): that is recognized when PATH_INFO is a suffix of SCRIPT_NAME (and a
+     * .php script stands in front of it) or when SCRIPT_NAME does not end on .php but contains /index.php/. If SCRIPT_NAME
+     * is missing, PHP_SELF applies (SCRIPT_NAME plus PATH_INFO), lastly /index.php.
      *
      * @param array<string,mixed> $server
      */
@@ -81,7 +81,7 @@ final class Request
         $info = (string) ($server['PATH_INFO'] ?? '');
         if ($info !== '' && str_ends_with($script, $info)) {
             $cut = substr($script, 0, -strlen($info));
-            // Ein PATH_INFO wie /index.php hinter einem sauberen /index.php lässt nichts übrig, das ein Skript wäre.
+            // A PATH_INFO like /index.php behind a clean /index.php leaves nothing over that would be a script.
             if (str_ends_with($cut, '.php')) {
                 return $cut;
             }
@@ -93,9 +93,9 @@ final class Request
     }
 
     /**
-     * Die Abfrage wie url.ParseQuery im Go-Server: Namen und Werte nur prozent- und plus-dekodiert (kein
-     * Feld-Syntax a[]=1, keine Umbenennung von Punkt und Leerzeichen wie bei parse_str); bei doppeltem Namen gilt
-     * der erste Wert. Paare mit kaputter Kodierung oder Semikolon entfallen, wie in Go.
+     * The query like url.ParseQuery in the Go server: names and values only percent- and plus-decoded (no
+     * array syntax a[]=1, no renaming of dot and space like with parse_str); for a duplicate name
+     * the first value counts. Pairs with broken encoding or a semicolon are dropped, as in Go.
      *
      * @return array<string,string>
      */
@@ -122,15 +122,15 @@ final class Request
     }
 
     /**
-     * Baut die Anfrage aus einem $_SERVER-artigen Feld; der Pfad kommt aus REQUEST_URI, damit er vom
-     * Umschreiben unabhängig ist (SCRIPT_NAME zeigt auf index.php, auch wenn api/… aufgerufen wurde).
+     * Builds the request from a $_SERVER-like array; the path comes from REQUEST_URI, so that it is independent
+     * of rewriting (SCRIPT_NAME points at index.php, even when api/… was called).
      *
      * @param array<string,mixed> $server
      */
     public static function fromServer(array $server, string $body = ''): self
     {
         $uri = (string) ($server['REQUEST_URI'] ?? '/');
-        // Absolute Form („GET http://host/pfad“) auf den Pfad kürzen, Fragment verwerfen.
+        // Shorten the absolute form ("GET http://host/path") to the path, discard the fragment.
         if (preg_match('#^[A-Za-z][A-Za-z0-9+.-]*://[^/?\#]*#', $uri, $m)) {
             $uri = substr($uri, strlen($m[0]));
         }
@@ -147,8 +147,8 @@ final class Request
         }
         $base = substr($script, 0, (int) strrpos($script, '/'));
 
-        // Segmentweise, damit %2F innerhalb eines Segments bleibt: erst am rohen Pfad trennen, dann dekodieren.
-        // $all beginnt mit dem leeren Element vor dem ersten Schrägstrich.
+        // Segment by segment, so that %2F stays inside a segment: split on the raw path first, then decode.
+        // $all starts with the empty element before the first slash.
         $all = explode('/', $rawPath);
         $decoded = array_map('rawurldecode', $all);
         $scriptSegs = explode('/', $script);
@@ -176,7 +176,7 @@ final class Request
                 $headers[strtolower(str_replace('_', '-', $key))] ??= $value;
             }
         }
-        // Apache gibt Authorization bei CGI/FastCGI nur über die umgeleitete Umgebungsvariable weiter.
+        // Apache passes Authorization on for CGI/FastCGI only via the redirected environment variable.
         if (!isset($headers['authorization']) && is_string($server['REDIRECT_HTTP_AUTHORIZATION'] ?? null)) {
             $headers['authorization'] = $server['REDIRECT_HTTP_AUTHORIZATION'];
         }
@@ -202,7 +202,7 @@ final class Request
         );
     }
 
-    /** Wert eines Headers (Name ohne Beachtung der Schreibung) oder null. */
+    /** Value of a header (name is case-insensitive) or null. */
     public function header(string $name): ?string
     {
         return $this->headers[strtolower($name)] ?? null;
@@ -225,7 +225,7 @@ final class Request
         return $c;
     }
 
-    /** HTTPS laut Server; mit trustProxy zählt X-Forwarded-Proto (rechter Eintrag, den setzt der eigene Proxy). */
+    /** HTTPS per the server; with trustProxy, X-Forwarded-Proto counts (rightmost entry, set by your own proxy). */
     public function isHttps(bool $trustProxy): bool
     {
         if ($trustProxy) {
@@ -238,9 +238,9 @@ final class Request
     }
 
     /**
-     * Adresse des Clients wie ClientIP im Go-Server: mit trustProxy zählt der rechte Eintrag von
-     * X-Forwarded-For (den setzt der eigene Proxy, links steht Fälschbares); ist er keine IP, oder
-     * ohne trustProxy, gilt REMOTE_ADDR. IPv4-in-IPv6 wird IPv4, Zonen entfallen.
+     * Address of the client like ClientIP in the Go server: with trustProxy the rightmost entry of
+     * X-Forwarded-For counts (set by your own proxy, forgeable values stand on the left); if it is not an IP, or
+     * without trustProxy, REMOTE_ADDR applies. IPv4-in-IPv6 becomes IPv4, zones are dropped.
      */
     public function clientIp(bool $trustProxy): string
     {
@@ -263,13 +263,13 @@ final class Request
         return trim($i === false ? $list : substr($list, $i + 1));
     }
 
-    // Zone weg, IPv4-in-IPv6 als IPv4; null für Unlesbares. Die Regeln stehen nur in IpKey.
+    // Zone off, IPv4-in-IPv6 as IPv4; null for unreadable. The rules live only in IpKey.
     private static function normalizeIp(string $ip): ?string
     {
         return IpKey::normalize($ip);
     }
 
-    /** @return array<string,string> bei doppeltem Namen gilt der erste (wie net/http) */
+    /** @return array<string,string> for a duplicate name the first counts (like net/http) */
     private static function parseCookies(string $header): array
     {
         $out = [];

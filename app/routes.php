@@ -42,17 +42,17 @@ use Tokenlore\Stats\Stats;
 use Tokenlore\Team\Links;
 use Tokenlore\Util\ServerVersion;
 
-// Verdrahtung der Routen. index.php übergibt diese Funktion an den Kern; sie läuft einmal je Anfrage, bevor
-// verteilt wird: Dienste bauen, dann die register-Methoden der Handler aufrufen. /healthz liefert der Kern
-// selbst, ohne Datenbank. $installDir, $audit, $setupFetch und $mailTransport setzen nur Tests (Installation im
-// Temp-Ordner, Protokoll-Fake, Abrufer für die Selbstprüfungen der Einrichtung, Versandweg für Mails).
+// Wiring of the routes. index.php hands this function to the kernel; it runs once per request, before
+// dispatching: build the services, then call the register methods of the handlers. /healthz is served by the kernel
+// itself, without a database. $installDir, $audit, $setupFetch and $mailTransport are only set by tests (installation in
+// a temp folder, log fake, fetcher for the setup self-checks, delivery path for mail).
 //
-// mail.local.php liest nur, wer Mail braucht (Mail\Mailer liest sie beim ersten Bedarf): Eine fehlende oder kaputte
-// Datei hält Anmelden, Koppeln und Lieferungen nie auf. Die Pflicht (Email\Duty: Mailversand eingerichtet, bestätigte
-// Adresse) prüft die Middleware bei Endpunkten mit Sitzung; die Routen ohne Sitzung berührt sie nicht.
+// Only whoever needs mail reads mail.local.php (Mail\Mailer reads it at the first need): a missing or broken
+// file never holds up sign-in, pairing and deliveries. The duty (Email\Duty: mail sending set up, confirmed
+// address) is checked by the middleware at endpoints with a session; the routes without a session are untouched by it.
 //
-// Ohne Datenbank oder ohne Konto fehlt die Einrichtung: die API antwortet 503, Seiten zeigen die Einrichtung. Eine
-// Datenbank vom Stand vor dem Plugin-Archiv bekommt statt Fehlern eine Seite mit den Schritten zum Neueinrichten.
+// Without a database or without an account the setup is missing: the API answers 503, pages show the setup. A
+// database from before the plugin archive gets a page with the steps to set up again instead of errors.
 return static function (
     Router $router,
     Request $request,
@@ -69,7 +69,7 @@ return static function (
     $db = $file === null ? null : Database::open($file);
     if ($db !== null) {
         $migrator = new Migrator($db, $paths);
-        // Stand vor dem Plugin-Archiv: nichts umstellen, nur die Schritte zeigen.
+        // State from before the plugin archive: migrate nothing, only show the steps.
         if ($migrator->isPreArchive()) {
             $db->close();
             OldDatabaseHandlers::register($router);
@@ -79,10 +79,10 @@ return static function (
     }
 
     if ($db === null || (int) $db->pdo()->query('select exists (select 1 from users)')->fetchColumn() === 0) {
-        // Rückfall für /api/-Pfade jenseits der Platzhalter der Einrichtung.
+        // Fallback for /api/ paths beyond the setup placeholders.
         $router->apiFallback(static fn(): Response => Response::error(503, Setup::NOT_READY));
-        // Die Einrichtung öffnet die Datenbank selbst (und benennt eine ohne Konto um, unter Windows nur ohne
-        // offene Verbindung).
+        // The setup opens the database itself (and renames one without an account, on Windows only without an
+        // open connection).
         $db?->close();
         SetupHandlers::register($router, $paths, $setupFetch);
         return;
@@ -96,9 +96,9 @@ return static function (
     $pairing = new Pairing($db);
     $devices = new Devices($db);
     $mailer = new Mailer($paths, $db, $mailTransport);
-    // Code-Mails gehen nach der Antwort raus (Http\AfterResponse); ohne fastcgi_finish_request und
-    // litespeed_finish_request bricht SMTP dort nach AfterResponse::MAIL_SECONDS ab, damit die Anfrage nicht länger
-    // dauert als ihre feste Wartezeit. mail() gibt es dann nicht (Mail\MailFile::load).
+    // Code mails go out after the response (Http\AfterResponse); without fastcgi_finish_request and
+    // litespeed_finish_request SMTP aborts there after AfterResponse::MAIL_SECONDS so that the request does not last
+    // longer than its fixed wait time. mail() is then not available (Mail\MailFile::load).
     $codeMailer = $mailTransport !== null || AfterResponse::canFinishEarly()
         ? $mailer
         : new Mailer($paths, $db, Mailer::transportsWithin(AfterResponse::MAIL_SECONDS));
@@ -114,16 +114,16 @@ return static function (
     StatsHandlers::register($router, $mw, $db);
     ManageHandlers::register($router, $mw, $db, $audit);
 
-    // Team-Verwaltung mit denselben Instanzen wie die Middleware (Uhr: Standard, wie dort).
+    // Team administration with the same instances as the middleware (clock: default, as there).
     AdminHandlers::register($router, $mw, $db, $users, $settings, $mailer, null, $audit, null, $addresses->confirmed(...));
-    // Team-Seite zum Lesen für den Admin und Mitglieder mit Team-Übersicht.
+    // Team page to read for the admin and members with team overview.
     TeamHandlers::register($router, $mw, $db);
-    // Einladungslinks und „Passwort vergessen?“: ohne Anmeldung erreichbar, je mit eigener Grenze je IP.
+    // Invitation links and "Passwort vergessen?": reachable without sign-in, each with its own limit per IP.
     LinkHandlers::register($router, $mw, new Links($db), $audit);
     PasswordHandlers::register($router, $mw, new PasswordReset($db, $codeMailer), $settings, $audit);
-    // Notfall-Zugang: ohne Anmeldung erreichbar, nur mit der Login-Grenze je IP.
+    // Emergency access: reachable without sign-in, only with the login limit per IP.
     RecoveryHandlers::register($router, $mw, new Recovery($db, $paths), $audit);
 
-    // Als Letztes: die Webseite für alle übrigen Pfade außerhalb von /api/.
+    // Last: the website for all remaining paths outside /api/.
     WebHandlers::register($router, $installDir, $settings->publicUrl());
 };
