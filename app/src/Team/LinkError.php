@@ -7,9 +7,9 @@ namespace Tokenlore\Team;
 use Tokenlore\Http\ErrorCode;
 use Tokenlore\Http\Response;
 
-// Eine Einladung lässt sich nicht anlegen, prüfen, einlösen, erneut senden oder zurückziehen.
+// Eine Einladung lässt sich nicht anlegen, prüfen, einlösen, erneut senden, zurückziehen oder entfernen.
 // Handler: GONE 404 (öffentlich immer dieselbe Meldung, auch für unbekannte Links), EMAIL_TAKEN 409, UNKNOWN 404,
-// NOT_OPEN 409, INVITE_OPEN 409 mit id (der offenen Einladung).
+// NOT_OPEN 409, STILL_OPEN 409, INVITE_OPEN 409 mit id (der offenen Einladung).
 final class LinkError extends \RuntimeException
 {
     /** Link unbekannt, abgelaufen, eingelöst, zurückgezogen oder durch „Erneut senden“ ersetzt. */
@@ -20,6 +20,8 @@ final class LinkError extends \RuntimeException
     public const UNKNOWN = 'unknown';
     /** Zurückziehen: die Einladung gilt schon nicht mehr. */
     public const NOT_OPEN = 'not_open';
+    /** Entfernen: die Einladung gilt (noch oder nach „Erneut senden“ wieder). */
+    public const STILL_OPEN = 'still_open';
     /** Einladen: für die Adresse gibt es schon eine offene Einladung (dort „Erneut senden“). */
     public const INVITE_OPEN = 'invite_open';
 
@@ -29,6 +31,7 @@ final class LinkError extends \RuntimeException
         self::EMAIL_TAKEN => 'invite_email_taken',
         self::UNKNOWN => 'link_not_found',
         self::NOT_OPEN => 'link_not_open',
+        self::STILL_OPEN => 'link_still_open',
         self::INVITE_OPEN => 'invite_open',
     ];
 

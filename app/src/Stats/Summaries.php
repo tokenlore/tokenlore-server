@@ -22,10 +22,13 @@ use Tokenlore\Util\Sql;
 // Auswertung aus requests (usable).
 //
 // Neue Kennzahl: Spalte per Umstellung anlegen, in die Abfragen unten aufnehmen, VERSION erhöhen.
+//
+// Beträge stehen nie in den Summen, nur die Preisklasse (Prices::classSql). Ein neuer Preis gilt deshalb sofort; nur eine
+// neue Grenze für große Anfragen ändert die Klasse, und dann rechnet advance() von selbst neu (stamp).
 final class Summaries
 {
     /** Stand der Summen; erhöhen, wenn sich ihr Inhalt ändert: dann rechnet advance() alles neu. */
-    public const VERSION = 1;
+    public const VERSION = 2;
     /** Höchstzahl der Anfragen je Stück. */
     public const CHUNK = 10000;
     /** Länge einer Viertelstunde in Millisekunden. */
@@ -34,6 +37,15 @@ final class Summaries
     private const BUDGET = 1.5;
     private const TOKENS = '(coalesce(r.input, 0) + coalesce(r.output, 0) + coalesce(r.cache_create, 0) + coalesce(r.cache_read, 0))';
     private const KEY = 'r.user_id, r.ts / 900000, r.model, r.device_id, r.account_id';
+
+    /**
+     * Wert von summary_state.version für die Summen, wie dieser Code sie rechnet: VERSION und eine Prüfzahl der Grenzen für
+     * große Anfragen aus der Preisliste. Weicht der gespeicherte Wert ab, sind die Summen veraltet.
+     */
+    public static function stamp(?Prices $prices = null): int
+    {
+        return (self::VERSION << 32) | crc32((string) json_encode(($prices ?? Prices::load())->thresholds()));
+    }
 
     /** @param int $chunk Höchstzahl der Anfragen je Stück (kleiner nur in Tests) */
     public function __construct(private readonly Database $db, private readonly int $chunk = self::CHUNK)
@@ -105,12 +117,12 @@ final class Summaries
     private static function stepIn(PDO $pdo, int $chunk): bool
     {
         $s = self::state($pdo);
-        if ((int) $s['version'] !== self::VERSION) {
+        if ((int) $s['version'] !== self::stamp()) {
             $pdo->exec('delete from sum_requests');
             $pdo->exec('delete from sum_labels');
             $max = (int) $pdo->query('select coalesce(max(rowid), 0) from requests')->fetchColumn();
             Sql::run($pdo, 'update summary_state set version = ?, ready = 0, cursor_user = 0, cursor_q = ?, watermark = ?',
-                [self::VERSION, PHP_INT_MIN, $max]);
+                [self::stamp(), PHP_INT_MIN, $max]);
             return false;
         }
         if ((int) $s['ready'] === 0) {
@@ -190,25 +202,29 @@ final class Summaries
         Sql::run($pdo, "delete from sum_labels where user_id = ? and kind in ('stop', 'agent', 'miss', 'tool') and q >= ? and q < ?", [$user, $from, $to]);
         $where = 'r.user_id = ? and r.ts >= ? and r.ts < ?';
         $tok = self::TOKENS;
-        $key = 'user_id, q, off, model, device_id, account_id, session_id';
+        $class = Prices::load()->classSql();
+        $per = Src::PER_REQUEST;
+        $key = 'user_id, q, off, model, device_id, account_id, session_id, price_class';
         Sql::run($pdo, "insert into sum_requests ($key, n, i, o, cc, cr, c1h, c5m, th, sub, n_think, misses,
-                n_plugin, t_plugin, n_agent, t_agent, n_sub, t_sub, first_ts, last_ts, max_o, max_o_ts)
+                n_plugin, t_plugin, n_agent, t_agent, n_sub, t_sub, first_ts, last_ts, max_o, max_o_ts,
+                searches, fetches, cache_1h_over)
             select $key, count(*), sum(coalesce(input, 0)), sum(o0), sum(coalesce(cache_create, 0)), sum(coalesce(cache_read, 0)),
                 sum(coalesce(cache_1h, 0)), sum(coalesce(cache_5m, 0)), sum(coalesce(thinking, 0)),
                 sum(case when subagent then 1 else 0 end), sum(thinking_duration_ms is not null), sum(cache_miss_reason is not null),
                 sum(k = 'plugin'), sum(case when k = 'plugin' then t else 0 end),
                 sum(k = 'agent'), sum(case when k = 'agent' then t else 0 end),
                 sum(k = 'subagent'), sum(case when k = 'subagent' then t else 0 end),
-                min(ts), max(ts), max(o0), min(case when o0 = mo then ts end)
-            from (
+                min(ts), max(ts), max(o0), min(case when o0 = mo then ts end),
+                sum(searches), sum(fetches), sum(cache_1h_over)
+            from (select *, max(o0) over (partition by $key) as mo from (
                 select r.user_id, r.ts / 900000 as q, r.utc_offset_min as off, r.model, r.device_id, r.account_id, r.session_id,
                     r.ts, r.input, coalesce(r.output, 0) as o0, r.cache_create, r.cache_read, r.cache_1h, r.cache_5m, r.thinking,
                     r.subagent, r.thinking_duration_ms, r.cache_miss_reason, $tok as t,
                     case when r.attribution_plugin is not null then 'plugin' when r.attribution_agent is not null then 'agent'
                          when r.subagent then 'subagent' else 'main' end as k,
-                    max(coalesce(r.output, 0)) over (partition by r.user_id, r.ts / 900000, r.utc_offset_min, r.model,
-                        r.device_id, r.account_id, r.session_id) as mo
-                from requests r where $where)
+                    $class as price_class, {$per['searches']} as searches, {$per['fetches']} as fetches,
+                    {$per['cache_1h_over']} as cache_1h_over
+                from requests r where $where))
             group by $key", $args);
         $lab = 'insert into sum_labels (user_id, q, model, device_id, account_id, kind, label, plugin, n, t, cnt) ';
         $k = self::KEY;
@@ -232,7 +248,7 @@ final class Summaries
     public static function afterInsert(PDO $pdo, int $limit = self::CHUNK): void
     {
         $s = self::state($pdo);
-        if ((int) $s['version'] === self::VERSION && (int) $s['ready'] === 1) {
+        if ((int) $s['version'] === self::stamp() && (int) $s['ready'] === 1) {
             self::catchUp($pdo, $limit);
         }
     }
@@ -278,7 +294,7 @@ final class Summaries
     private static function current(PDO $pdo): bool
     {
         $s = self::state($pdo);
-        if ((int) $s['version'] !== self::VERSION || (int) $s['ready'] !== 1) {
+        if ((int) $s['version'] !== self::stamp() || (int) $s['ready'] !== 1) {
             return false;
         }
         return (int) $s['watermark'] >= (int) $pdo->query('select coalesce(max(rowid), 0) from requests')->fetchColumn();
@@ -301,7 +317,7 @@ final class Summaries
         if ($total === 0) {
             return ['ready' => false, 'progress' => 0.0, 'unused' => false];
         }
-        if ((int) $s['version'] !== self::VERSION) {
+        if ((int) $s['version'] !== self::stamp()) {
             return ['ready' => false, 'progress' => 0.0, 'unused' => false];
         }
         if ((int) $s['ready'] === 1) {

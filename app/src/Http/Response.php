@@ -121,7 +121,8 @@ final class Response
 
     /**
      * Hängt Arbeit an, die erst nach dem Senden der Antwort läuft (Http\AfterResponse). Die Antwort selbst darf davon
-     * nichts verraten: Wer gleich schnell antworten will, ob Arbeit folgt oder nicht, hängt auch eine leere an.
+     * nichts verraten: Wer gleich schnell antworten will, ob Arbeit folgt oder nicht, hängt auch eine leere an. Sie
+     * braucht einen Inhalt: Eine 204 kommt unter Apache mit mod_php erst nach der Arbeit an (Http\AfterResponse).
      *
      * @param \Closure(): void $job
      */

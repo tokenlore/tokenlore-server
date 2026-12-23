@@ -15,6 +15,7 @@ This guide is written for private people. Work through the sections in order:
 7. [Emergency access](#7-emergency-access)
 8. [Known limits](#8-known-limits)
 9. [Troubleshooting](#9-troubleshooting)
+10. [Estimated API costs](#10-estimated-api-costs)
 
 **Language of the website.** The tokenlore website comes in German and English. It picks German if your browser is set
 to German, English otherwise. You can switch with the "DE"/"EN" switch on the sign-in page and in the menu; your browser
@@ -138,15 +139,23 @@ tokenlore sends invitations, codes for "Forgot your password?" and for confirmin
 example "Your tokenlore password was changed") by mail. Sending mail is required: until it works, the admin sees only
 the page "Set up sending mail" after signing in, right after setup as well as later.
 
-The details are in a file `mail.local.php` in the installation folder, next to `index.php`. You create it yourself,
-via FTP or with your host's file manager. The website never shows or stores the password, and it is not in the
-database. The file is **not** part of tokenlore, so an update (via ZIP or Git) never overwrites it.
+The details are in a file `mail.local.php` in the installation folder, next to `index.php`. You create it yourself:
+directly in your host's file manager, or on your computer, and then upload it via FTP. The website never asks for the
+password of the mailbox, never shows or stores it, and it is not in the database. The file is **not** part of
+tokenlore, so an update (via ZIP or Git) never overwrites it.
 
-**Step 1: Choose a mailbox.** The easiest way is a mailbox just for this, such as `tokenlore@example.com`; you create
-it in your host's control panel (in Plesk under "Mail"). Note its password.
+**Step 1: Choose a mailbox.** It's best to create a separate mailbox that only tokenlore uses, such as
+`tokenlore@example.com`; you do that in your host's control panel (in Plesk under "Mail"). Give it a password that you
+use nowhere else, because it is readable in the file. Note the password.
 
-**Step 2: Create the file.** On your computer, create a text file named `mail.local.php` with this content. The page
-"Set up sending mail" shows the same template, with comments in your language, in three steps: "Copy the template",
+**Step 2: Create the file.** Create a text file named `mail.local.php` with the content below. There are two ways:
+
+- **Directly at your host:** open your host's file manager (in Plesk "Files"), go to the installation folder, where
+  `index.php` is, create the file there and paste the content into it. Then you need no FTP program, and no copy with
+  the password stays on your computer.
+- **On your computer:** create the file with a text editor and upload it in step 3.
+
+The page "Set up sending mail" shows the same template, with comments in your language, in three steps: "Copy the template",
 "Enter your values", "Upload and check". "Copy template" below the template copies it; the button then shows "✓ Copied"
 until you reload the page, and you can click it again at any time. If copying doesn't work, the button goes back to
 "Copy template" and the template is selected, so you can copy it with Ctrl+C (Mac: ⌘C).
@@ -179,14 +188,25 @@ Everything after `//` is only explanation and can stay. This is what the fields 
 | `port` | `587` (together with `'starttls'`) or `465` (together with `'tls'`). |
 | `encryption` | `'starttls'` or `'tls'` (hosts often call it "SSL"). tokenlore always sends encrypted and checks the mail server's certificate. |
 | `username` | The username of the mailbox, usually the whole email address. |
-| `password` | The password of the mailbox. |
+| `password` | The password of the mailbox. If it contains a `'` or a `\`, put a `\` in front of it, see below. |
 | `from` | The sender the recipients see ("From"). This may be an address that doesn't exist, such as `tokenlore-noreply@example.com`, see "A sender without replies" below. If your mail server refuses it, enter the address of the mailbox. |
 | `bounce_to` | The address of a real mailbox, usually the same as `username`. Reports about mails that couldn't be delivered (for example to a misspelled address) go there. Required, also with `'mail'`. |
 
 Keep the quotes and the comma at the end of each line. `<?php` must stand at the very beginning of the file, with
 nothing before it, not even an empty line. **Without `<?php` at the beginning, the web server can show the whole file
 to anyone who opens its address, including your mailbox password.** Save the file as plain text (for example with
-Windows Notepad).
+Windows Notepad) and with the encoding UTF-8, so that umlauts and other special characters arrive correctly.
+
+**A password with `'` or `\`.** Put a `\` in front of every `'` and every `\`. All other characters stay as they are. The
+same goes for the username.
+
+| Your password | In the file |
+|---|---|
+| `it's` | `'it\'s'` |
+| `ab\cd` | `'ab\\cd'` |
+
+**Only fixed values.** tokenlore reads the file but doesn't run it. Text in quotes and numbers count, as in the template;
+PHP code of your own, such as `getenv(…)`, doesn't work, and the page names the line.
 
 **Example for a mailbox at a Plesk host.** For the mailbox `tokenlore@example.com` on the domain `example.com`:
 `host` is the name of your domain (`example.com`) or the mail server name your host gives in its help pages, `port`
@@ -195,10 +215,11 @@ Windows Notepad).
 `localhost` as `host`, even if the server runs on the same machine: the mail server's certificate is issued for your
 domain name, so tokenlore reports "certificate invalid" for `localhost`.
 
-**Step 3: Upload and check.** Upload the file via FTP or with your host's file manager into the installation folder,
-where `index.php` is, and click "Check again" on the page "Set up sending mail". The server then signs in to the mail
-server without sending a mail; the state of the file shows in step 3, next to the button. If something is wrong, the page names the field or the line in the file,
-or the reason in plain words: no connection (check `host` and `port`), sign-in refused (check `username` and
+**Step 3: Upload and check.** If you created the file directly at your host, save it there. Otherwise upload it via FTP
+or with your host's file manager into the installation folder, where `index.php` is. Then click "Check again" on the
+page "Set up sending mail". The server signs in to the mail server without sending a mail; the state of the file shows
+in step 3, next to the button. If something is wrong, the page names the field or the line in the file, or the reason
+in plain words: no connection (check `host` and `port`), sign-in refused (check `username` and
 `password`), certificate invalid, encryption didn't work (port and encryption swapped), mail server answers too slowly,
 or the answer of the mail server. It never shows the password.
 
@@ -216,11 +237,12 @@ out-of-office replies and similar automatic answers don't come. `bounce_to` must
 that couldn't be delivered go there. Whether your mail server accepts the other sender, the first real mail shows (the
 code for confirming your address, or the test mail under "Settings", tab "Server"; the check with "Check again" sends
 no mail). If it refuses, that mail fails with the answer of the mail server. Then enter
-the address of the mailbox as `from`, upload the file again and click "Check again".
+the address of the mailbox as `from`, save or upload the file again and click "Check again".
 
-**Changing the details later.** Change the file and upload it again. Until "Check again" has worked with the new
-details, the admin sees only the page "Set up sending mail", and members see a note that the admin is setting up
-sending mail. If you change only `bounce_to`, sending stays set up and no "Check again" is needed. Signing in, pairing
+**Changing the details later.** Change the file in your host's file manager, or change it on your computer and upload
+it again. This is the only way to change the password; the website has no setting for it. Until "Check again" has
+worked with the new details, the admin sees only the page "Set up sending mail", and members see a note that the admin
+is setting up sending mail. If you change only `bounce_to`, sending stays set up and no "Check again" is needed. Signing in, pairing
 and the plugins' deliveries keep working all the time.
 
 **As admin** you see under "Settings", tab "Server", "Sending mail" whether sending is set up, with method, server,
@@ -230,7 +252,15 @@ page, until a mail goes out again. Mails that failed don't count against the [li
 
 **Protection of the file.** The `.htaccess` in the installation folder locks `mail.local.php` and copies of it such
 as `mail.local.php.bak` or `mail.local.php~`. With nginx without Apache, add the rule from
-[option B in section 3](#nginx). Still, don't leave copies of the file in the web folder.
+[option B in section 3](#nginx). Still, don't leave copies of the file in the web folder, and delete the copy on your
+computer if you don't need it.
+
+**File permissions.** The password is in plain text in the file, and after an upload other customers on the same server
+can often read it (permissions 644). When tokenlore reads the file, it restricts it to its owner by itself (600), if
+the file belongs to the user PHP runs as. Permissions that are stricter already stay as they are. If PHP runs as a
+different user at your host, tokenlore can't do that: the file stays as it is, and sending mail works all the same.
+Don't set 600 by hand in that case, or PHP can't read the file; if the page then says that the file can't be read, set
+640 and, if that isn't enough, 644.
 
 ### Installing and updating via Git at your host
 
@@ -687,6 +717,10 @@ steps: back up the data folder,
 delete the database, set up tokenlore again and pair the computers again. The plugins then send everything from their
 archive again, including the older numbers. See [Troubleshooting](#9-troubleshooting).
 
+**New prices come with an update.** The prices for the page "Costs" are part of the program. For a new Claude model the
+page shows "Price unknown" until you install a version that contains its price. After that, the days before are
+calculated as well ([section 10](#10-estimated-api-costs)).
+
 The running version is in the file `VERSION` in the installation folder.
 
 **Restoring a backup:** don't use the website meanwhile. Download the current database (`tokenlore-*.sqlite` together
@@ -757,7 +791,8 @@ link in a private window.
   language chosen when inviting; the old link no longer works. "Withdraw" makes the invitation invalid.
 - An invitation that expired or was withdrawn stays listed for 7 more days, then it disappears; until then you can
   still send it again. If its address has meanwhile been given to an account, it shows "address already in use" and
-  can't be sent again. Once redeemed, only the new account appears in the list.
+  can't be sent again. "Remove" takes an invitation that is no longer valid off the list at once, without asking. Once
+  redeemed, only the new account appears in the list.
 - "Invite" refuses an address that already belongs to an account (also your own) and an address with an open
   invitation; for that one, use "Send again".
 - If the mail cannot be sent, there is no invitation, and the page shows the reason. If "Send again" fails, the old
@@ -807,9 +842,10 @@ account and of the server, so wrong mail settings cannot lock you out.
 ### Managing members
 
 **The page "Members".** Every account and every invitation is a card of its own, grouped under "Admin", "Invited",
-"Members" and "Blocked" (the blocked ones fold out). An open invitation has "Send again" and "Withdraw" side by side. A member's card opens with a
-click and shows the actions. Above the groups, the card "Team overview" switches the team overview for all members at
-once ([Team overview for members](#team-overview-for-members)).
+"Members" and "Blocked" (the blocked ones fold out). An open invitation has "Send again" and "Withdraw" side by side,
+one that is no longer valid has "Remove". A member's card opens with a click and shows the actions. Above the groups,
+the card "Team overview" switches the team overview for all members at once
+([Team overview for members](#team-overview-for-members)).
 
 **Handing over the admin role.** A member's card has "Hand over admin role …". To confirm, you type their username.
 After that they are the admin, and you are a member. You only get the role back if they hand it back to you or you use
@@ -830,7 +866,8 @@ plugin sends anyway: numbers and metadata such as times, models, tool names and 
 the email level chosen for the device, also the email address of the Claude account). Besides that, the admin sees the
 email address of each tokenlore account in the list of members. Members see a clear notice about this in their own
 account: "The admin of this installation can see your usage data. Members the admin gives the team overview see your
-totals, models, days and times of day." If you give members the [team overview](#team-overview-for-members), tell
+totals, models, days and times of day, your estimated API costs with the number of web searches, and the period and
+tokens of your history from before tokenlore." If you give members the [team overview](#team-overview-for-members), tell
 everyone that as well. The page "Privacy" lists what these members see.
 
 ### Team overview for members
@@ -848,11 +885,14 @@ members after an invitation.
   on" and "All off" don't change it.
 - Turning it off takes effect with the member's next request; the menu entry disappears when they next load the page.
 
-**What these members see:** the page "Overview" of the group "Team" like you: headline, tiles, model mix, iceberg,
-tokens per day, tokens per hour of a single day (so when someone worked), the leaderboards and the selection per member,
-with the numbers of all accounts, yours included. They don't see device, account, project or tool names, email
-addresses, the number of devices, when someone was last seen, or who is blocked. They can't manage anything: inviting,
-blocking, switches and server settings stay with you.
+**What these members see:** the page "Overview" of the group "Team" like you: headline, tiles, estimated API costs,
+model mix, iceberg, tokens per day, tokens per hour of a single day (so when someone worked), the leaderboards and the
+selection per member, with the numbers of all accounts, yours included. On the page "Costs" they can also choose
+"Everyone together" or a single member ([section 10](#10-estimated-api-costs)). There they see that member's estimated
+API costs per day, per hour of a single day, per model and token kind, the number of web searches, and the period and
+total tokens of the history from before tokenlore. They don't see device, account, project or tool names (the only
+exception is the line "Web search" with its number), email addresses, the number of devices, when someone was last seen,
+or who is blocked. They can't manage anything: inviting, blocking, switches and server settings stay with you.
 
 Every switch, one or all at once, is recorded in the security log like your other admin actions.
 
@@ -927,7 +967,7 @@ tokenlore is meant for private use, i.e. for you and a small circle. That is del
 - **Without PHP-FPM or LiteSpeed, "Forgot your password?" keeps PHP busy for 5 seconds.** So that the duration of
   the answer gives nothing away, the server sends code mails only after the answer. If PHP can finish the request
   before that (PHP-FPM or LiteSpeed), the request ends right away. Otherwise every request for "Forgot your password?"
-  and for a code to confirm an address takes 5 seconds in a PHP process, although the browser already has its answer;
+  and for a code to confirm an address keeps a PHP process for about 5 seconds, although the browser already has its answer;
   an SMTP send stops after 4 seconds there. Many such requests at once can keep the PHP processes of a small web
   hosting busy; the limit per IP address slows down a single sender.
 - **With `'mail'` as method, the admin waits for slow mail programs.** Invitations and test mails go out while the page
@@ -1004,18 +1044,32 @@ use "Forgot your password?" on the sign-in page ([section 6](#forgot-your-passwo
 the lock. If the admin is locked out and gets no mail, [emergency access](#7-emergency-access) helps.
 
 **The page "Set up sending mail" reports a problem with sending mail.** The message names the field
-or line in `mail.local.php`, or the reason. "PHP error in line …": usually a comma, a quote or a bracket is missing
-there or in the line before. "prints text when it is read": `<?php` is missing at the very beginning, or something
-comes before it. "No connection": check `host` and `port`. "refused the sign-in": check `username` (usually the whole
-address) and `password`. "certificate is invalid": enter as `host` the name the certificate is issued for, usually your
-domain name instead of `localhost`. "Encryption … didn't work": use 587 with `'starttls'` or 465 with `'tls'`. "'mail'
-as transport … PHP-FPM or LiteSpeed": use `'smtp'`. Details in [sending mail](#sending-mail).
+or line in `mail.local.php`, or the reason. Until it is fixed, the admin sees only this page; signing in, pairing and
+the plugins' deliveries keep working.
+
+| The message says | What to do |
+|---|---|
+| "has an error in line …" | Usually a comma, a quote or a bracket is missing there or in the line before, or there are two commas in a row. If the password contains a `'` or a `\`, a `\` belongs in front of it. |
+| "contains something other than a fixed value in line …" | Only text in quotes and numbers are allowed, no PHP code of your own. Here too, a `'` or `\` in the password without a `\` in front of it can be the reason. |
+| "doesn't start with `<?php`" | `<?php` is missing at the very beginning, or something comes before it, even an empty line. |
+| "contains characters that aren't saved as UTF-8" | Save the file as UTF-8; in the editor often under "Save as", "Encoding". |
+| "contains a line break, a tab or another invisible control character" | Put the value on one line and type it in again. |
+| "is too long" | The message names the field, the line and the limits. |
+| "can't be read" | Set the permissions of the file to 640 and, if that isn't enough, to 644. |
+| "No connection to the mail server" | Check `host` and `port`. |
+| "can be reached but answers too slowly" | Check `port`. If it is right, try again later; if it stays that way, ask your provider. |
+| "refused the sign-in" | Check `username` (usually the whole address) and `password`, also the `\` in front of a `'` or `\`. |
+| "certificate is invalid" | Enter as `host` the name the certificate is issued for, usually your domain name instead of `localhost`. |
+| "Encryption to the mail server didn't work" | Use 587 with `'starttls'` or 465 with `'tls'`. |
+| "has 'mail' as transport" | It needs PHP-FPM or LiteSpeed, which your server doesn't use: take `'smtp'`. |
+
+Details in [sending mail](#sending-mail).
 
 **Mails don't arrive.** As admin, look at the top of the page: "Sending mail is failing" names the reason and the
 answer of the mail server. Under "Settings", tab "Server", "Send test mail" sends a mail to your own address. If the
 test mail doesn't arrive either, look in the spam folder. "refuses the return address (bounce_to)": enter the address
 of the mailbox you sign in with as `bounce_to`. If the mail fails with another answer of the mail server and `from` is
-not the address of the mailbox, enter the address of the mailbox as `from`, upload the file again and click "Check
+not the address of the mailbox, enter the address of the mailbox as `from`, save or upload the file again and click "Check
 again". With `'mail'` as method, only your host knows
 what happened to the mail; switch to `'smtp'`. If the test mail arrives but a member gets no code, the address of the
 account may be wrong (the admin can correct it on the member's card), or a [limit](#limits-for-mails) has been reached.
@@ -1089,3 +1143,44 @@ same computer, merge them under "Settings", tab "Devices & accounts".
 **A computer is listed twice among the devices.** Probably the file `tokenlore-id` got lost. As soon as both devices
 have three identical completed days, the tab "Devices & accounts" in the settings suggests "Merge?"
 ([section 4](#one-computer-stays-one-device)).
+
+---
+
+## 10. Estimated API costs
+
+The page "Costs" shows what your usage would have cost if you had paid Anthropic per token. The time filter at the top
+of the website sets the period, as on the other pages; for a single day you see the costs per hour. The bars under
+"Months" show the last twelve months, and a click on one sets the time filter to that month. The overview has a tile
+with the costs of the chosen period; a click on it opens the page. The team overview has the same tile with the costs of
+everyone together or of the chosen member.
+
+**"Period before"** has the same number of days and ends the day before your period starts. For November these are the
+30 days up to October 31, not the whole of October.
+
+**It is an estimate, not a bill.** The server multiplies your tokens by Anthropic's list prices in US dollars. With a
+Claude subscription you don't pay per token, so nobody charges you this amount.
+
+**What is included:** each model's own prices for input, output, writing to the cache and reading from it, the
+surcharges for fast mode, for processing only in the US and for large requests of Claude Haiku 5.5, the discount for
+batch requests, and web searches. If a price changes, each request keeps the price of its day. "How this is calculated"
+at the bottom of the page lists the prices used and the day they were last checked.
+
+**What is missing or can differ:**
+
+- **Negotiated discounts, and the prices of Amazon and Google.** The server doesn't know them and always uses
+  Anthropic's prices.
+- **Models that are not from Anthropic.** They are not counted. A small grey line under "By model" names them with
+  their tokens.
+- **Models without a price.** If your version doesn't know a Claude model, the page shows "Price unknown" with its tokens
+  and says that the total is incomplete. An update brings the price ([section 5](#5-updates)).
+- **The history from before tokenlore.** Its token kinds are not known, so it has no costs. The page names its period
+  and its tokens under "Months".
+- **Web searches.** Every call counts as one search, also one that failed. The tokens Claude Code needs for the
+  search itself are probably missing.
+
+**Who sees what:** everyone sees their own costs and can filter them by account and device. You as admin, and members
+with the [team overview](#team-overview-for-members), can also choose "Everyone together" or a single member under "Whose
+costs?".
+
+**Where do the prices come from?** They are part of the program. Your server never loads prices from the internet; new
+prices come only with a new version.

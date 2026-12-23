@@ -25,31 +25,34 @@ use Tokenlore\Util\Sql;
 // Arbeit für nach der Antwort (Http\Response::withAfter); nur bei einem passenden Konto verschickt sie den Code. Eine
 // erreichte Grenze (CodeQuota, Zweck reset), ein nicht eingerichteter Versand oder ein gesperrtes Konto: keine Mail,
 // dieselbe Antwort. redeem antwortet bei unbekannter Adresse wie bei falschem Code und rechnet in beiden Fällen den
-// Passwort-Hash, damit auch die Dauer gleich ist. check („Code prüfen“) dauert immer mindestens CHECK_SECONDS, damit
-// die Laufzeit nicht verrät, ob zu einer Adresse ein Code offen ist.
+// Passwort-Hash, damit auch die Dauer gleich ist. request und check („Code prüfen“) dauern immer mindestens MIN_SECONDS,
+// damit die Laufzeit nicht verrät, ob es zu einer Adresse ein Konto gibt oder ein Code offen ist.
 final class PasswordReset
 {
-    /** Mindestdauer von check; gemessen dauert es lokal rund 5 ms, mit und ohne offenen Code etwa 0,5 ms verschieden. */
-    public const CHECK_SECONDS = 0.1;
+    /**
+     * Mindestdauer von request und check; gemessen dauert check lokal rund 5 ms, mit und ohne offenen Code etwa 0,5 ms
+     * verschieden. request schreibt nur bei einem passenden Konto (Code, Platz in den Grenzen).
+     */
+    public const MIN_SECONDS = 0.1;
 
     private readonly Closure $clock;
-    private readonly MinDuration $checkFloor;
+    private readonly MinDuration $floor;
 
     /**
      * @param (callable(): int)|null $clock Unix-Sekunden (Standard: time())
-     * @param MinDuration|null $checkFloor Mindestdauer von check (Standard: CHECK_SECONDS mit echter Uhr; Tests ersetzen sie)
+     * @param MinDuration|null $floor Mindestdauer von request und check (Standard: MIN_SECONDS mit echter Uhr; Tests ersetzen sie)
      */
-    public function __construct(private readonly Database $db, private readonly Mailer $mailer, ?callable $clock = null, ?MinDuration $checkFloor = null)
+    public function __construct(private readonly Database $db, private readonly Mailer $mailer, ?callable $clock = null, ?MinDuration $floor = null)
     {
         $this->clock = $clock === null ? time(...) : Closure::fromCallable($clock);
-        $this->checkFloor = $checkFloor ?? new MinDuration(self::CHECK_SECONDS);
+        $this->floor = $floor ?? new MinDuration(self::MIN_SECONDS);
     }
 
     /**
      * Stellt einen Code für das Konto mit der Adresse $address aus, wenn es eines gibt, es nicht gesperrt ist, der Versand
      * eingerichtet ist und keine Grenze erreicht ist. Liefert die Arbeit nach der Antwort: Sie verschickt den Code (sonst
      * tut sie nichts) und liefert null oder bei gescheitertem Versand die Art des Fehlers; dann sind Code und Platz in
-     * den Grenzen verworfen (gescheiterte Versände zählen nicht).
+     * den Grenzen verworfen (gescheiterte Versände zählen nicht). Dauert für jede gültige Adresse mindestens MIN_SECONDS.
      *
      * @param ?string $server gespeicherte öffentliche Adresse des Servers für den Mailtext; null: die Mail nennt keine
      *                        (nie die Adresse aus der Anfrage: die bestimmt ohne Anmeldung jeder Fremde, M5)
@@ -59,6 +62,12 @@ final class PasswordReset
     public function request(string $address, string $lang, ?string $server): Closure
     {
         $address = Addresses::clean($address);
+        return $this->floor->run(fn(): Closure => $this->issue($address, $lang, $server));
+    }
+
+    /** @return Closure(): ?string die Arbeit nach der Antwort (request) */
+    private function issue(string $address, string $lang, ?string $server): Closure
+    {
         $nothing = static fn(): ?string => null;
         if (!$this->mailer->configured()) {
             return $nothing;
@@ -144,13 +153,13 @@ final class PasswordReset
      * „Code prüfen“: Stimmt $code für das Konto mit der Adresse $address? Verbraucht den Code nicht (das tut erst
      * redeem, das ihn noch einmal prüft); ein falscher zählt als Fehlversuch wie bei redeem. Unbekannte oder ungültige
      * Adresse, gesperrtes Konto, kein, abgelaufener oder falscher Code: AddressError WRONG_CODE, für alle gleich, und
-     * jeweils nach mindestens CHECK_SECONDS.
+     * jeweils nach mindestens MIN_SECONDS.
      */
     public function check(string $address, string $code): void
     {
         $address = trim($address);
         $now = ($this->clock)();
-        $ok = $this->checkFloor->run(fn(): bool => $this->db->tx(static function (PDO $pdo) use ($address, $code, $now): bool {
+        $ok = $this->floor->run(fn(): bool => $this->db->tx(static function (PDO $pdo) use ($address, $code, $now): bool {
             $user = Message::validAddress($address) ? self::account($pdo, $address) : null;
             return $user !== null && Codes::check($pdo, $user['id'], Codes::RESET, $code, $now);
         }));

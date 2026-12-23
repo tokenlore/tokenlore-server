@@ -12,8 +12,8 @@ final class MailError extends \RuntimeException
     /** Keine Verbindung: Server nicht erreichbar, falscher Port, keine Antwort in der Zeit. */
     public const CONNECT = 'connect';
     /**
-     * Der Mailserver antwortet, aber erst nach der Frist für die Begrüßung (bei 'starttls'); er ist erreichbar, nur zu
-     * langsam für die Zeitgrenze des Vorgangs. Ganz ohne Antwort bleibt es CONNECT. Ein anderer Dienst auf dem Port, der
+     * Der Mailserver antwortet, aber zu langsam: erst nach der Frist für die Begrüßung (bei 'starttls'), oder die
+     * Zeitgrenze des Vorgangs lief ab, nachdem schon etwas von ihm kam. Ganz ohne Antwort bleibt es CONNECT. Ein anderer Dienst auf dem Port, der
      * erst auf den TLS-Handschlag in Klartext antwortet (etwa ein Webserver), sieht genauso aus; die Texte nennen darum
      * auch den Port.
      */

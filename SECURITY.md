@@ -53,8 +53,15 @@ security log.
 
 The details for sending mail, including the password of the mailbox, are only in the file `mail.local.php` in the
 installation folder, which you create yourself. They never go into the database and never reach the browser; the
-website shows method, server, port, encryption, sender and return address, never username or password. The password is
-in plain text in this file, because sending needs it. As a PHP file it is run when fetched, not delivered as text, and
+website shows method, server, port, encryption, sender and return address, never username or password, and never asks for
+the password or writes the file. tokenlore only reads the file and never runs code from it; an error message names the
+field or the line, never a value.
+
+The password is in plain text in this file, because sending needs it. If the file belongs to the user PHP runs as,
+tokenlore restricts it to that user when reading it (permissions 600; stricter ones stay). If it belongs to another
+user, the permissions stay as you set them. Use a mailbox only for tokenlore, with a password used nowhere else.
+
+If someone fetches the file, the web server runs it as PHP and does not deliver it as text, and
 the `.htaccess` locks `mail.local.php` and copies such as `mail.local.php.bak` in addition; nginx needs a rule of
 its own ([guide](docs/betrieb.md#nginx)). The database holds only a check value of the last successfully checked details <!-- doku-ok: Ziel liegt im veröffentlichten Stand -->
 (PBKDF2-SHA256 with a random salt), so that a change shows, and the last failed send with its time, the kind of error
@@ -69,7 +76,7 @@ stores only its check value (SHA-256), never the link itself; it does not appear
 addition the server stores the invited address, the language of the mail, who created the invitation, expiry and, for
 an invitation that became invalid early, when and why. The link sits in the part of the address after `#` and reaches
 the server only in the body of a request, so that it does not end up in the web server's logs. A redeemed invitation is
-deleted at once; an expired or withdrawn one 7 days after it became invalid.
+deleted at once; an expired or withdrawn one 7 days after it became invalid, or as soon as the admin removes it.
 
 Codes sent by mail (for "Forgot your password?" and for confirming an address) have 8 characters and are stored only
 as HMAC-SHA256 with a random salt per code, together with purpose, account, expiry and number of wrong attempts. A code
@@ -82,7 +89,7 @@ password?" and codes for confirming an address each per account at most 1 a minu
 answers an unknown address the same way as a wrong code. So that the duration gives nothing away either, code mails go
 out after the answer. If PHP can finish the request before that (PHP-FPM or LiteSpeed), the request ends right away;
 otherwise the server sends the answer with `Content-Length` and `Connection: close`, stops an SMTP send after 4 seconds
-and lets the request end only 5 seconds after it started, so each such request keeps a PHP process busy for 5 seconds.
+and lets the request end only 5 seconds after that answer, so each such request keeps a PHP process busy for 5 seconds.
 These mails name your server's address only if it is stored as "Public address", never one taken from the request.
 The account keeps only the time of its last password reset.
 
@@ -91,13 +98,16 @@ The account keeps only the time of its last password reset.
 - **A member** sees their own numbers.
 - **The admin** sees all numbers of every account, as the account itself does, and the email address of every account.
 - **A member with the team overview** (switched on by the admin per member, off for every new account) sees the team
-  page: totals, models, days, times of day (tokens per hour of a single day) and leaderboards of all accounts, with user
-  names. The server answers these members (`/api/team/…`) only with the keys of that page and rejects every filter
-  except user and time range, so they get no device, account, project or tool names, no email addresses, no device
-  counts, no "last seen" and no role or block of others. They cannot manage anything: every endpoint under
-  `/api/admin/` answers them 403. The server reads the switch on every request, so turning it off takes effect with
-  the member's next request. Each switch is an admin action in the security log (`admin_team_view_on`,
-  `admin_team_view_off`, `admin_team_view_all_on`, `admin_team_view_all_off`).
+  page: totals, estimated API costs, models, days, times of day (tokens per hour of a single day) and leaderboards of
+  all accounts, with user names. On the page "Costs" they see the costs of all accounts together or of one member in
+  detail: per day, per hour of a single day, per model and token kind, the number of web searches, and the first day,
+  last day and token total of the history from before tokenlore. The server answers these members (`/api/team/…`) only
+  with the keys of these pages and rejects every filter except user and time range, so they get no device, account,
+  project or tool names (the number of web searches is the only figure about a tool), no email addresses, no device
+  counts, no "last seen" and no role or block of others. They cannot manage anything: every endpoint under `/api/admin/`
+  answers them 403. The server reads the switch on every request, so turning it off takes effect with the member's next
+  request. Each switch is an admin action in the security log (`admin_team_view_on`, `admin_team_view_off`,
+  `admin_team_view_all_on`, `admin_team_view_all_off`).
 
 ## What tokenlore deliberately does not do
 

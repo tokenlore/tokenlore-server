@@ -16,8 +16,8 @@ use Tokenlore\Team\Members;
 use Tokenlore\Team\Overview;
 
 // Team-Seite zum Lesen unter /api/team/: für den Admin und Mitglieder mit Schalter „Team-Übersicht“ an
-// (Middleware::requireTeamView, je Anfrage frisch). Liefert nur, was die Team-Seite zeigt (Team\Overview::forMembers) und
-// die Namen dazu; verwalten lässt sich hier nichts, das bleibt unter /api/admin/ (AdminHandlers).
+// (Middleware::requireTeamView, je Anfrage frisch). Liefert nur, was die Team-Seite zeigt (Team\Overview::forMembers), die
+// Kosten (Overview::costs) und die Namen dazu; verwalten lässt sich hier nichts, das bleibt unter /api/admin/ (AdminHandlers).
 final class TeamHandlers
 {
     private function __construct(private readonly Database $db, private readonly Closure $clock)
@@ -31,6 +31,7 @@ final class TeamHandlers
         $team = static fn(callable $handler): callable
             => Middleware::chain($handler, $mw->requireSession(), $mw->requireCsrf(), $mw->requireTeamView());
         $router->add('GET', '/api/team/stats', $team($h->stats(...)));
+        $router->add('GET', '/api/team/costs', $team($h->costs(...)));
         $router->add('GET', '/api/team/users', $team($h->users(...)));
     }
 
@@ -40,9 +41,26 @@ final class TeamHandlers
      */
     private function stats(Request $r): Response
     {
-        try {
+        return $this->answer(function () use ($r): array {
             Overview::checkMemberQuery($r->query);
-            return Response::json(200, Overview::forMembers((new Overview($this->db, $this->clock))->stats($r->query)));
+            return Overview::forMembers((new Overview($this->db, $this->clock))->stats($r->query));
+        });
+    }
+
+    /** Kosten eines Zeitraums: Parameter, 400 und 404 wie stats(). */
+    private function costs(Request $r): Response
+    {
+        return $this->answer(function () use ($r): array {
+            Overview::checkMemberQuery($r->query);
+            return (new Overview($this->db, $this->clock))->costs($r->query);
+        });
+    }
+
+    /** @param Closure(): array<string,mixed> $data */
+    private function answer(Closure $data): Response
+    {
+        try {
+            return Response::json(200, $data());
         } catch (ParamError $e) {
             return StatsHandlers::paramError($e);
         } catch (AuthError $e) {

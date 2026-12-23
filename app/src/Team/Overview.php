@@ -7,6 +7,7 @@ namespace Tokenlore\Team;
 use Closure;
 use Tokenlore\Auth\AuthError;
 use Tokenlore\Db\Database;
+use Tokenlore\Stats\Costs;
 use Tokenlore\Stats\ParamError;
 use Tokenlore\Stats\Stats;
 
@@ -14,10 +15,11 @@ use Tokenlore\Stats\Stats;
 // zusätzlich die Aufteilung je Konto (by_user). Der Admin bekommt sie ganz (GET /api/admin/team/stats, mit allen Filtern
 // wie GET /api/stats). Mitglieder mit Team-Übersicht (TeamView) bekommen über GET /api/team/stats nur, was die Team-Seite
 // zeigt (forMembers) und nur mit den Parametern der Seite (checkMemberQuery): keine Geräte-, Konto-, Projekt- oder
-// Werkzeugnamen, keine Mail-Adressen. Braucht die Team-Seite einen weiteren Schlüssel, gehört er hier in KEYS.
+// Werkzeugnamen, keine Mail-Adressen. Die Kosten (costs) sind für beide gleich und enthalten nichts davon, ausgenommen die
+// Zahl der Websuchen. Braucht die Team-Seite einen weiteren Schlüssel, gehört er hier in KEYS.
 final class Overview
 {
-    /** Parameter, die GET /api/team/stats annimmt; jeder andere ergibt 400 unknown_param. */
+    /** Parameter, die GET /api/team/stats und GET /api/team/costs annehmen; jeder andere ergibt 400 unknown_param. */
     public const MEMBER_PARAMS = ['user', 'range', 'from', 'to', 'tz'];
     /** Schlüssel der Antwort für Mitglieder, in dieser Reihenfolge; by_user nur bei user=all. */
     public const KEYS = ['range', 'requests', 'sessions', 'tokens', 'active_days', 'longest_session_sec', 'record_day', 'models',
@@ -48,25 +50,48 @@ final class Overview
      */
     public function stats(array $query): array
     {
-        $user = $query['user'] ?? null;
-        if ($user === 'all') {
-            $uids = $this->members->ids();
-        } elseif (is_string($user) && preg_match(self::ID_PATTERN, $user) === 1) {
-            if (!$this->members->exists((int) $user)) {
-                throw AuthError::of(AuthError::UNKNOWN_USER);
-            }
-            $uids = [(int) $user];
-        } else {
-            throw new ParamError('user', 'invalid_user_param');
-        }
-        unset($query['user']);
+        [$uids, $all] = $this->users($query);
         $stats = new Stats($this->db, $this->clock);
         $res = $stats->forUsers($uids, $query);
         // Bei allen Konten zusätzlich die Aufteilung je Konto (Bestenlisten der Team-Seite).
-        if ($user === 'all') {
+        if ($all) {
             $res['by_user'] = $stats->byUser($uids, $query);
         }
         return $res;
+    }
+
+    /**
+     * Kosten eines Zeitraums (Stats\Costs) für ein Konto oder alle, bei allen mit by_user; ohne die einzelnen Tage des
+     * Altbestands. Parameter und Fehler wie stats().
+     *
+     * @param array<array-key,mixed> $query
+     * @return array<string,mixed>
+     */
+    public function costs(array $query): array
+    {
+        [$uids, $all] = $this->users($query);
+        return (new Costs($this->db, $this->clock))->forUsers($uids, $query, $all);
+    }
+
+    /**
+     * Die Konten zu user=<id> oder user=all.
+     *
+     * @param array<array-key,mixed> $query
+     * @return array{0: list<int>, 1: bool} IDs und ob alle gemeint sind
+     */
+    private function users(array $query): array
+    {
+        $user = $query['user'] ?? null;
+        if ($user === 'all') {
+            return [$this->members->ids(), true];
+        }
+        if (!is_string($user) || preg_match(self::ID_PATTERN, $user) !== 1) {
+            throw new ParamError('user', 'invalid_user_param');
+        }
+        if (!$this->members->exists((int) $user)) {
+            throw AuthError::of(AuthError::UNKNOWN_USER);
+        }
+        return [[(int) $user], false];
     }
 
     /**

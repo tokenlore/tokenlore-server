@@ -10,7 +10,8 @@ use Tokenlore\Util\Sql;
 use Tokenlore\Util\Time;
 
 // Technik eines Nutzers für die Seite „Technik“: GET /api/stats/tech. Zwischenspeicher je Tag (gelesen,
-// geschrieben 1 h / 5 min, frisch), Fehlgriffe nach Grund und je Tag, Fehler und Limits als Liste.
+// geschrieben 1 h / 5 min, frisch), Fehlgriffe nach Grund und je Tag, Websuchen und abgerufene Webseiten je Tag, Fehler und
+// Limits als Liste.
 // Fehlerzeilen haben kein Modell; ein Modellfilter gilt für sie nicht.
 final class Tech
 {
@@ -48,12 +49,14 @@ final class Tech
         foreach (Sql::run($pdo, "select {$src->localDay} as d, {$src->n} as n,
                     {$src->col('input')} as fresh, {$src->col('cache_read')} as rd,
                     {$src->col('cache_1h')} as w1h, {$src->col('cache_5m')} as w5m,
-                    {$src->col('cache_create')} as wr, $miss as miss
+                    {$src->col('cache_create')} as wr, $miss as miss,
+                    {$src->col('searches')} as searches, {$src->col('fetches')} as fetches
                   from {$src->from} where $where group by d order by d", $args) as $row) {
             $perDay[] = [
                 'date' => (string) $row['d'], 'requests' => (int) $row['n'], 'fresh' => (int) $row['fresh'],
                 'read' => (int) $row['rd'], 'write' => (int) $row['wr'], 'write_1h' => (int) $row['w1h'],
                 'write_5m' => (int) $row['w5m'], 'misses' => (int) $row['miss'],
+                'searches' => (int) $row['searches'], 'fetches' => (int) $row['fetches'],
             ];
         }
 

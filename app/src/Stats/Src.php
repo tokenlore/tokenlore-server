@@ -27,6 +27,8 @@ final class Src
     /** Erste und letzte Anfrage (Aggregat, Millisekunden). */
     public readonly string $first;
     public readonly string $last;
+    /** Preisklasse je Zeile (Prices::classSql). */
+    public readonly string $class;
 
     private function __construct(public readonly bool $sum)
     {
@@ -38,6 +40,7 @@ final class Src
         $this->ms = $sum ? '(r.q * 900000)' : 'r.ts';
         $this->first = $sum ? 'min(r.first_ts)' : 'min(r.ts)';
         $this->last = $sum ? 'max(r.last_ts)' : 'max(r.ts)';
+        $this->class = $sum ? 'r.price_class' : Prices::load()->classSql();
     }
 
     public static function raw(): self
@@ -72,9 +75,28 @@ final class Src
         }
     }
 
-    /** Summe einer Spalte der Einzelanfragen (input, output, cache_create, cache_read, cache_1h, cache_5m, thinking), 0 ohne Zeilen. */
+    /**
+     * Kennzahlen, die je Anfrage aus mehreren Werten entstehen (Alias r = requests), auch für Summaries::recompute:
+     * searches und fetches sind Aufrufe der Werkzeuge WebSearch und WebFetch plus die in usage gemeldeten des Servers;
+     * cache_1h_over ist, was cache_1h über cache_create hinaus hat (nur bei widersprüchlichen Angaben, sonst 0).
+     */
+    public const PER_REQUEST = [
+        'searches' => "(coalesce(r.web_search, 0) + coalesce((select t.count from request_tools t where t.message_id = r.message_id"
+            . " and t.request_id = r.request_id and t.tool = 'WebSearch' and t.user_id = r.user_id), 0))",
+        'fetches' => "(coalesce(r.web_fetch, 0) + coalesce((select t.count from request_tools t where t.message_id = r.message_id"
+            . " and t.request_id = r.request_id and t.tool = 'WebFetch' and t.user_id = r.user_id), 0))",
+        'cache_1h_over' => 'max(coalesce(r.cache_1h, 0) - coalesce(r.cache_create, 0), 0)',
+    ];
+
+    /**
+     * Summe einer Spalte der Einzelanfragen (input, output, cache_create, cache_read, cache_1h, cache_5m, thinking) oder
+     * einer Kennzahl aus PER_REQUEST, 0 ohne Zeilen.
+     */
     public function col(string $c): string
     {
+        if (isset(self::PER_REQUEST[$c])) {
+            return 'coalesce(sum(' . ($this->sum ? "r.$c" : self::PER_REQUEST[$c]) . '), 0)';
+        }
         $map = ['input' => 'i', 'output' => 'o', 'cache_create' => 'cc', 'cache_read' => 'cr', 'cache_1h' => 'c1h', 'cache_5m' => 'c5m', 'thinking' => 'th'];
         return $this->sum ? "coalesce(sum(r.{$map[$c]}), 0)" : "coalesce(sum(r.$c), 0)";
     }

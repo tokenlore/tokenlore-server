@@ -2,6 +2,30 @@
 
 What changes for you as an operator, per version. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [Semantic Versioning](https://semver.org/). How to install an update: [docs/betrieb.md](docs/betrieb.md#5-updates). Entries up to 0.6.1 are in German. <!-- doku-ok: Ziel liegt im veröffentlichten Stand -->
 
+## 0.11.0 – 2026-12-23
+
+### Added
+
+- Under "Members", an invitation that expired, was withdrawn or whose address is already in use has the button "Remove". It takes the invitation off the list at once; without it, the invitation still disappears after 7 days.
+- **Estimated API costs.** The new page "Costs" shows what your usage would have cost at Anthropic's list prices, for the period in the time filter at the top: per day (per hour for a single day), by model and by token kind, with fast mode, large requests and web searches included. Each request counts with the price of its day. Bars compare the last twelve months. The overview and the team overview have a tile with the costs of the chosen period. It is an estimate; with a subscription you don't pay per token. Details: [docs/betrieb.md](docs/betrieb.md#10-estimated-api-costs). <!-- doku-ok: Ziel liegt im veröffentlichten Stand -->
+- **Team costs.** You as admin, and members with the team overview, see the costs of everyone together or of a single member in the team overview and can choose the same on the page "Costs". These members then also see the others' estimated costs, also per hour of a single day, the number of their web searches, and the period and tokens of their history from before tokenlore. The notice in each member's account and the page "Privacy" say so; tell your members before you update.
+- **New prices come with an update.** The prices are part of the program, your server never loads them from the internet. A new Claude model shows "Price unknown" until you install a version that knows its price; the days before are then calculated too.
+- "Technical" has the section "On the web": how often Claude searched and how many pages it fetched, per day. What it searched for and which addresses it fetched never reach the server.
+
+### Changed
+
+- After this update the server recalculates its totals by itself. Until that is done, all numbers are correct, but pages may load more slowly.
+- On your phone, the values in "Tokens per day", in the model mix and in the iceberg stay visible after a tap until you tap somewhere else. A day without requests no longer says "Legacy data" there.
+- "See all time" on a page without requests in the chosen period keeps the chosen member, account and device.
+- Opening the sign-in page while you are already signed in no longer flashes the sign-in page before the overview appears. If your server answers slowly, the page stays empty for up to 4 seconds.
+- **A mistake in `mail.local.php` no longer stops the website.** Two commas in a row, for example, used to make the website fail for everyone signed in. The page "Set up sending mail" names the line instead. For this, tokenlore only reads the file and doesn't run it: PHP code of your own in it, such as `getenv(…)`, no longer works; enter fixed values as in the template.
+- The page says so when the file isn't saved as UTF-8, or when a value is too long or contains a line break or tab.
+- If your password contains a `'` or a `\`, put a `\` in front of it. The page and its messages say so.
+- If `mail.local.php` is readable for other users of the server, tokenlore restricts it to its owner (permissions 600) where it can.
+- The page "Set up sending mail" says that you can create the file directly in your host's file manager, and advises a mailbox only for tokenlore with a password used nowhere else.
+- On hosting without PHP-FPM or LiteSpeed, "Forgot your password?" answers right away instead of after 5 seconds, and the answer to "Change address" is complete even if your host compresses it.
+- A mail server that answers very slowly no longer keeps a check or a mail going beyond the time limit; the message then says that the server can be reached but answers too slowly.
+
 ## 0.10.0 – 2026-12-11
 
 ### Added

@@ -89,7 +89,6 @@ use Tokenlore\Http\AfterResponse;
 use Tokenlore\Http\Kernel;
 use Tokenlore\Http\Request;
 
-$start = (float) ($_SERVER['REQUEST_TIME_FLOAT'] ?? microtime(true));
 $request = Request::fromGlobals();
 $kernel = new Kernel(require __DIR__ . '/app/routes.php');
-AfterResponse::forRuntime()->emit($kernel->handle($request), $request->method !== 'HEAD', $start);
+AfterResponse::forRuntime()->emit($kernel->handle($request), $request->method !== 'HEAD');

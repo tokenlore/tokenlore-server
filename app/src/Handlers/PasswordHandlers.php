@@ -20,11 +20,11 @@ use Tokenlore\Http\SessionCookie;
 use Tokenlore\Mail\MailText;
 
 // „Passwort vergessen?“ auf der Anmeldeseite, ohne Anmeldung (Email\PasswordReset):
-//   POST /api/password/forgot  {"email", "lang"}                     → 204, immer, egal ob es die Adresse gibt
+//   POST /api/password/forgot  {"email", "lang"}                     → 200 {"ok":true}, immer, egal ob es die Adresse gibt
 //   POST /api/password/check   {"email", "code"}                     → 204, wenn der Code stimmt; verbraucht ihn nicht
 //   POST /api/password/reset   {"email", "code", "password", "lang"} → 204 mit Sitzungs-Cookie (angemeldet)
 // forgot verschickt den Code erst nach der Antwort (Http\AfterResponse) und hängt auch ohne Mail eine (leere) Arbeit
-// an, damit jede Antwort gleich lange dauert. check (Schritt „Code prüfen“ vor dem Feld fürs neue Passwort) antwortet
+// an, damit jede Antwort gleich lange dauert; darum antwortet es mit Inhalt statt 204 (Response::withAfter). check (Schritt „Code prüfen“ vor dem Feld fürs neue Passwort) antwortet
 // wie reset mit 400 email_code_wrong; ein falscher Code zählt auch dort als Fehlversuch. reset: 400 password_too_short (path password), 400 email_code_wrong
 // (path code) für unbekannte Adresse und falschen oder abgelaufenen Code gleich, ohne Zahl der Versuche.
 // Alle drei Routen teilen eine eigene Grenze je IP (limitIp('forgot'), Rate wie die Anmeldung). Kein CSRF-Token: es gibt
@@ -84,7 +84,7 @@ final class PasswordHandlers
         // Für jede Adresse gleich, ohne Konto: das Protokoll soll nicht verraten, wem ein Code ging.
         $this->audit->request($r, 'password_code_requested', null);
         $audit = $this->audit;
-        return Response::empty()->withAfter(static function () use ($send, $audit, $r): void {
+        return Response::json(200, ['ok' => true])->withAfter(static function () use ($send, $audit, $r): void {
             $kind = $send();
             if ($kind !== null) {
                 $audit->request($r, 'password_code_failed', null, ['kind' => $kind]);

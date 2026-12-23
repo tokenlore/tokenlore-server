@@ -23,7 +23,8 @@ use Tokenlore\Util\Sql;
 // Ungültig wird eine Einladung durch Einlösen (Eintrag sofort gelöscht), Ablauf, Zurückziehen, „Erneut senden“ (dieselbe
 // Zeile mit neuem Token) oder dadurch, dass die Adresse inzwischen an einem Konto hängt (TAKEN; festgestellt beim
 // Prüfen, Einlösen, Erneut senden und in der Liste). Ungültig gewordene stehen KEEP_ENDED Sekunden in der Liste des
-// Admins, danach löscht purge() sie beim nächsten Aufruf von Liste, Anlegen, Prüfen oder Einlösen, ohne Cron.
+// Admins, danach löscht purge() sie beim nächsten Aufruf von Liste, Anlegen, Prüfen oder Einlösen, ohne Cron; „Entfernen“
+// (remove) löscht sie sofort.
 //
 // Je Adresse (ohne Groß/Klein) gibt es höchstens eine Einladung: eine offene lehnt invite ab (LinkError INVITE_OPEN mit
 // ihrer ID, die Seite weist auf „Erneut senden“ hin), eine ungültig gewordene ersetzt sie.
@@ -164,6 +165,31 @@ final class Links
             $exists = $pdo->prepare('select 1 from account_links where id = ?');
             $exists->execute([$id]);
             throw new LinkError($exists->fetchColumn() === false ? LinkError::UNKNOWN : LinkError::NOT_OPEN);
+        });
+    }
+
+    /**
+     * „Entfernen“: löscht die ungültig gewordene Einladung $id sofort. false, wenn es sie schon nicht mehr gibt (in einem
+     * anderen Tab entfernt, aufgeräumt oder ersetzt): Das Ziel ist dann erreicht, kein Fehler. Fehler: LinkError
+     * STILL_OPEN, wenn sie gilt, etwa weil sie inzwischen erneut verschickt wurde.
+     */
+    public function remove(int $id): bool
+    {
+        $now = ($this->clock)();
+        return $this->db->tx(static function (PDO $pdo) use ($id, $now): bool {
+            $st = $pdo->prepare('delete from account_links where id = :id and (ended_at is not null or expires_at <= :now)');
+            $st->bindValue(':id', $id, PDO::PARAM_INT);
+            $st->bindValue(':now', $now, PDO::PARAM_INT);
+            $st->execute();
+            if ($st->rowCount() > 0) {
+                return true;
+            }
+            $exists = $pdo->prepare('select 1 from account_links where id = ?');
+            $exists->execute([$id]);
+            if ($exists->fetchColumn() !== false) {
+                throw new LinkError(LinkError::STILL_OPEN);
+            }
+            return false;
         });
     }
 

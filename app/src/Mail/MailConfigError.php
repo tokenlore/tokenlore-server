@@ -5,21 +5,23 @@ declare(strict_types=1);
 namespace Tokenlore\Mail;
 
 // Die Datei mail.local.php fehlt oder taugt nicht. Die Meldung nennt nur den Grund, das Feld oder die Zeile, nie
-// einen Wert aus der Datei: Die Einrichtungsseite zeigt sie ohne Anmeldung, und die Meldung eines Syntaxfehlers von
-// PHP enthält oft ein Stück des Inhalts (etwa das Passwort).
+// einen Wert aus der Datei (etwa das Passwort): Sie steht in Antworten der API.
 final class MailConfigError extends \RuntimeException
 {
     /** Die Datei gibt es nicht. */
     public const MISSING = 'missing';
     /** Die Datei lässt sich nicht lesen (Rechte). */
     public const UNREADABLE = 'unreadable';
-    /** PHP-Syntaxfehler; lineNumber nennt die Zeile. */
+    /** Schreibfehler (Komma, Anführungszeichen, Klammer); lineNumber nennt die Zeile. */
     public const SYNTAX = 'syntax';
-    /** Die Datei gibt beim Einlesen etwas aus, meist weil `<?php` am Anfang fehlt. */
+    /** Die Datei beginnt nicht mit `<?php`; der Webserver gäbe den Text davor (oder alles) aus. */
     public const OUTPUT = 'output';
-    /** Die Datei liefert kein Array (`return [ … ];` fehlt). */
+    /** Die Datei liefert keine Liste (`return [ … ];` fehlt). */
     public const NOT_ARRAY = 'not_array';
-    /** Ein Fehler beim Ausführen der Datei (kein Syntaxfehler); lineNumber nennt die Zeile, wenn sie bekannt ist. */
+    /**
+     * Etwas anderes als ein fester Wert: eigener PHP-Code, eine Variable in "…", Text ohne Anführungszeichen;
+     * lineNumber nennt die Zeile. Ohne Zeile: Die Datei ist viel zu groß.
+     */
     public const BROKEN = 'broken';
     /** Ein Feld ist unbekannt (Tippfehler im Namen); field nennt es. */
     public const UNKNOWN_FIELD = 'unknown_field';
@@ -27,6 +29,12 @@ final class MailConfigError extends \RuntimeException
     public const MISSING_FIELD = 'missing_field';
     /** Ein Feld hat einen ungültigen Wert; field nennt es. */
     public const INVALID_FIELD = 'invalid_field';
+    /** Ein Wert ist nicht als UTF-8 gespeichert; field und lineNumber nennen ihn (bei UTF-16 die ganze Datei: ohne field). */
+    public const ENCODING = 'encoding';
+    /** Ein Wert enthält einen Zeilenumbruch, Tabulator oder ein anderes Steuerzeichen; field und lineNumber nennen ihn. */
+    public const CONTROL_CHAR = 'control_char';
+    /** Ein Wert ist zu lang; field und lineNumber nennen ihn. */
+    public const TOO_LONG = 'too_long';
     /**
      * transport 'mail', aber PHP kann die Anfrage nicht vor dem Versand abschließen (weder PHP-FPM noch LiteSpeed,
      * Http\AfterResponse::finisher); field ist 'transport'. mail() hat keine Zeitgrenze: Ohne Abschluss vorab verriete

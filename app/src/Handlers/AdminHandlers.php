@@ -121,6 +121,7 @@ final class AdminHandlers
         $router->add('GET', '/api/admin/links', $admin($h->listLinks(...)));
         $router->add('POST', '/api/admin/links/{id}/renew', $admin($h->resendInvite(...), ...$empty));
         $router->add('POST', '/api/admin/links/{id}/revoke', $admin($h->revokeLink(...), ...$empty));
+        $router->add('POST', '/api/admin/links/{id}/remove', $admin($h->removeLink(...), ...$empty));
         $router->add('POST', '/api/admin/users/{id}/disable', $admin($h->disable(...), ...$empty));
         $router->add('POST', '/api/admin/users/{id}/enable', $admin($h->enable(...), ...$empty));
         $router->add('PUT', '/api/admin/users/{id}/team-view', $admin($h->setTeamView(...), ...$json));
@@ -215,6 +216,27 @@ final class AdminHandlers
             return self::linkError($e);
         }
         $this->audited($r, 'admin_link_revoked', null, ['link' => $id]);
+        return Response::empty();
+    }
+
+    /**
+     * „Entfernen“ für eine beendete Einladung: 204, auch wenn es sie schon nicht mehr gibt (dann ohne Eintrag im
+     * Protokoll); 409 link_still_open, wenn sie gilt.
+     */
+    private function removeLink(Request $r, array $p): Response
+    {
+        $id = self::id($p);
+        if ($id === null) {
+            return self::linkError(new LinkError(LinkError::UNKNOWN));
+        }
+        try {
+            $removed = $this->links->remove($id);
+        } catch (LinkError $e) {
+            return self::linkError($e);
+        }
+        if ($removed) {
+            $this->audited($r, 'admin_link_removed', null, ['link' => $id]);
+        }
         return Response::empty();
     }
 
@@ -518,7 +540,7 @@ final class AdminHandlers
     {
         return match ($e->reason) {
             LinkError::UNKNOWN => $e->response(404),
-            LinkError::NOT_OPEN, LinkError::INVITE_OPEN => $e->response(409),
+            LinkError::NOT_OPEN, LinkError::STILL_OPEN, LinkError::INVITE_OPEN => $e->response(409),
             default => throw $e,
         };
     }

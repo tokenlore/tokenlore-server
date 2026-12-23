@@ -48,6 +48,7 @@ final class ErrorCode
         'link_gone' => 'This link is no longer valid. Ask the admin for a new one.',
         'link_not_found' => 'Link not found',
         'link_not_open' => 'The link is no longer valid',
+        'link_still_open' => 'The invitation is open and cannot be removed',
         'invite_open' => 'There is already an open invitation for this address; send it again instead',
         'invite_email_taken' => 'This address already belongs to an account',
         'admin_protected' => 'The admin cannot be disabled',

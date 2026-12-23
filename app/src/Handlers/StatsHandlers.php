@@ -11,6 +11,7 @@ use Tokenlore\Http\ErrorCode;
 use Tokenlore\Http\Request;
 use Tokenlore\Http\Response;
 use Tokenlore\Http\Router;
+use Tokenlore\Stats\Costs;
 use Tokenlore\Stats\Lists;
 use Tokenlore\Stats\ParamError;
 use Tokenlore\Stats\Sessions;
@@ -18,7 +19,7 @@ use Tokenlore\Stats\Stats;
 use Tokenlore\Stats\Tech;
 
 // Routen der Statistik (wie stats_handlers.go): GET /api/stats, /api/models, /api/accounts,
-// /api/stats/sessions, /api/stats/sessions/{id} und /api/stats/tech.
+// /api/stats/sessions, /api/stats/sessions/{id}, /api/stats/tech und /api/stats/costs.
 // Alle mit Sitzung; die Gleichzeitigkeitsgrenze des Go-Servers (limitStats) entfällt laut Design.
 final class StatsHandlers
 {
@@ -37,6 +38,7 @@ final class StatsHandlers
         $router->add('GET', '/api/stats/sessions', $sess($h->sessions(...)));
         $router->add('GET', '/api/stats/sessions/{id}', $sess($h->session(...)));
         $router->add('GET', '/api/stats/tech', $sess($h->tech(...)));
+        $router->add('GET', '/api/stats/costs', $sess($h->costs(...)));
     }
 
     /** 400 mit Parametername, ohne Eingabewert. */
@@ -49,6 +51,15 @@ final class StatsHandlers
     {
         try {
             return Response::json(200, (new Stats($this->db, $this->clock))->forUser((int) $r->attr('uid'), $r->query));
+        } catch (ParamError $e) {
+            return self::paramError($e);
+        }
+    }
+
+    private function costs(Request $r): Response
+    {
+        try {
+            return Response::json(200, (new Costs($this->db, $this->clock))->forUsers([(int) $r->attr('uid')], $r->query, legacyDays: true));
         } catch (ParamError $e) {
             return self::paramError($e);
         }

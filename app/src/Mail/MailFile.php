@@ -10,10 +10,8 @@ use Tokenlore\Http\AfterResponse;
 // Liest die Mail-Einstellungen aus <install>/mail.local.php (neben config.local.php, wie dort ein PHP-Array). Der
 // Betreiber legt die Datei per FTP oder Dateimanager an; die Webseite speichert nichts davon. Eine eigene Datei statt
 // eines Eintrags in config.local.php: config.local.php liest jede Anfrage, ein Tippfehler in den Mail-Angaben soll
-// aber nie Anmelden, Koppeln oder Lieferungen lahmlegen. Deshalb liest nur, wer Mail braucht, und jeder Fehler in der
-// Datei (auch ein PHP-Syntaxfehler) wird zu einem MailConfigError mit Feld oder Zeile.
-//
-// Grenze: Eine Datei, die exit() aufruft oder endlos läuft, fängt das nicht ab.
+// aber nie Anmelden, Koppeln oder Lieferungen lahmlegen. Deshalb liest nur, wer Mail braucht, und die Datei wird
+// gelesen, nie ausgeführt (MailFileReader): Jeder Fehler darin wird zu einem MailConfigError mit Feld oder Zeile.
 final class MailFile
 {
     public const NAME = 'mail.local.php';
@@ -22,6 +20,10 @@ final class MailFile
     public const FIELDS = ['transport', 'host', 'port', 'encryption', 'username', 'password', 'from', 'bounce_to'];
     private const SMTP_FIELDS = ['host', 'port', 'encryption', 'username', 'password'];
     private const MAX_FIELD = 320;
+    private const MAX_HOST = 253;
+    private const MAX_ADDRESS = 254;
+    /** Weit über jeder Vorlage; hält Speicher und Zeit klein, wenn etwas anderes unter dem Namen liegt. */
+    private const MAX_BYTES = 262144;
 
     private function __construct()
     {
@@ -41,7 +43,7 @@ final class MailFile
      */
     public static function load(Paths $paths, ?callable $canFinishEarly = null): MailConfig
     {
-        $config = self::parse(self::read(self::path($paths)));
+        $config = self::parse(new MailFileReader(self::read(self::path($paths))));
         if ($config->transport === MailConfig::PHP_MAIL && !($canFinishEarly === null ? AfterResponse::canFinishEarly() : $canFinishEarly())) {
             throw new MailConfigError(MailConfigError::MAIL_NEEDS_FPM, 'transport');
         }
@@ -106,8 +108,8 @@ final class MailFile
         return $out . "];\n";
     }
 
-    /** Führt die Datei aus und gibt ihren Rückgabewert; jeder Fehler wird zu einem MailConfigError. */
-    private static function read(string $file): mixed
+    /** Inhalt der Datei; schränkt vorher ihre Rechte ein, wo das geht. */
+    private static function read(string $file): string
     {
         if (!is_file($file)) {
             throw new MailConfigError(MailConfigError::MISSING);
@@ -115,36 +117,50 @@ final class MailFile
         if (!is_readable($file)) {
             throw new MailConfigError(MailConfigError::UNREADABLE);
         }
-        // Ohne das läse PHP mit OPcache nach einer Änderung per FTP noch die alte Fassung („Erneut prüfen“ sähe sie nicht).
-        if (function_exists('opcache_invalidate')) {
-            try {
-                @opcache_invalidate($file, true);
-            } catch (\Throwable) {
-                // opcache.restrict_api kann das verbieten; dann gilt die Wartezeit von OPcache.
-            }
+        self::restrictToOwner($file);
+        $source = @file_get_contents($file, false, null, 0, self::MAX_BYTES + 1);
+        if ($source === false) {
+            throw new MailConfigError(MailConfigError::UNREADABLE);
         }
-        ob_start();
-        try {
-            // Eigener Gültigkeitsbereich: die Datei sieht keine Variablen von hier.
-            $value = (static fn(string $f): mixed => require $f)($file);
-        } catch (\ParseError $e) {
-            // Nie $e->getMessage(): sie zitiert oft ein Stück der Datei.
-            throw new MailConfigError(MailConfigError::SYNTAX, null, $e->getLine());
-        } catch (\Throwable $e) {
-            throw new MailConfigError(MailConfigError::BROKEN, null, self::samePath($e->getFile(), $file) ? $e->getLine() : null);
-        } finally {
-            // Die Ausgabe (etwa der ganze Inhalt, wenn <?php fehlt) erreicht nie den Browser.
-            $output = (string) ob_get_clean();
+        if (strlen($source) > self::MAX_BYTES) {
+            throw new MailConfigError(MailConfigError::BROKEN);
         }
-        if ($output !== '') {
-            throw new MailConfigError(MailConfigError::OUTPUT);
+        return $source;
+    }
+
+    /**
+     * Nimmt anderen Benutzern des Servers den Zugriff (0600), denn das Postfach-Passwort steht im Klartext in der Datei;
+     * engere Rechte (0400) bleiben. Nur, wenn die Datei dem Benutzer gehört, unter dem PHP läuft: Sonst braucht PHP die
+     * Rechte für andere selbst (als root ginge das Ändern trotzdem und sperrte den Webserver aus). Anders als bei der
+     * Datenbank (Db\Database::tightenExisting) bleibt ein Fehlschlag ohne Eintrag im Fehlerprotokoll, weil jede Anfrage
+     * mit Sitzung hier vorbeikommt.
+     *
+     * @param int|null $user Ersatz für den Benutzer von PHP (Tests)
+     * @param (callable(string, int): bool)|null $chmod Ersatz für chmod (Tests)
+     */
+    public static function restrictToOwner(string $file, ?int $user = null, ?callable $chmod = null): void
+    {
+        if (PHP_OS_FAMILY === 'Windows') {
+            return;
         }
-        return $value;
+        clearstatcache(true, $file);
+        $perms = @fileperms($file);
+        if ($perms === false || ($perms & 0177) === 0) {
+            return;
+        }
+        // Ohne die Erweiterung posix ist der Benutzer unbekannt; dann entscheidet chmod, das nur der Besitzer darf.
+        $user ??= function_exists('posix_geteuid') ? posix_geteuid() : null;
+        if ($user !== null && @fileowner($file) !== $user) {
+            return;
+        }
+        $chmod === null ? @chmod($file, 0600) : $chmod($file, 0600);
+        clearstatcache(true, $file);
     }
 
     /** Prüft die Felder; die Reihenfolge der Meldungen folgt der Vorlage, damit der Betreiber oben anfängt. */
-    private static function parse(mixed $value): MailConfig
+    private static function parse(MailFileReader $reader): MailConfig
     {
+        $value = $reader->read();
         if (!is_array($value)) {
             throw new MailConfigError(MailConfigError::NOT_ARRAY);
         }
@@ -155,36 +171,39 @@ final class MailFile
                 throw new MailConfigError(MailConfigError::UNKNOWN_FIELD, $name);
             }
         }
-        $transport = self::text($value, 'transport');
+        $transport = self::text($value, 'transport', $reader);
         if ($transport !== MailConfig::SMTP && $transport !== MailConfig::PHP_MAIL) {
             throw new MailConfigError(MailConfigError::INVALID_FIELD, 'transport');
         }
         if ($transport === MailConfig::PHP_MAIL) {
-            return new MailConfig($transport, self::address($value, 'from'), self::address($value, 'bounce_to'));
+            return new MailConfig($transport, self::address($value, 'from', $reader), self::address($value, 'bounce_to', $reader));
         }
         foreach (self::SMTP_FIELDS as $field) {
             if (!array_key_exists($field, $value) || $value[$field] === '' || $value[$field] === null) {
                 throw new MailConfigError(MailConfigError::MISSING_FIELD, $field);
             }
         }
-        $host = self::text($value, 'host');
+        $host = self::text($value, 'host', $reader, max: self::MAX_HOST);
         if (!self::validHost($host)) {
             throw new MailConfigError(MailConfigError::INVALID_FIELD, 'host');
         }
         $port = $value['port'];
+        if (is_string($port)) {
+            self::checkText($port, 'port', $reader);
+        }
         if (is_string($port) && preg_match('/^[0-9]{1,5}\z/', $port) === 1) {
             $port = (int) $port;
         }
         if (!is_int($port) || $port < 1 || $port > 65535) {
             throw new MailConfigError(MailConfigError::INVALID_FIELD, 'port');
         }
-        $encryption = self::text($value, 'encryption');
+        $encryption = self::text($value, 'encryption', $reader);
         if ($encryption !== MailConfig::STARTTLS && $encryption !== MailConfig::TLS) {
             throw new MailConfigError(MailConfigError::INVALID_FIELD, 'encryption');
         }
-        $username = self::text($value, 'username', false);
-        $password = self::text($value, 'password', false);
-        return new MailConfig($transport, self::address($value, 'from'), self::address($value, 'bounce_to'), $host, $port, $encryption, $username, $password);
+        $username = self::text($value, 'username', $reader, false);
+        $password = self::text($value, 'password', $reader, false);
+        return new MailConfig($transport, self::address($value, 'from', $reader), self::address($value, 'bounce_to', $reader), $host, $port, $encryption, $username, $password);
     }
 
     /**
@@ -193,7 +212,7 @@ final class MailFile
      *
      * @param array<mixed> $value
      */
-    private static function text(array $value, string $field, bool $trim = true): string
+    private static function text(array $value, string $field, MailFileReader $reader, bool $trim = true, int $max = self::MAX_FIELD): string
     {
         if (!array_key_exists($field, $value) || $value[$field] === null || $value[$field] === '') {
             throw new MailConfigError(MailConfigError::MISSING_FIELD, $field);
@@ -206,10 +225,22 @@ final class MailFile
         if ($text === '') {
             throw new MailConfigError(MailConfigError::MISSING_FIELD, $field);
         }
-        if (strlen($text) > self::MAX_FIELD || !mb_check_encoding($text, 'UTF-8') || preg_match('/[\p{Cc}]/u', $text) === 1) {
-            throw new MailConfigError(MailConfigError::INVALID_FIELD, $field);
-        }
+        self::checkText($text, $field, $reader, $max);
         return $text;
+    }
+
+    /** Als UTF-8 gespeichert, ohne Steuerzeichen, nicht zu lang; sonst ein Grund, der genau das nennt. */
+    private static function checkText(string $text, string $field, MailFileReader $reader, int $max = self::MAX_FIELD): void
+    {
+        $reason = match (true) {
+            !mb_check_encoding($text, 'UTF-8') => MailConfigError::ENCODING,
+            preg_match('/\p{Cc}/u', $text) === 1 => MailConfigError::CONTROL_CHAR,
+            strlen($text) > $max => MailConfigError::TOO_LONG,
+            default => null,
+        };
+        if ($reason !== null) {
+            throw new MailConfigError($reason, $field, $reader->lineOf($field));
+        }
     }
 
     /**
@@ -217,9 +248,9 @@ final class MailFile
      *
      * @param array<mixed> $value
      */
-    private static function address(array $value, string $field): string
+    private static function address(array $value, string $field, MailFileReader $reader): string
     {
-        $address = self::text($value, $field);
+        $address = self::text($value, $field, $reader, max: self::MAX_ADDRESS);
         if (!Message::validAddress($address)) {
             throw new MailConfigError(MailConfigError::INVALID_FIELD, $field);
         }
@@ -233,13 +264,6 @@ final class MailFile
         if (filter_var($bare, FILTER_VALIDATE_IP) !== false) {
             return true;
         }
-        return strlen($host) <= 253
-            && preg_match('/^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\.?\z/', $host) === 1;
-    }
-
-    private static function samePath(string $a, string $b): bool
-    {
-        $real = static fn(string $p): string => realpath($p) ?: $p;
-        return $real($a) === $real($b);
+        return preg_match('/^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\.?\z/', $host) === 1;
     }
 }

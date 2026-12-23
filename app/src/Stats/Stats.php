@@ -99,10 +99,7 @@ final class Stats
             $headline['top_model'] = $top['model'];
             $headline['top_share'] = $total > 0 ? $top['tokens'] / (float) $total : 0.0;
         }
-        // Ende: jetzt, bei einem eigenen Zeitraum in der Vergangenheit die letzte Sekunde seines letzten Tags.
-        $end = $f['to'] === null ? $now : min($now, (int) $f['to'] - 1);
-        $range = ['key' => $key, 'from' => $f['from'] === null ? null : Time::isoSec($f['from']), 'to' => Time::isoSec($end)];
-        return ['range' => $range] + $res + ['headline' => $headline];
+        return ['range' => self::rangeOut($key, $f, $now)] + $res + ['headline' => $headline];
     }
 
     /**
@@ -227,6 +224,19 @@ final class Stats
     }
 
     /**
+     * Zeitraum für die Antwort (range). Ende: jetzt, bei einem eigenen Zeitraum in der Vergangenheit die letzte Sekunde
+     * seines letzten Tags.
+     *
+     * @param array<string,mixed> $f Filter aus parseQuery
+     * @return array{key: string, from: ?string, to: string}
+     */
+    public static function rangeOut(string $key, array $f, int $now): array
+    {
+        $end = $f['to'] === null ? $now : min($now, (int) $f['to'] - 1);
+        return ['key' => $key, 'from' => $f['from'] === null ? null : Time::isoSec($f['from']), 'to' => Time::isoSec($end)];
+    }
+
+    /**
      * Eigener Zeitraum: from und to sind Tage (JJJJ-MM-TT) in der Zeitzone, beide inklusive. Ergibt from als lokale
      * Mitternacht des ersten Tags und to als lokale Mitternacht nach dem letzten Tag (exklusiv), in Unix-Sekunden.
      *
@@ -239,7 +249,8 @@ final class Stats
                 throw new ParamError($name, 'invalid_day');
             }
             $d = DateTimeImmutable::createFromFormat('!Y-m-d', $v, new DateTimeZone('UTC'));
-            if ($d === false || $d->format('Y-m-d') !== $v) {
+            // Der letzte Tag vierstelliger Jahre hat keinen Folgetag JJJJ-MM-TT, den das Ende unten braucht.
+            if ($d === false || $d->format('Y-m-d') !== $v || $v === '9999-12-31') {
                 throw new ParamError($name, 'day_not_exist');
             }
             return $d;
@@ -561,7 +572,7 @@ final class Stats
      * @param array<string,mixed> $f
      * @return array<string,mixed>|null
      */
-    private static function legacy(PDO $pdo, array $uids, array $f, DateTimeZone $zone): ?array
+    public static function legacy(PDO $pdo, array $uids, array $f, DateTimeZone $zone): ?array
     {
         // Der Altbestand hat kein Konto: Er fehlt bei einem bestimmten Konto, gehört aber zu „Ohne Konto“ (unknown_account).
         if ($f['account'] !== '') {
@@ -633,7 +644,7 @@ final class Stats
      *
      * @return list<array{int,int,int}>
      */
-    private static function segments(DateTimeZone $zone, int $firstMs, int $lastMs): array
+    public static function segments(DateTimeZone $zone, int $firstMs, int $lastMs): array
     {
         $tr = $zone->getTransitions(intdiv($firstMs, 1000) - 1, intdiv($lastMs, 1000) + 1);
         if ($tr === false || $tr === []) {
@@ -793,7 +804,7 @@ final class Stats
      * @param list<int> $uids
      * @return array{0: string, 1: list<int>}
      */
-    private static function userCond(string $column, array $uids): array
+    public static function userCond(string $column, array $uids): array
     {
         if ($uids === []) {
             return ['0', []];
